@@ -150,6 +150,7 @@ impl Session {
                     | crate::Ending::InitialTemporalError { .. }
                     | crate::Ending::TemporalSourceError { .. }
                     | crate::Ending::NextStateError { .. }
+                    | crate::Ending::EvaluationError { .. }
                     | crate::Ending::ViewSourceError { .. }
                     | crate::Ending::CandidateStateError { .. }
                     | crate::Ending::PartialNext { .. }
@@ -568,6 +569,7 @@ impl Session {
                     | crate::Ending::InitialTemporalError { .. }
                     | crate::Ending::TemporalSourceError { .. }
                     | crate::Ending::NextStateError { .. }
+                    | crate::Ending::EvaluationError { .. }
                     | crate::Ending::ViewSourceError { .. }
                     | crate::Ending::CandidateStateError { .. }
                     | crate::Ending::PartialNext { .. }
@@ -942,6 +944,7 @@ impl Session {
                     | crate::Ending::InitialTemporalError { .. }
                     | crate::Ending::TemporalSourceError { .. }
                     | crate::Ending::NextStateError { .. }
+                    | crate::Ending::EvaluationError { .. }
                     | crate::Ending::ViewSourceError { .. }
                     | crate::Ending::CandidateStateError { .. }
                     | crate::Ending::PartialNext { .. }
@@ -954,6 +957,7 @@ impl Session {
             doc.ending,
             Some(
                 crate::Ending::NextStateError { .. }
+                    | crate::Ending::EvaluationError { .. }
                     | crate::Ending::TemporalSourceError { .. }
                     | crate::Ending::ViewSourceError { .. }
                     | crate::Ending::CandidateStateError { .. }
@@ -1196,8 +1200,12 @@ impl Session {
             &doc.ending,
             Some(crate::Ending::NextStateError { ec, endpoint })
                 if ec == "TLC_VALUE_ASSERT_FAILED" && endpoint.ordered_codes() == Some((2132, 2132))
-        ) && model.stateful_checking().is_none()
-            && model.assumptions.is_empty();
+        ) || matches!(
+            &doc.ending,
+            Some(crate::Ending::EvaluationError { ec, .. }) if ec == "TLC_VALUE_ASSERT_FAILED"
+        );
+        let silent_assertion =
+            silent_assertion && model.stateful_checking().is_none() && model.assumptions.is_empty();
         host.silent_assertion
             .store(silent_assertion, Ordering::Relaxed);
         let (prefix, checks_passed) = crate::validate::validate_next_prefix_controlled(

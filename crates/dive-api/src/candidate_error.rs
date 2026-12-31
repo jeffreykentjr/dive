@@ -69,10 +69,10 @@ pub(super) fn certify_view(
                 result,
                 &path.states,
                 options.eval.ctx,
-                None,
-                None,
-                None,
-                Some(endpoint),
+                super::Endpoints {
+                    view: Some(endpoint),
+                    ..Default::default()
+                },
             )
             .map_err(unsupported)?;
             verify_document(&wire, ir, config, options, &control)
@@ -150,10 +150,7 @@ pub(super) fn certify_invariant(
                 result,
                 &path.states,
                 options.eval.ctx,
-                None,
-                None,
-                None,
-                None,
+                super::Endpoints::default(),
             )
             .map_err(unsupported)?;
             let document = TraceDoc::from_json(&wire).map_err(unsupported)?;
@@ -466,10 +463,10 @@ fn verify(
         result,
         &path.states,
         options.eval.ctx,
-        None,
-        None,
-        Some(endpoint),
-        None,
+        super::Endpoints {
+            candidate: Some(endpoint),
+            ..Default::default()
+        },
     )
     .map_err(unsupported)?;
     verify_document(&wire, ir, config, options, &control)

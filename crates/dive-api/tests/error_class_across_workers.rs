@@ -116,6 +116,23 @@ fn assert_refusal(one: &Value, file: &Path) {
     assert!(one["tlc"].is_null());
 }
 
+/// The default profile's result for a `Next` error that TLC may put behind a
+/// temporal one (D-053). It is refused where the property has no value on an
+/// initial state or is not a formula TLC accepts; the result is then `true`.
+/// Otherwise it is reported with a confirmed word that claims no TLC class.
+fn next_refused(one: &Value, file: &Path, context: &str) -> bool {
+    if one["verdict"] == "unsupported" {
+        assert_refusal(one, file);
+        return true;
+    }
+    assert_eq!(one["verdict"], "evaluation-error", "{context}: {one}");
+    assert_eq!(one["error_site"], "next-state", "{context}: {one}");
+    assert_eq!(one["tlc"]["verified"], false, "{context}: {one}");
+    assert_eq!(one["validation"], "valid", "{context}: {one}");
+    assert_eq!(validation(file, false, &one["trace"]), "valid", "{context}");
+    false
+}
+
 /// The `Next` error TLC reports whatever the fairness row does, with a word
 /// the independent validator confirms under the temporal configuration.
 fn assert_next_error(one: &Value, file: &Path, tlc: bool, verdict: &str, code: u32, exit: i32) {
@@ -195,8 +212,8 @@ fn every_first_state_error_fixture_agrees_across_worker_counts_in_both_profiles(
 }
 
 #[test]
-fn a_next_error_is_neither_reported_nor_valid_when_a_property_predicate_fails_on_the_initial_state()
-{
+#[allow(clippy::too_many_lines, reason = "one table of property shapes")]
+fn a_next_error_behind_a_failing_property_predicate_of_the_initial_state() {
     // TLC evaluates the tableau's state predicates on the initial state before
     // Next, so the Next error is not what TLC reports. `[]<>p` and `<>[]p` are
     // split off the tableau: TLC evaluates their `p` only after Next (pinned
@@ -220,6 +237,7 @@ fn a_next_error_is_neither_reported_nor_valid_when_a_property_predicate_fails_on
     };
     for tlc in [false, true] {
         let mut word = Value::Null;
+        let mut refused = Vec::new();
         for live in [
             "<>(x = 1)",
             "[]<>((1 \\div x) = 1)",
@@ -263,8 +281,14 @@ fn a_next_error_is_neither_reported_nor_valid_when_a_property_predicate_fails_on
         ] {
             write(live);
             let one = same_at(&file, tlc, &WIDTHS);
-            assert_refusal(&one, &file);
-            // The same word is not valid for this property either.
+            // The default profile reports the Next error, whichever error
+            // comes first in TLC's order (D-053).
+            if tlc {
+                assert_refusal(&one, &file);
+            } else if next_refused(&one, &file, live) {
+                refused.push(live);
+            }
+            // The ordered word is not valid for this property either.
             let result = validation(&file, tlc, &word);
             assert!(result.starts_with("unsupported"), "{live}: {result}");
         }
@@ -291,9 +315,27 @@ fn a_next_error_is_neither_reported_nor_valid_when_a_property_predicate_fails_on
                 assert_eq!(one["tlc"]["code"], 2179, "{live}: {one}");
                 assert_eq!(validation(&file, tlc, &one["trace"]), "valid", "{live}");
             } else {
-                assert_refusal(&one, &file);
+                if next_refused(&one, &file, live) {
+                    refused.push(live);
+                }
                 assert!(result.starts_with("unsupported"), "{live}: {result}");
             }
+        }
+        if !tlc {
+            assert_eq!(
+                refused,
+                [
+                    // The property has no value on the initial state.
+                    "((1 \\div x) = 1) ~> (x = 1)",
+                    "<>([]<>((1 \\div x) = 1))",
+                    // TLC rejects these at startup.
+                    "<>(x = 5 /\\ 1 \\div 0 = 1)",
+                    "[]<>(1 \\div 0 = 1)",
+                    "[]<>(7)",
+                    "<>((x = 5) => (1 \\div 0 = 1))",
+                    "<>(IF x = 5 THEN 1 \\div 0 = 1 ELSE FALSE)",
+                ]
+            );
         }
     }
     std::fs::remove_dir_all(scratch).expect("remove temporary source inputs");
@@ -312,11 +354,13 @@ fn golden(name: &str) -> Value {
 /// TLC evaluates a property's state predicates on every initial state before
 /// Next on any of them, so their error (GENERAL 1000, or 2102 for a value that
 /// is not a Boolean) is its primary and the Next error is never reached. dive
-/// never reports the Next error (#1467): it reports TLC's error where one `S`
-/// of a property `<>S` fails on one initial state (#1716) and refuses by name
-/// at every worker count otherwise.
+/// reports TLC's error where one `S` of a property `<>S` fails on one initial
+/// state (#1716). Otherwise `--compat=tlc` refuses by name (#1467), and the
+/// default profile reports the Next error with a confirmed word (D-053), at
+/// every worker count.
 #[test]
-fn a_next_error_behind_a_failing_initial_tableau_predicate_is_refused_at_every_worker_count() {
+fn a_next_error_behind_a_failing_initial_tableau_predicate_is_the_same_at_every_worker_count() {
+    let mut refused = Vec::new();
     for (name, code) in [
         ("RowBehindTableauError", 1000),
         ("TableauInitNextError", 1000),
@@ -338,8 +382,8 @@ fn a_next_error_behind_a_failing_initial_tableau_predicate_is_refused_at_every_w
         let expected = &golden(name)["result"];
         for tlc in [false, true] {
             let one = same_at(&file, tlc, &WIDTHS);
-            if one["verdict"] == "evaluation-error" {
-                assert_eq!(one["error_site"], "temporal-initial-state", "{name}: {one}");
+            if one["error_site"] == "temporal-initial-state" {
+                assert_eq!(one["verdict"], "evaluation-error", "{name}: {one}");
                 assert_eq!(one["tlc"]["code"], expected["verdict_code"], "{name}");
                 assert_eq!(one["exit_code"], expected["exit_code"], "{name}");
                 assert_eq!(
@@ -352,6 +396,12 @@ fn a_next_error_behind_a_failing_initial_tableau_predicate_is_refused_at_every_w
                 );
                 continue;
             }
+            if !tlc {
+                if next_refused(&one, &file, name) {
+                    refused.push(name);
+                }
+                continue;
+            }
             assert_refusal(&one, &file);
             assert!(
                 one["message"].as_str().is_some_and(|message| {
@@ -362,6 +412,7 @@ fn a_next_error_behind_a_failing_initial_tableau_predicate_is_refused_at_every_w
             );
         }
     }
+    assert_eq!(refused, ["TableauInitNextError", "TableauNonBooleanNext"]);
 }
 
 /// Parts TLC does not evaluate before Next keep the Next error: quantified
@@ -522,10 +573,12 @@ const LATER_INIT_SHAPES: [(&str, &str, &str, &str); 23] = [
 
 /// With one worker TLC finishes an earlier initial state, every temporal
 /// check on its row included, before it evaluates Next on a later one. dive
-/// does not model those rows: a Next error on a later initial state is refused
-/// at every worker count, and a word claiming it is never valid.
+/// does not model those rows: `--compat=tlc` refuses a Next error on a later
+/// initial state at every worker count, and a word that claims TLC's order is
+/// never valid. The default profile reports the error with a word that claims
+/// no order (D-053).
 #[test]
-fn a_next_error_on_a_later_initial_state_is_refused_and_never_valid() {
+fn a_next_error_on_a_later_initial_state_claims_no_order() {
     let scratch = std::env::temp_dir().join(format!("dive-later-init-{}", std::process::id()));
     std::fs::create_dir_all(&scratch).expect("temporary source directory");
     let file = scratch.join("LaterInit.tla");
@@ -543,6 +596,7 @@ fn a_next_error_on_a_later_initial_state_is_refused_and_never_valid() {
         )
         .expect("source");
     };
+    let mut refused = Vec::new();
     for (init, next, fair, live) in LATER_INIT_SHAPES {
         // The state on which Next fails, as the only initial state: an honest
         // word for the same Next expression at the same source position.
@@ -561,13 +615,22 @@ fn a_next_error_on_a_later_initial_state_is_refused_and_never_valid() {
             if tlc && live.starts_with("<><<") {
                 // TLC rejects `<><<A>>_v` at startup (2214).
                 assert_eq!(one["tlc"]["code"], 2214, "{live}: {one}");
-            } else {
+            } else if tlc {
                 assert_refusal(&one, &file);
+            } else if next_refused(&one, &file, live) {
+                refused.push((fair, live));
             }
             let result = validation(&file, tlc, &honest["trace"]);
             assert!(result.starts_with("unsupported"), "{live}: {result}");
         }
     }
+    assert_eq!(
+        refused,
+        [
+            ("", "<>(IF x = 3 THEN 7 ELSE FALSE)"),
+            ("", "[]<>(IF x = 1 THEN 7 ELSE FALSE)"),
+        ]
+    );
     std::fs::remove_dir_all(scratch).expect("remove temporary source inputs");
 }
 

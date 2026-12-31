@@ -465,9 +465,11 @@ Reports and counterexample documents are versioned contracts.
 | `dive-trace` | 4 | The `candidate-ordered-terminal` error ending on a generated candidate. |
 | `dive-trace` | 5 | The `temporal-source-row` error ending. |
 | `dive-trace` | 6 | The `view-source-terminal` error ending. |
+| `dive-trace` | 7 to 10 | Bad prefixes, terminal samples, errors of a temporal property on an initial state, and shifted lassos. |
+| `dive-trace` | 11 | The `evaluation-error` ending: an error of a named place in the last state. |
 
 The trace version is independent of the report version: `validate-trace`
-reports schema 5 and reads trace versions 1 to 6. Each trace version is
+reports schema 5 and reads trace versions 1 to 11. Each trace version is
 reserved for its form, and a lower version cannot carry it; a version-1
 document with an `invariant-error` ending is rejected. The
 [trace guide](traces.md#trace-format-versions) describes each form.

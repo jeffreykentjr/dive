@@ -697,6 +697,7 @@ impl SpecModel {
                     | Ending::InitialTemporalError { .. }
                     | Ending::TemporalSourceError { .. }
                     | Ending::NextStateError { .. }
+                    | Ending::EvaluationError { .. }
                     | Ending::ViewSourceError { .. }
                     | Ending::CandidateStateError { .. }
                     | Ending::PartialNext { .. }

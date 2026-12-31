@@ -388,15 +388,15 @@ const REPLAYS: [(&str, &str, &str, i32, i32, &str); 7] = [
         75,
         "valid",
     ),
-    // The error follows a successor of the same state, which the replay
-    // does not reproduce (corpus model `DisjunctBeforeAssign`).
+    // The error follows a successor of the same state (corpus model
+    // `DisjunctBeforeAssign`).
     (
-        "undecided-error",
+        "error-after-a-successor",
         "Init == x = <<>>\nNext == (x = <<>> \\/ Head(x) = 1) /\\ x' = x",
         "",
         255,
         255,
-        "undecided",
+        "valid",
     ),
     // #2586: an EXCEPT function applied as an action.
     (
@@ -414,7 +414,7 @@ const REPLAYS: [(&str, &str, &str, i32, i32, &str); 7] = [
         "INVARIANT TypeOK",
         75,
         75,
-        "undecided",
+        "valid",
     ),
     // The replay lists the union, and TLA+ leaves open whether `TRUE` is
     // `1` or one of the nine functions: more readings than the replay tries.
@@ -874,7 +874,7 @@ fn auto_keeps_a_core_evaluation_error_in_json() -> Result<(), Box<dyn std::error
     fs::write(model.0.join("KeyValueStore.tla"), broken)?;
     let row = same_as_core(&model.0, "MCKVS.tla", 75)?;
     assert_eq!(row["verdict"], "evaluation-error", "{row}");
-    assert_eq!(row["counterexample"]["validation"], "undecided", "{row}");
+    assert_eq!(row["counterexample"]["validation"], "valid", "{row}");
     Ok(())
 }
 

@@ -333,7 +333,7 @@ count, in both profiles:
   and the error endpoint are each replayed on a fresh runtime. A row error
   claims no lasso or violated property.
 
-When `Next` fails on a later state, dive reports that error once
+When `Next` fails, on an initial state or later, dive reports that error once
 `dive validate-trace` confirms the behavior and the error, with the temporal
 properties as bystanders; otherwise it refuses by name
 ([D-053](../tlc-differences.md#d-053-a-later-next-error-under-a-temporal-property)).
@@ -356,11 +356,12 @@ search counts.
 
 The same holds on an initial state. TLC evaluates the tableau's state
 predicates on the initial states before it expands `Next`, so a predicate that
-fails there is reported first. dive reports a `Next` error, or a successor
-that leaves a variable unassigned (2109), on an initial state only when it is
-the first initial state and every temporal state predicate evaluates to a
-Boolean on every initial state. Otherwise both profiles refuse by name,
-unless the failing predicate is the `S` of a property `<>S`, which is
+fails there is reported first. By default dive reports the `Next` error, or
+the successor that leaves a variable unassigned (2109), with its confirmed
+trace. Under `--compat=tlc` it does so only when the state is the first initial
+state and every temporal state predicate evaluates to a Boolean on every
+initial state; otherwise it refuses by name, unless the failing predicate is
+the `S` of a property `<>S`, which is
 [reported](#errors-on-an-initial-state).
 An incomplete successor of a later state follows the rules for a later `Next`
 error above: the default profile reports it once `dive validate-trace` confirms

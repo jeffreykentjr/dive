@@ -801,6 +801,7 @@ impl<'a> Run<'a> {
                 | Ending::InitialTemporalError { .. }
                 | Ending::TemporalSourceError { .. }
                 | Ending::NextStateError { .. }
+                | Ending::EvaluationError { .. }
                 | Ending::ViewSourceError { .. }
                 | Ending::CandidateStateError { .. }
                 | Ending::PartialNext { .. }
@@ -1783,7 +1784,7 @@ impl<'a> Run<'a> {
             | Ending::InitialTemporalError { .. } => {
                 Goal::TemporalStateError
             }
-            Ending::NextStateError { .. } | Ending::TemporalSourceError { .. }
+            Ending::NextStateError { .. } | Ending::EvaluationError { .. } | Ending::TemporalSourceError { .. }
                 | Ending::ViewSourceError { .. }
                     | Ending::CandidateStateError { .. } | Ending::PartialNext { .. } | Ending::PartialInit { .. } => Goal::NextStateError,
             Ending::Lasso { back_to } => {
@@ -4011,6 +4012,15 @@ pub(crate) fn replay_next_controlled(
             &run.host,
             run.control.as_deref(),
         ),
+        Ending::EvaluationError { ec, endpoint } => crate::error_claim::confirm(
+            model,
+            state,
+            last,
+            ec,
+            endpoint,
+            &run.host,
+            run.control.as_deref(),
+        ),
         Ending::NextStateError { .. } if with_history => {
             crate::ordered_prefix::next(model, trace, &run.host, run.control.as_deref())
         }
@@ -4103,6 +4113,9 @@ pub(crate) fn replay_partial_controlled(
         i64::try_from(last.saturating_add(1)).unwrap_or(i64::MAX),
         Ordering::Relaxed,
     );
+    // As for an error of Next: a step that reads the level is one of the
+    // search only if the path is as short as the search's.
+    let level = (last > 0).then(|| LevelWatch::new(Arc::clone(&run.host)));
     let mut validation = crate::partial::replay(
         model,
         &trace.states[last],
@@ -4125,6 +4138,14 @@ pub(crate) fn replay_partial_controlled(
             progress: progress(&run, Some(last)),
         },
     })?;
+    let read = level.as_ref().is_some_and(LevelWatch::read);
+    drop(level);
+    if read && validation == Validation::Valid {
+        let proved = run
+            .bfs_levels(trace, last, Last::Expanded)
+            .map(|why| why.map_or(Validation::Valid, Validation::Unsupported));
+        validation = controlled_result(&mut run, proved)?;
+    }
     if let Some(feature) = run.refusal() {
         validation = Validation::Unsupported(feature);
     }

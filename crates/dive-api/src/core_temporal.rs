@@ -970,8 +970,12 @@ fn check_configured_inner(
         &state_atoms,
     );
     drop(state_atoms);
-    dive_runtime::capture::refuse_unproved_temporal_next_error(&model, &mut safety);
-    dive_runtime::capture::refuse_next_error_behind_initial_tableau_error(&model, &mut safety);
+    if model.evaluator.options().is_tlc() {
+        dive_runtime::capture::refuse_unproved_temporal_next_error(&model, &mut safety);
+        dive_runtime::capture::refuse_next_error_behind_initial_tableau_error(&model, &mut safety);
+    } else {
+        note_error_beside_temporal(&model, &mut safety);
+    }
     refuse_next_error_behind_later_tableau(
         &model,
         &mut safety,
@@ -1569,6 +1573,47 @@ fn classify_roots(
         _ if shape => Roots::Refuse(INITIAL_TEMPORAL_SHAPE),
         _ => Roots::One,
     })
+}
+
+/// The default profile's report of an error that TLC's temporal work may
+/// precede (D-053): an error of `Next`, or an error on an initial state's
+/// step, is kept with a note, and the check then confirms its word. An error
+/// of a constraint or step property whose class no replay certifies is
+/// refused.
+fn note_error_beside_temporal(model: &dive_model::Model, result: &mut CheckResult) {
+    use dive_runtime::ErrorSite;
+    let next = matches!(
+        &result.verdict,
+        Verdict::EvaluationError {
+            site: ErrorSite::Next,
+            ..
+        }
+    );
+    let behind =
+        dive_runtime::capture::next_error_behind_initial_tableau_error(model, result).is_some();
+    let mut unproved = behind;
+    if next {
+        if let Verdict::EvaluationError { cause, .. } = &result.verdict {
+            unproved |= !model.implied_temporals.is_empty() && !cause.is_eval_exception();
+        }
+    } else if dive_runtime::capture::refuse_unproved_temporal_next_error(model, result) {
+        return;
+    }
+    if !unproved {
+        return;
+    }
+    // TLC may give this error another class, or report another one.
+    if next && let Verdict::EvaluationError { verified, .. } = &mut result.verdict {
+        *verified = false;
+    }
+    if behind {
+        let note = if next || matches!(result.verdict, Verdict::NotCompletelySpecified { .. }) {
+            LATER_NEXT_ERROR_NOTE
+        } else {
+            LATER_STEP_ERROR_NOTE
+        };
+        result.notes.push(note.into());
+    }
 }
 
 /// A Next error, an incomplete successor, or an error of a constraint or step

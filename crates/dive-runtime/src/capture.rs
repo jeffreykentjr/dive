@@ -286,8 +286,39 @@ pub fn refuse_next_error_behind_initial_tableau_error(
     model: &Model,
     result: &mut CheckResult,
 ) -> bool {
-    if model.temporals.is_empty() && model.implied_temporals.is_empty() {
+    let Some(observed) = next_error_behind_initial_tableau_error(model, result) else {
         return false;
+    };
+    result.verdict = Verdict::Unsupported {
+        feature: "a Next error on an initial state that is not the first one, or where the state predicates of the temporal properties are not proved to evaluate on every initial state (TLC reports a temporal error first)".into(),
+    };
+    result.tlc_prints_stats = false;
+    result.counterexample = None;
+    result.notes.push(observed);
+    true
+}
+
+/// The error on an initial state that
+/// [`refuse_next_error_behind_initial_tableau_error`] refuses, as a note, or
+/// `None` when TLC reports it first too. The default profile reports the
+/// error once its word is confirmed (D-053).
+///
+/// ```no_run
+/// # fn stopped(model: &dive_model::Model, result: &dive_runtime::CheckResult) {
+/// if let Some(observed) =
+///     dive_runtime::capture::next_error_behind_initial_tableau_error(model, result)
+/// {
+///     assert!(observed.starts_with("Observed"));
+/// }
+/// # }
+/// ```
+#[must_use]
+pub fn next_error_behind_initial_tableau_error(
+    model: &Model,
+    result: &CheckResult,
+) -> Option<String> {
+    if model.temporals.is_empty() && model.implied_temporals.is_empty() {
+        return None;
     }
     let states = result
         .counterexample
@@ -339,7 +370,7 @@ pub fn refuse_next_error_behind_initial_tableau_error(
             },
             Some([first, _]),
         ) => (first, format!("Observed incomplete successor: {message}")),
-        _ => return false,
+        _ => return None,
     };
     let state: std::sync::Arc<[Option<dive_value::Value>]> =
         first.values.iter().cloned().map(Some).collect();
@@ -350,15 +381,9 @@ pub fn refuse_next_error_behind_initial_tableau_error(
             Ok(true)
         )
     {
-        return false;
+        return None;
     }
-    result.verdict = Verdict::Unsupported {
-        feature: "a Next error on an initial state that is not the first one, or where the state predicates of the temporal properties are not proved to evaluate on every initial state (TLC reports a temporal error first)".into(),
-    };
-    result.tlc_prints_stats = false;
-    result.counterexample = None;
-    result.notes.push(observed);
-    true
+    Some(observed)
 }
 
 /// Maximum concurrently expanded source units during parallel capture.

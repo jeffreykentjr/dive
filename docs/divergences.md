@@ -2198,13 +2198,17 @@ reports the first in its own order: it checks the tableau's state predicates,
 and the parts of fairness and properties, on states and rows before it expands
 a later state, so a temporal error can come before a `Next` error. Which of
 several real errors is reported first is search-order bookkeeping, so the
-default profile does not reproduce it. When Core reaches a `Next` error on a
-state after Init under a temporal property, it reports that error once
+default profile does not reproduce it. When Core reaches a `Next` error under
+a temporal property, on an initial state or later, it reports that error once
 `dive-trace` validates the behavior and its `Next` error, with the temporal
-properties as bystanders. If validation fails, the check refuses by name.
-An incomplete successor (2109) of a state after Init takes the same route, and
-so does an error of a constraint or of a step property `[][A]_v` on a step from
-such a state (`crates/dive-api/tests/step_property_beside_temporal.rs`).
+properties as bystanders. The claim is that every step is valid and `Next`
+raises the error in the last state; it does not depend on the search's order,
+the number of states or their values. If validation fails, the check refuses by
+name. An error of a temporal property on an initial state is still reported
+first where Core can place it. `tlc.verified` is false where TLC may give the
+`Next` error another class.
+An incomplete successor (2109) takes the same route, and
+so does an error of a constraint or of a step property `[][A]_v` on a step (`crates/dive-api/tests/step_property_beside_temporal.rs`).
 
 The error named, its class and exit code, `error_site`, the behavior and the
 counts at the stop can differ from TLC's report. Independent trace validation
@@ -2223,8 +2227,9 @@ first: the erroring state is the only state outside Init, and every temporal
 formula, fairness included, evaluates to a Boolean on it and on every initial
 state. Otherwise it refuses by name, so `LaterTableauNextError` refuses there
 (a documented gap), and so does `PartialLaterLive`'s incomplete successor.
-A `Next` error or an incomplete successor on an initial state follows TLC's
-initial-state rules in both profiles. `dive validate-trace` accepts TLC's
+There a `Next` error or an incomplete successor on an initial state is reported
+only on the first initial state, and only when every temporal formula evaluates
+on all of them. `dive validate-trace` accepts TLC's
 report for `LaterTableauNextError` through the `tableau-successor` ending.
 See [the user explanation](tlc-differences.md#d-053-a-later-next-error-under-a-temporal-property).
 

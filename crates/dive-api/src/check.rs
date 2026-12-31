@@ -359,6 +359,9 @@ pub struct CheckReport {
     core: Option<Box<crate::core_engine::CoreRun>>,
     /// Untrusted original source context captured while this run owns the IR.
     next_error_endpoint: Option<dive_trace::NextStateEndpoint>,
+    /// The error's place and source, where the claim that needs no order is
+    /// the one the validator confirmed.
+    error_endpoint: Option<dive_trace::ErrorEndpoint>,
     /// Untrusted candidate-site observation; fresh replay proves its identities.
     candidate_error_endpoint: Option<dive_trace::CandidateStateEndpoint>,
     view_error_endpoint: Option<dive_trace::ViewSourceEndpoint>,
@@ -808,6 +811,7 @@ fn check_file_on_stack(
         phase: Phase::Unlowered(String::new()),
         core: None,
         next_error_endpoint: None,
+        error_endpoint: None,
         candidate_error_endpoint: None,
         view_error_endpoint: None,
         partial_terminal_endpoint: None,
@@ -961,6 +965,7 @@ fn check_file_on_stack(
         report.core = Some(Box::new(run));
         result.into()
     };
+    let reduced = model.view.is_some() || model.symmetry.is_some();
     // A result from the concrete graph is certified without the VIEW, as
     // it was found (D-058).
     let mut model = if report.view_liveness.is_some() {
@@ -1148,6 +1153,7 @@ fn check_file_on_stack(
     {
         result.notes.push("Init partial error witness remains unconfirmed: its observed source/bindings were unavailable, its compound assignment encoding is unsupported, or the controlling budget stopped evidence capture.".into());
     }
+    replay::confirm_next(&mut report, &ir, &model, &armed, !reduced);
     if initial_states != InitialStates::All {
         certify_cold_safety_word(&mut report, &ir, &model, &armed, &|reason| {
             format!("independent cold fair safety replay: {reason}")
@@ -1233,6 +1239,12 @@ fn independent_check(
     config: &dive_config::ModelConfig,
     options: &CheckOptions,
 ) -> Option<Result<(), String>> {
+    match &report.replay {
+        Some(replay::Replay::Valid) => return Some(Ok(())),
+        // The verdict is an internal error already.
+        Some(_) => return None,
+        None => {}
+    }
     let document = replay::document(report, options)?;
     let checked = document.and_then(|value| {
         let control = dive_runtime::budget::EvaluationControl::new(
@@ -1420,10 +1432,10 @@ fn certify_next_receiver(
         result,
         &path.states,
         options.eval.ctx,
-        Some(&endpoint),
-        None,
-        None,
-        None,
+        Endpoints {
+            next: Some(&endpoint),
+            ..Endpoints::default()
+        },
     )
     .and_then(|value| dive_trace::TraceDoc::from_json(&value));
     let Ok(document) = request else {
@@ -1482,6 +1494,16 @@ fn certify_next_receiver(
 }
 
 impl CheckReport {
+    fn endpoints(&self) -> Endpoints<'_> {
+        Endpoints {
+            next: self.next_error_endpoint.as_ref(),
+            partial: self.partial_terminal_endpoint.as_ref(),
+            candidate: self.candidate_error_endpoint.as_ref(),
+            view: self.view_error_endpoint.as_ref(),
+            error: self.error_endpoint.as_ref(),
+        }
+    }
+
     /// A run that ends because a set does not fit the memory limit stopped
     /// there: a larger limit can answer it.
     fn stop_over_limit(&mut self, budget: &dive_runtime::budget::Budget, elapsed: Duration) {
@@ -2416,15 +2438,7 @@ impl CheckReport {
                     {
                         Ok(trace.clone())
                     } else {
-                        trace_doc(
-                            r,
-                            &cx.states,
-                            ctx,
-                            self.next_error_endpoint.as_ref(),
-                            self.partial_terminal_endpoint.as_ref(),
-                            self.candidate_error_endpoint.as_ref(),
-                            self.view_error_endpoint.as_ref(),
-                        )
+                        trace_doc(r, &cx.states, ctx, self.endpoints())
                     };
                     doc["counterexample"] = json!({
                         "length": states.len(),
@@ -2440,7 +2454,7 @@ impl CheckReport {
                 if let Some(witness) = &self.initial_temporal_witness {
                     doc["error_witness"] = witness.clone();
                 } else if let Some(witness) = &r.diagnostic_witness {
-                    let transported = trace_doc(r, witness.states(), ctx, None, None, None, None);
+                    let transported = trace_doc(r, witness.states(), ctx, Endpoints::default());
                     doc["diagnostic_witness"] =
                         json!({"trace": transported.unwrap_or(Value::Null)});
                 }
@@ -2705,6 +2719,18 @@ impl CheckReport {
     }
 }
 
+/// The source descriptors of a reported error, each for one trace ending.
+#[derive(Clone, Copy, Default)]
+struct Endpoints<'a> {
+    next: Option<&'a dive_trace::NextStateEndpoint>,
+    partial: Option<&'a dive_trace::PartialNextEndpoint>,
+    candidate: Option<&'a dive_trace::CandidateStateEndpoint>,
+    view: Option<&'a dive_trace::ViewSourceEndpoint>,
+    /// Takes precedence: it is set only when it is the claim the validator
+    /// confirms.
+    error: Option<&'a dive_trace::ErrorEndpoint>,
+}
+
 /// The counterexample in `dive-trace`'s format, the
 /// document the independent validator reads: `dive
 /// validate-trace` and the conformance harness take it from
@@ -2714,20 +2740,9 @@ fn trace_doc(
     r: &dive_runtime::CheckResult,
     recorded: &[dive_runtime::TraceState],
     ctx: dive_value::Ctx,
-    next_endpoint: Option<&dive_trace::NextStateEndpoint>,
-    partial_endpoint: Option<&dive_trace::PartialNextEndpoint>,
-    candidate_endpoint: Option<&dive_trace::CandidateStateEndpoint>,
-    view_endpoint: Option<&dive_trace::ViewSourceEndpoint>,
+    endpoints: Endpoints<'_>,
 ) -> Result<Value, String> {
-    let mut doc = trace_header(
-        r,
-        recorded.len(),
-        ctx,
-        next_endpoint,
-        partial_endpoint,
-        candidate_endpoint,
-        view_endpoint,
-    )?;
+    let mut doc = trace_header(r, recorded.len(), ctx, endpoints)?;
     let partial = matches!(doc.ending, Some(dive_trace::Ending::PartialNext { .. }));
     for (i, s) in recorded.iter().enumerate() {
         if s.partial.is_some() {
@@ -2787,13 +2802,17 @@ fn trace_header(
     r: &dive_runtime::CheckResult,
     length: usize,
     ctx: dive_value::Ctx,
-    next_endpoint: Option<&dive_trace::NextStateEndpoint>,
-    partial_endpoint: Option<&dive_trace::PartialNextEndpoint>,
-    candidate_endpoint: Option<&dive_trace::CandidateStateEndpoint>,
-    view_endpoint: Option<&dive_trace::ViewSourceEndpoint>,
+    endpoints: Endpoints<'_>,
 ) -> Result<dive_trace::TraceDoc, String> {
     use dive_runtime::Verdict as V;
     use dive_trace::Ending;
+    let Endpoints {
+        next: next_endpoint,
+        partial: partial_endpoint,
+        candidate: candidate_endpoint,
+        view: view_endpoint,
+        error: error_endpoint,
+    } = endpoints;
     let claim = r
         .counterexample
         .as_ref()
@@ -2841,6 +2860,10 @@ fn trace_header(
                 ec: cause.ec().name().to_owned(),
             }
         }
+        V::EvaluationError { cause, .. } if error_endpoint.is_some() => Ending::EvaluationError {
+            ec: cause.ec().name().to_owned(),
+            endpoint: error_endpoint.cloned().ok_or("missing error source")?,
+        },
         V::EvaluationError {
             site: dive_runtime::ErrorSite::Next,
             cause,

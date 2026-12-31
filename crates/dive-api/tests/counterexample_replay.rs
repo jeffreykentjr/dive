@@ -96,31 +96,46 @@ fn a_step_between_types_is_validated() {
     }
 }
 
-/// The validator does not reproduce this error, which follows a successor of
-/// the same state (corpus model `DisjunctBeforeAssign`).
+/// TLA+ leaves open whether `TRUE` is `1` or one of the functions, and the
+/// validator does not try that many readings. Core refuses the set in the TLC
+/// profile.
 #[test]
 fn an_undecided_counterexample_keeps_the_verdict_and_says_why() {
+    let body = "Init == x = 0 /\\ y = 0\n\
+                Next == x' = 1 - x /\\ y' = y\n\
+                Inv == ([{\"a\", \"b\"} -> 1..3] \\cup {x, TRUE}) \\subseteq [{\"a\", \"b\"} -> 1..2] \\/ x = 0";
+    let report = check(body, "INVARIANT Inv", false, 1);
+    let json = report.to_json();
+    let counterexample = &json["counterexample"];
+    assert_eq!(json["verdict"], "invariant-violation", "{json}");
+    assert_eq!(counterexample["validation"], "undecided", "{json}");
+    let reason = counterexample["validation_reason"]
+        .as_str()
+        .expect("reason");
+    let note = format!("The counterexample was not independently validated: {reason}");
+    assert!(
+        json["notes"]
+            .as_array()
+            .expect("notes")
+            .iter()
+            .any(|entry| entry == note.as_str()),
+        "{json}"
+    );
+    assert!(report.render_human().contains(&note), "{json}");
+}
+
+/// The error follows a successor of the same state (corpus model
+/// `DisjunctBeforeAssign`): the trace claims the error, not that it comes
+/// first.
+#[test]
+fn an_error_after_a_successor_of_the_same_state_is_validated() {
     let body = "Init == x = <<>> /\\ y = 0\n\
                 Next == (x = <<>> \\/ Head(x) = 1) /\\ x' = x /\\ y' = y";
     for compat_tlc in [false, true] {
-        let report = check(body, "", compat_tlc, 1);
-        let json = report.to_json();
-        let counterexample = &json["counterexample"];
+        let json = check(body, "", compat_tlc, 1).to_json();
         assert_eq!(json["verdict"], "evaluation-error", "{json}");
-        assert_eq!(counterexample["validation"], "undecided", "{json}");
-        let reason = counterexample["validation_reason"]
-            .as_str()
-            .expect("reason");
-        let note = format!("The counterexample was not independently validated: {reason}");
-        assert!(
-            json["notes"]
-                .as_array()
-                .expect("notes")
-                .iter()
-                .any(|entry| entry == note.as_str()),
-            "{json}"
-        );
-        assert!(report.render_human().contains(&note), "{json}");
+        assert_eq!(json["counterexample"]["validation"], "valid", "{json}");
+        assert_eq!(json["counterexample"]["trace"]["version"], 11, "{json}");
     }
 }
 

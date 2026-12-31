@@ -239,7 +239,7 @@ fn an_unproved_first_row_or_multiple_init_emissions_cannot_publish_v5() {
 }
 
 #[test]
-fn unproved_temporal_next_primaries_are_refusals_not_verified_75_or_general() {
+fn unproved_temporal_next_primaries_claim_no_tlc_class() {
     let oracle: Value =
         serde_json::from_str(include_str!("fixtures/fairness-primary/oracle.json")).expect("pin");
     // MinChooseFair's reached-row capability is proved at every worker count
@@ -251,6 +251,16 @@ fn unproved_temporal_next_primaries_are_refusals_not_verified_75_or_general() {
             for workers in [1, 8] {
                 let report = check_file(&request(name, tlc, workers)).expect("check");
                 let json = report.to_json();
+                if !tlc {
+                    // D-053: the Next error with a confirmed word. TLC may
+                    // report a temporal error, so its class is not claimed.
+                    assert_eq!(report.verdict(), "evaluation-error", "{json:#}");
+                    assert_eq!(json["error_site"], "next-state", "{json:#}");
+                    assert_eq!(json["tlc"]["verified"], false, "{json:#}");
+                    assert_eq!(json["counterexample"]["validation"], "valid", "{json:#}");
+                    assert_eq!(json["statistics"]["distinct"], 1);
+                    continue;
+                }
                 assert_eq!(
                     report.verdict(),
                     "unsupported",

@@ -332,6 +332,28 @@ pub(crate) fn actions_preflight_for(
             "the validator does not confirm an error of Next in a model with VIEW, SYMMETRY or a temporal property".into(),
         )));
     }
+    effects_preflight(model, initial, control, host)
+}
+
+/// Refuses a model that uses an unsupported feature or whose actions have
+/// side effects. Temporal properties and `SYMMETRY` are no reason to refuse:
+/// they do not take part in the evaluation of an action.
+pub(crate) fn effects_preflight(
+    model: &Model,
+    initial: bool,
+    control: Option<&dyn dive_eval::HostControl>,
+    host: Option<&crate::validate::TraceHost>,
+) -> Result<Option<Validation>, EvalError> {
+    if let Some(feature) = model
+        .unsupported
+        .iter()
+        .find(|feature| feature.kind == dive_model::UnsupportedKind::Feature)
+    {
+        return Ok(Some(Validation::Unsupported(format!(
+            "the validator does not confirm an error of Next in a model that uses {}",
+            feature.feature,
+        ))));
+    }
     let actions = if initial {
         &model.init_actions
     } else {
