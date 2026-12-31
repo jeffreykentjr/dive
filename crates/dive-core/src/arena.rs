@@ -373,6 +373,28 @@ mod tests {
         }
     }
 
+    /// The epoch has 29 bits, so a handle kept through 2^29 - 1 epochs
+    /// meets its own again. Caches of transient handles therefore also
+    /// compare the value's hash or the count of resets.
+    #[test]
+    fn a_reused_slot_refuses_the_old_handle_until_the_epochs_repeat() {
+        let mut a = Arena::new(false);
+        let m = a.mark();
+        let old = a.alloc(Kind::Set, 0, 0, 7, 7, &[]);
+        let born = a.epoch();
+        a.rollback(m);
+        for epoch in [born + 1, born + 2, EPOCH_MASK - 1, EPOCH_MASK] {
+            a.epoch = epoch;
+            let m = a.mark();
+            let _ = a.alloc(Kind::Set, 0, 0, 9, 9, &[]);
+            assert!(a.lookup(old).is_none(), "epoch {epoch}");
+            a.rollback(m);
+        }
+        assert_eq!(a.epoch(), born, "epoch 0 is skipped");
+        let _ = a.alloc(Kind::Set, 0, 0, 9, 9, &[]);
+        assert_eq!(a.lookup(old).map(|v| v.hash), Some(9));
+    }
+
     #[test]
     fn rollback_frees_later_nodes_and_keeps_earlier_ones() {
         for heap in [false, true] {
