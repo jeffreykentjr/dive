@@ -617,27 +617,6 @@ impl Registry {
         )
     }
 
-    /// Whether an entry for `path` under the run's profile pins an exact
-    /// error-class pair. A native result with an unproved TLC class on such
-    /// a model is compared (and is a disagreement unless the pair matches);
-    /// on any other model it stays unsupported.
-    #[must_use]
-    pub fn pins_error_class(
-        &self,
-        profile: Option<&Profile>,
-        options: &[String],
-        path: &str,
-    ) -> bool {
-        let Some(name) = profile_name(profile) else {
-            return false;
-        };
-        self.divergence.iter().any(|d| {
-            d.error_class_pair.is_some()
-                && glob_match(&d.pattern, path)
-                && applies(d, name, options)
-        })
-    }
-
     fn excuse_with_facts(
         &self,
         profile: Option<&Profile>,
@@ -975,7 +954,6 @@ link = "docs/divergences.md#d-061"
         let pinned = class("TLC_FINGERPRINT_EXCEPTION", "TLC_NESTED_EXPRESSION");
         let both = [pinned.clone(), generated(2, 1)[0].clone()];
         assert!(r.excuse(dive, &[], p, ev, &both).is_some());
-        assert!(r.pins_error_class(dive, &[], p));
         // The pair must occur, alongside the other pinned pair.
         assert!(r.excuse(dive, &[], p, ev, &generated(2, 1)).is_none());
         assert!(
@@ -1016,9 +994,6 @@ link = "docs/divergences.md#d-061"
         assert!(r.excuse(dive, &[], p, ev, &with_exit).is_none());
         // Other profiles, models and verdicts.
         assert!(r.excuse(Some(&Profile::Tlc), &[], p, ev, &both).is_none());
-        assert!(!r.pins_error_class(Some(&Profile::Tlc), &[], p));
-        assert!(!r.pins_error_class(None, &[], p));
-        assert!(!r.pins_error_class(dive, &[], "specifications/y/Y.cfg"));
         assert!(
             r.excuse(dive, &[], p, Verdict::SafetyViolation, &both)
                 .is_none()

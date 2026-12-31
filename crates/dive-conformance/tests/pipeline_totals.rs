@@ -936,7 +936,7 @@ fn initial_invariant_error(class: &str, code: i32, generated: u64) -> OracleResu
 }
 
 #[test]
-fn an_unproved_class_is_scored_only_through_a_pinned_class_pair() -> TestResult {
+fn an_unproved_class_is_compared_and_excused_only_by_a_pinned_class_pair() -> TestResult {
     let tmp = dive_conformance::util::TempDir::new("unproved-class")?;
     let (repo, cache) = setup(tmp.path())?;
     let config = Config::load(&repo)?;
@@ -973,18 +973,18 @@ fn an_unproved_class_is_scored_only_through_a_pinned_class_pair() -> TestResult 
         )
     };
     let pinned = "error_class_pair = { expected = \"TLC_FINGERPRINT_EXCEPTION\", actual = \"TLC_NESTED_EXPRESSION\" }\n";
-    // Unregistered, the reader's refusal stands in both profiles.
+    // Unregistered, another class is a disagreement in both profiles.
     for profile in [Profile::Dive, Profile::Tlc] {
         let (outcome, detail) = run(profile, &general)?;
-        assert_eq!(outcome, Outcome::Unsupported);
-        assert_eq!(detail.as_deref(), Some("class not reproduced yet"));
+        assert_eq!(outcome, Outcome::Disagree);
+        assert!(detail.is_some_and(|d| d.contains("class not reproduced yet")));
     }
     // A field glob over `error_class` is no authority for an unproved class.
     std::fs::write(
         repo.join("conformance/expected-divergences.toml"),
         entry("[\"error_class\"]", ""),
     )?;
-    assert_eq!(run(Profile::Dive, &general)?.0, Outcome::Unsupported);
+    assert_eq!(run(Profile::Dive, &general)?.0, Outcome::Disagree);
     std::fs::write(
         repo.join("conformance/expected-divergences.toml"),
         entry("[]", pinned),
@@ -993,8 +993,8 @@ fn an_unproved_class_is_scored_only_through_a_pinned_class_pair() -> TestResult 
     let (outcome, detail) = run(Profile::Dive, &general)?;
     assert_eq!(outcome, Outcome::ExpectedDivergence);
     assert!(detail.is_some_and(|d| d.contains("`general-class`")));
-    // Under a profile the entry does not name, the refusal stands.
-    assert_eq!(run(Profile::Tlc, &general)?.0, Outcome::Unsupported);
+    // The entry covers only the profile it names.
+    assert_eq!(run(Profile::Tlc, &general)?.0, Outcome::Disagree);
     // On the registered model, another class or exit is a disagreement.
     for other in [
         core("TLC_INVARIANT_EVALUATION_FAILED", 75),
@@ -1006,8 +1006,11 @@ fn an_unproved_class_is_scored_only_through_a_pinned_class_pair() -> TestResult 
     let mut deeper = general.clone();
     deeper.counts.depth = Some(2);
     assert_eq!(run(Profile::Dive, &deeper)?.0, Outcome::Disagree);
-    // Even the golden's own class, unproved, never agrees.
-    let claimed = core("TLC_FINGERPRINT_EXCEPTION", 75);
+    // The golden's own class with another count is one too.
+    let mut claimed = core("TLC_FINGERPRINT_EXCEPTION", 75);
     assert_eq!(run(Profile::Dive, &claimed)?.0, Outcome::Disagree);
+    // It agrees only where every compared field is the golden's.
+    claimed.counts.states_generated = Some(2);
+    assert_eq!(run(Profile::Dive, &claimed)?.0, Outcome::Agree);
     Ok(())
 }
