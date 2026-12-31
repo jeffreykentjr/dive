@@ -1146,6 +1146,7 @@ fn compile_once(
         held: false,
         init_query: None,
         query_values: HashMap::new(),
+        startup_effects: None,
         exit_read: None,
         funs: HashMap::new(),
         recfuns: HashMap::new(),
@@ -1399,6 +1400,9 @@ struct Compiler<'a> {
     /// The arguments and `LET` values, by environment and slot, that query
     /// took its own copy of ([`Self::query_value`]).
     query_values: HashMap<(usize, usize), (u32, P)>,
+    /// [`Self::effects_after_startup`], from the first `ENABLED` query of an
+    /// initial predicate on.
+    startup_effects: Option<Vec<dive_ir::Effects>>,
     /// The `"duration"` literal of the `TLCGet` that the `TLCSet("exit",
     /// ...)` being compiled compares (`exit_condition_read`): the one
     /// `TLCGet("duration")` read whose value can only choose when to stop.
@@ -3677,6 +3681,9 @@ impl Compiler<'_> {
         let outer = self.init_query;
         let values = init.then(|| std::mem::take(&mut self.query_values));
         if init {
+            if self.startup_effects.is_none() {
+                self.startup_effects = Some(self.effects_after_startup());
+            }
             self.init_query = Some(InitQuery {
                 frame: self.frame,
                 scopes: self.reset_stack.len(),
@@ -3746,6 +3753,34 @@ impl Compiler<'_> {
             .is_some_and(|q| q.frame == self.frame && owner < q.scopes)
     }
 
+    /// The effects of each expression when the definitions that start-up gave
+    /// a value are those values, which is how the plan reads them; empty
+    /// where that changes nothing.
+    fn effects_after_startup(&mut self) -> Vec<dive_ir::Effects> {
+        use dive_ir::Effects;
+        let changes = Effects::IMPURE
+            .union(Effects::LIVE_TLCGET)
+            .union(Effects::READS_LEVEL);
+        let known: Vec<DefId> = self
+            .h
+            .precomputed
+            .keys()
+            .chain(self.fallback.keys())
+            .copied()
+            .filter(|d| {
+                self.ir.def(*d).effects.intersects(changes) && !self.h.redirects.contains_key(d)
+            })
+            .collect();
+        let fixed: std::collections::BTreeSet<DefId> = known
+            .into_iter()
+            .filter(|&d| matches!(self.precomputed(d), Ok(Some(_))))
+            .collect();
+        if fixed.is_empty() {
+            return Vec::new();
+        }
+        self.ir.effects_with_fixed_definitions(&fixed)
+    }
+
     /// Whether `body`, the value of `source` bound outside an `ENABLED` query
     /// of an initial predicate, has another value in the query because it
     /// reads `TLCGet("level")`: 0 in the predicate, 1 in the query. TLC
@@ -3755,7 +3790,11 @@ impl Compiler<'_> {
     /// Refuses a value that reads the level and has another effect, which
     /// the query would repeat.
     fn level_differs(&self, body: P, source: ExprId) -> Result<bool, Error> {
-        let effects = self.ir.node(source).effects;
+        let effects = self
+            .startup_effects
+            .as_ref()
+            .and_then(|effects| effects.get(source.index()).copied())
+            .unwrap_or(self.ir.node(source).effects);
         // A call can hide the read, and an effect beside it.
         let calls = self.info[body as usize].calls;
         let called = self.reaches(body);
