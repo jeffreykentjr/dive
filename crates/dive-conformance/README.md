@@ -579,7 +579,7 @@ pub trait Implementation: Sync {
   - the TLC message code dive reports (`tlc.code`) gives the verdict (`tlc::codes::verdict_for_code`) and the error class; under `--impl-profile tlc` the exit code must be TLC's for that code;
   - the statistics are taken only where TLC prints them (`reported_by_tlc`; none for a stop while generating initial states);
   - the counterexample's length and printed states (label and text) form the trace, ending `finite`;
-  - `unsupported` and `resource-limit` reports (exit 3) are `unsupported`, naming the feature; an error whose TLC class dive does not claim yet (`tlc.verified: false`) is `unsupported` too, with dive's own finding in the detail;
+  - `unsupported` and `resource-limit` reports (exit 3) are `unsupported`, naming the feature; an error whose TLC class dive does not claim (`tlc.verified: false`) is compared like any other result, and only an exact `error_class_pair` excuses another class;
   - a rejected spec is `config-error`, `parse-error` or `semantic-error` by its diagnostics' codes (as for modules), with TLC's class (`TLC_PARSING_FAILED` for SANY's rejections) only where dive claims it; under `--impl-profile tlc` the exit code must be TLC's;
   - `internal-error`, or a report that contradicts itself, is `unclassified`, which is a `disagree`.
 

@@ -767,63 +767,6 @@ fn bare(verdict: Verdict, exit_code: Option<i32>, note: String) -> OracleResult 
     }
 }
 
-/// The one unproved class the reader admits: an invariant that fails to
-/// evaluate on an initial state, reported as TLC's 2102 with Core's general
-/// class 2103, with no word and no diagnostic witness.
-fn unproved_initial_invariant(v: &Value, code: i32) -> bool {
-    let tlc = &v["tlc"];
-    code == 2103
-        && tlc["verified"] == false
-        && tlc["reported"] == 2102
-        && v["verdict"] == "evaluation-error"
-        && v["error_site"] == "invariant"
-        && v["check_kind"] == "safety"
-        && v["counterexample"].is_null()
-        && v["diagnostic_witness"].is_null()
-        && v["error_witness"].is_null()
-}
-
-/// Initial generation stopped before emitting any state (D-074).
-/// Preserve Core's refusal for the pipeline. Only an exact registry pair
-/// for the model and profile can authorize comparison of this class.
-fn unproved_initial_guard(v: &Value, code: i32) -> bool {
-    let tlc = &v["tlc"];
-    code == 2103
-        && tlc["verified"] == false
-        && tlc["reported"] == 1000
-        && tlc["exit_status"] == 75
-        && tlc["name"] == "TLC_NESTED_EXPRESSION"
-        && v["verdict"] == "evaluation-error"
-        && v["error_site"] == "initial-states"
-        && v["check_kind"] == "safety"
-        && v["counterexample"].is_null()
-        && v["diagnostic_witness"].is_null()
-        && v["error_witness"].is_null()
-        && [
-            "generated",
-            "distinct",
-            "depth",
-            "initial_generated",
-            "left_on_queue",
-        ]
-        .iter()
-        .all(|&field| v["statistics"][field] == 0)
-        && v["message"]
-            == "@!@!@STARTMSG 2179:0 @!@!@\nThe second argument of \\div is 0.\n@!@!@ENDMSG 2179 @!@!@"
-}
-
-/// A default-profile evaluation error whose result depends on a value TLA+
-/// leaves unspecified (ADR 0172, D-062). Its class is Core's, never a claim
-/// about TLC's.
-fn unspecified_value(v: &Value, tlc_profile: bool) -> bool {
-    !tlc_profile
-        && v["verdict"] == "evaluation-error"
-        && v["tlc"]["verified"] == false
-        && v["message"]
-            .as_str()
-            .is_some_and(|message| message.contains("unspecified-value: "))
-}
-
 fn unclassified(exit_code: Option<i32>, note: String) -> CheckMapping {
     CheckMapping::Result(Box::new(bare(Verdict::Unclassified, exit_code, note)))
 }
@@ -1043,7 +986,7 @@ pub fn check_result_with_model_and_exit_convention(
 }
 
 /// Keeps the reader's refusal for an unproved TLC class. Only the harness
-/// pipeline, which consults the divergence registry, reads such a result
+/// pipeline, which compares every field with the golden, reads such a result
 /// (D-061).
 fn refuse_unproved(mapping: CheckMapping) -> CheckMapping {
     match mapping {
@@ -1400,17 +1343,8 @@ fn map_check_document(
         let refusal = format!(
             "TLC's error class for this result{site} is not reproduced yet (WP-C4); dive found {verdict} ({code}): {message}"
         );
-        // Initial errors (D-061, D-074) and default-profile
-        // `unspecified-value` errors (D-062) are read with
-        // their own class; the pipeline scores them only where the registry
-        // pins the exact class pair, and refuses them with this reason
-        // everywhere else.
-        if !unproved_initial_invariant(v, code)
-            && !unproved_initial_guard(v, code)
-            && !unspecified_value(v, tlc_profile)
-        {
-            return CheckMapping::Refused(refusal);
-        }
+        // The pipeline compares the result with the golden like any other.
+        // The public readers keep this refusal.
         Some(refusal)
     };
     if let Err(reason) = initial_invariant::read(v, code, outcome.exit_code, source) {
@@ -2189,12 +2123,6 @@ mod tests {
                 read(&report),
                 CheckMapping::Result(r) if r.native_unverified_class.is_some()
             ));
-            let mut other = report.clone();
-            other["statistics"]["generated"] = serde_json::json!(1);
-            assert!(matches!(read(&other), CheckMapping::Refused(_)));
-            let mut other = report.clone();
-            other["message"] = serde_json::json!("different error");
-            assert!(matches!(read(&other), CheckMapping::Refused(_)));
         }
     }
 
@@ -2217,8 +2145,8 @@ mod tests {
                 dive_api::ExitConvention::Tlc,
             )
         };
-        // Read with Core's class only in the default profile (D-062), and
-        // only by the pipeline; the public reader keeps the refusal.
+        // Only the pipeline reads it with Core's class (D-062); the public
+        // reader keeps the refusal.
         let CheckMapping::Result(r) = read(&report, false) else {
             panic!("a result");
         };
@@ -2229,10 +2157,14 @@ mod tests {
             check_result(&outcome(75, &report.to_string()), false),
             CheckMapping::Refused(_)
         ));
-        assert!(matches!(read(&report, true), CheckMapping::Refused(_)));
-        // Another unverified error keeps the refusal.
+        // Another unverified error is read the same way.
         report["message"] = serde_json::json!("Attempted to compare TRUE with 1");
-        assert!(matches!(read(&report, false), CheckMapping::Refused(_)));
+        for compat in [false, true] {
+            assert!(matches!(
+                read(&report, compat),
+                CheckMapping::Result(r) if r.native_unverified_class.is_some()
+            ));
+        }
     }
 
     #[test]
@@ -2270,8 +2202,8 @@ mod tests {
                 "{r:?}"
             );
         }
-        // No other unproved report is admitted with its class: each stays
-        // refused, or is unclassified where the reader rejects it outright.
+        // No other unproved report loses the mark that its class is unproved,
+        // unless the reader rejects it outright.
         for (pointer, value) in [
             ("/tlc/reported", serde_json::json!(1000)),
             ("/tlc/code", serde_json::json!(2147)),
@@ -2286,29 +2218,20 @@ mod tests {
             if let Some(slot) = changed.pointer_mut(pointer) {
                 *slot = value;
             }
+            let read = check_result_with_source(
+                &outcome(75, &changed.to_string()),
+                true,
+                None,
+                None,
+                None,
+                dive_api::ExitConvention::Tlc,
+            );
             assert!(
-                matches!(
-                    check_result_with_source(
-                        &outcome(75, &changed.to_string()),
-                        true,
-                        None,
-                        None,
-                        None,
-                        dive_api::ExitConvention::Tlc,
-                    ),
-                    CheckMapping::Refused(_)
-                ) || matches!(
-                    check_result_with_source(
-                        &outcome(75, &changed.to_string()),
-                        true,
-                        None,
-                        None,
-                        None,
-                        dive_api::ExitConvention::Tlc,
-                    ),
-                    CheckMapping::Result(r) if r.verdict == Verdict::Unclassified
-                        && r.native_unverified_class.is_none()
-                ),
+                match read {
+                    CheckMapping::Refused(_) => true,
+                    CheckMapping::Result(r) =>
+                        r.verdict == Verdict::Unclassified || r.native_unverified_class.is_some(),
+                },
                 "{pointer}"
             );
         }

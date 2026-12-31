@@ -36,7 +36,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Apalache's `Gen` and `Guess` (D-064) | Evaluates the placeholder body in `Apalache.tla` (`Gen(n) == {}`, `Guess(S) == CHOOSE x \in S: TRUE`), so a spec that Apalache finds a violation in can report success | Refuses by name (`unsupported`, exit 3) when a checked definition reaches either; a cfg that replaces the name is honored | `--compat=tlc` evaluates the body, as TLC does | changing | default (owner may overrule, see open questions) | `apalache_placeholders_are_refused_by_default_and_kept_under_compat` in `crates/dive-api/tests/core_default.rs` |
 | `--init` and `--next` over a `SPECIFICATION` (D-073) | TLC has no such options; Apalache ignores both, silently, where the configuration has a `SPECIFICATION` | The command line wins: both replace the `SPECIFICATION`, one alone is a usage error; refused where fairness would be dropped from under a `PROPERTY` | Same | changing | default (owner may overrule) | `crates/dive-api/tests/symbolic_predicates.rs` |
 | Lexical binding of `@` in EXCEPT (D-063) | A local operator applied from another EXCEPT update reads the caller's `@` | The operator reads the `@` of its enclosing update | Core and trace replay use the update at the call site under `--compat=tlc`. Symbolic checking refuses that case by name. | changing | default | `except-lexical-at` `AtLet/AtLet.cfg`; `closure-at-other`; D-063 |
-| General class at an initial invariant error (D-061) | When an invariant fails to evaluate on an initial state inside a tuple, record or function value, TLC's diagnostic second pass raises `TLC_FINGERPRINT_EXCEPTION` (2147) and reports that class; which class TLC reports depends on the value object's source and on the receiver that raised the error | Core reports the error with its general class, `TLC_NESTED_EXPRESSION` (2103), with TLC's message, state (2102) and exit 75; the report keeps `tlc.verified` false, because 2103 is not TLC's class here | `--compat=tlc` reports the same class; a documented gap | changing | default on Core; scored only where `conformance/expected-divergences.toml` pins the exact class pair | `IeoTupleErr`, `IeoTupleErr3`, `IeoScalarApply` (`init-error-order`) |
+| General class at an initial invariant error (D-061) | When an invariant fails to evaluate on an initial state inside a tuple, record or function value, TLC's diagnostic second pass raises `TLC_FINGERPRINT_EXCEPTION` (2147) and reports that class; which class TLC reports depends on the value object's source and on the receiver that raised the error | Core reports the error with its general class, `TLC_NESTED_EXPRESSION` (2103), with TLC's message, state (2102) and exit 75; the report keeps `tlc.verified` false, because 2103 is not TLC's class here | `--compat=tlc` reports the same class; a documented gap | changing | default on Core; the class is excused only where `conformance/expected-divergences.toml` pins the exact pair | `IeoTupleErr`, `IeoTupleErr3`, `IeoScalarApply` (`init-error-order`) |
 | ENABLED of a subscripted action that leaves a primed variable free (D-060) | `ENABLED <<A>>_v`, in `WF_v(A)`, `SF_v(A)` or a literal `ENABLED`, stops with an error when `A` does not give a primed value to a variable `v` reads | Decides it wherever `ENABLED` is evaluated when `v` is that variable or a tuple with it as a component, through definitions, operator arguments and `LET`; any other `v` that reads it is refused by name | `--compat=tlc` reports TLC's WF/SF error for a literal `ENABLED` in a safety check and refuses fairness by name | changing | default (standing correct-by-default ruling) | `enabled-free-primes` `FreePrimes/Weak.cfg`, `EnInv/*.cfg`, `EnPred/PD.cfg`; `crates/dive-api/tests/core_free_primes.rs`; D-060 |
 | Liveness under a VIEW whose steps into one class differ (D-059) | Each pair of `VIEW` classes keeps the truth of the first step generated between them, so whether a fairness action is taken can depend on generation order | Each step keeps its own truth values; a violation is reported with a counterexample of actual steps that the validator checks | Nominal compat gap: `--compat=tlc` does the same | changing | default (standing correct-by-default ruling) | `liveness-quotient-primary` `ViewTwinTargets/Forward.cfg`; `crates/dive-api/tests/core_view_liveness.rs`; D-059 |
 | Values TLA+ leaves unspecified (ADR 0172; D-062) | TLC errors on comparisons TLA+ answers (`{1} = 1`, `TRUE \in {1, TRUE}`), and builds some sets whose identity TLA+ leaves open, such as `{<<1>>, <<TRUE>>}`, as if their elements were distinct | Answer what TLA+ determines (foundation, domain sizes, reflexivity, strong-Kleene connectives and quantifiers, `{1} = 1` is `FALSE`); stop with the `unspecified-value` evaluation error, at TLC's exit code, where the result depends on an identity TLA+ leaves open; never build a set whose identity does | `--compat=tlc` keeps TLC's comparisons | changing | default (owner rulings 2026-12-14) | `conformance/semantics/eq3-cases.json`; `crates/dive-api/tests/eq3_cases.rs`, `crates/dive-eval/tests/eq3_cases.rs`; `comparison-receiver-primary` (ten models); D-062 |
@@ -1556,13 +1556,10 @@ false: 2103 is Core's class, not a claim about TLC's. In the default profile
 the result is a plain evaluation error; under `--compat=tlc` a note says that
 the class is not TLC's.
 
-The harness refuses a result whose TLC class is unproved, except for this
-one report family (an initial invariant's runtime error, 2103 reported as
-2102, with no word). It scores such a result only on a model whose
-`conformance/expected-divergences.toml` entry pins the exact
-`error_class_pair` (`TLC_FINGERPRINT_EXCEPTION` against
-`TLC_NESTED_EXPRESSION`). Another class, exit or count on that model is a
-disagreement; on any other model the refusal stands. The entries for the
+The harness compares a result whose TLC class is unproved with the golden like
+any other. Another class, exit or count is a disagreement, unless the model's
+entry in `conformance/expected-divergences.toml` pins the exact pair (here
+`TLC_FINGERPRINT_EXCEPTION` against `TLC_NESTED_EXPRESSION`). The entries for the
 three `init-error-order` models below also pin D-056's generated-count pair,
 in both profiles.
 
@@ -1580,7 +1577,7 @@ The claim does not depend on the search's order. TLC's class does, because TLC
 runs the step again before it reports. `Session::invariant_error_class`
 replays that pass over at most 64 states with simple values. Where it proves
 the class, `tlc.verified` is true; elsewhere it is false, in both profiles,
-and the harness refuses the class as above. An error of a constraint, an action
+and the harness compares the class as above. An error of a constraint, an action
 constraint, an action property or a `VIEW` follows the same rule, with the
 plain claim of `dive_trace::ErrorPlace`: that check raises the error in the
 last state, or for a `VIEW` on a state that `Next` generates from it.
@@ -1953,8 +1950,8 @@ A comparison
 `Cardinality(S) op k` is decided when every size `S` may have gives the same
 answer.
 It keeps TLC's evaluation-error exit code and carries Core's general class,
-`TLC_NESTED_EXPRESSION` (2103), with `tlc.verified` false; the harness scores
-it only where the registry pins the exact class pair, as for D-061. The canonical builder never builds a set whose identity
+`TLC_NESTED_EXPRESSION` (2103), with `tlc.verified` false; the harness excuses
+the class only where the registry pins the exact pair, as for D-061. The canonical builder never builds a set whose identity
 depends on such an equality. Such a literal stays unbuilt, also inside
 another value (a set element, tuple item, record field, function value or
 function-set domain): membership, `\A`/`\E`, field access, the set
@@ -2248,7 +2245,9 @@ if the value of "the fairness conditions imply the property" depends on the
 part. Where it does not, TLC still reports the error and Core refuses. A graph
 reduced by `VIEW` or `SYMMETRY` has no such path and refuses, as does
 `--compat=tlc`. `tlc.verified` is false, and the behavior can be one state
-longer than TLC's, which checks a successor before it adds it
+longer than TLC's, which checks a successor before it adds it.
+The counts are those of the finished graph, and the class is the error's own where
+TLC says `GENERAL`
 (`crates/dive-api/tests/temporal_error_claim.rs`).
 
 A deadlock or an invariant violation that the search finds is reported too when

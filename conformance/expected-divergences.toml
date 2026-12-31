@@ -30,8 +30,8 @@
 # generated_count_pair requires exact unsigned expected/actual generated counts;
 # when present, no field glob may cover counts.states_generated.
 # error_class_pair requires exact expected/actual class names; when present, no
-# field glob may cover error_class. It is the only authority under which the
-# harness scores a native result whose TLC class is unproved (D-061). Trace
+# field glob may cover error_class. It is the only authority that excuses
+# another class where dive does not claim TLC's (D-061). Trace
 # validation can never be excused.
 #
 # [[divergence]]
@@ -1075,6 +1075,112 @@ error_class_pair = { expected = "GENERAL", actual = "TLC_INVARIANT_VIOLATED_BEHA
 fields = ["verdict", "violated_property", "counts.*", "trace.length", "trace.ending"]
 justification = "D-053: TLC reports that the property has no value on an initial state (GENERAL, exit 255). Core reports the violation of Inv its search finds, with a validated trace."
 link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
+
+# D-053: an error of a temporal property's part, with the class and counts of
+# Core's own order. D-062: the last entry.
+
+[[divergence]]
+id = "d053-label-actionstateerrorpriorityangle"
+pattern = "specifications/ActionStateErrorPriorityAngle/ActionStateErrorPriorityAngle.cfg"
+profile = "dive"
+expected_verdict = "evaluation-error"
+generated_count_pair = { expected = 2, actual = 3 }
+fields = []
+justification = "D-053: Core finishes the states before it labels them, so it counts more generated states. Class, exit and trace are the same."
+link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
+
+[[divergence]]
+id = "d053-label-delayedsiblingstateerror"
+pattern = "specifications/DelayedSiblingStateError/DelayedSiblingStateError.cfg"
+profile = "dive"
+expected_verdict = "evaluation-error"
+generated_count_pair = { expected = 4, actual = 6 }
+fields = []
+justification = "D-053: Core finishes the states before it labels them, so it counts more generated states. Class, exit and trace are the same."
+link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
+
+[[divergence]]
+id = "d053-label-concatfirsttypeerror"
+pattern = "specifications/ConcatFirstTypeError/ConcatFirstTypeError.cfg"
+profile = "dive"
+expected_verdict = "evaluation-error"
+generated_count_pair = { expected = 2, actual = 3 }
+fields = []
+justification = "D-053: Core finishes the states before it labels them, so it counts more generated states. Class, exit and trace are the same."
+link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
+
+[[divergence]]
+id = "d053-label-concatsecondtypeerror"
+pattern = "specifications/ConcatSecondTypeError/ConcatSecondTypeError.cfg"
+profile = "dive"
+expected_verdict = "evaluation-error"
+generated_count_pair = { expected = 2, actual = 3 }
+fields = []
+justification = "D-053: Core finishes the states before it labels them, so it counts more generated states. Class, exit and trace are the same."
+link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
+
+[[divergence]]
+id = "d053-label-rightchilderrorbeforekernel"
+pattern = "specifications/RightChildErrorBeforeKernel/RightChildErrorBeforeKernel.cfg"
+profile = "dive"
+expected_verdict = "evaluation-error"
+generated_count_pair = { expected = 2, actual = 3 }
+fields = []
+justification = "D-053: Core finishes the states before it labels them, so it counts more generated states. Class, exit and trace are the same."
+link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
+
+[[divergence]]
+id = "d053-label-currentstatebinpriority"
+pattern = "specifications/CurrentStateBinPriority/CurrentStateBinPriority.cfg"
+profile = "dive"
+expected_verdict = "evaluation-error"
+generated_count_pair = { expected = 2, actual = 3 }
+error_class_pair = { expected = "TLC_MODULE_DIVISION_BY_ZERO", actual = "TLC_MODULE_EVALUATING" }
+fields = []
+justification = "D-053: Two parts of the property fail in the same state. TLC names the division by zero and Core the concatenation, both with exit 255."
+link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
+
+[[divergence]]
+id = "d053-label-tableauinitatomerror"
+pattern = "specifications/TableauInitAtomError/TableauInitAtomError.cfg"
+profile = "dive"
+expected_verdict = "evaluation-error"
+generated_count_pair = { expected = 1, actual = 3 }
+error_class_pair = { expected = "GENERAL", actual = "TLC_MODULE_DIVISION_BY_ZERO" }
+fields = ["verdict", "counts.distinct_states", "counts.depth", "trace.length", "trace.ending"]
+justification = "D-053: TLC reports the error on the initial state as GENERAL, without a behavior. Core names the division by zero with a validated trace, after it has finished the states. Both exit 255."
+link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
+
+[[divergence]]
+id = "d053-label-twopropssame"
+pattern = "specifications/TwoPropsSame/TwoPropsSame.cfg"
+profile = "dive"
+expected_verdict = "evaluation-error"
+generated_count_pair = { expected = 1, actual = 2 }
+error_class_pair = { expected = "GENERAL", actual = "TLC_MODULE_DIVISION_BY_ZERO" }
+fields = ["verdict", "trace.length", "trace.ending"]
+justification = "D-053: TLC reports the error on the initial state as GENERAL, without a behavior. Core names the division by zero with a validated trace, after it has finished the states. Both exit 255."
+link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
+
+[[divergence]]
+id = "d053-label-conversionerrorbeforetautology"
+pattern = "specifications/ConversionErrorBeforeTautology/ConversionErrorBeforeTautology.cfg"
+profile = "dive"
+expected_verdict = "evaluation-error"
+error_class_pair = { expected = "GENERAL", actual = "TLC_MODULE_DIVISION_BY_ZERO" }
+fields = ["verdict"]
+justification = "D-053: TLC reports a constant part of the property that fails as GENERAL, before the initial states. Core names the division by zero. Both exit 255."
+link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
+
+[[divergence]]
+id = "d062-label-basesizebeforeconversion"
+pattern = "specifications/BaseSizeBeforeConversion/BaseSizeBeforeConversion.cfg"
+profile = "dive"
+expected_verdict = "evaluation-error"
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+fields = []
+justification = "D-062: a set holding TRUE and 1 has no determined size. Core stops with unspecified-value at TLC's exit and counts, with its general class."
+link = "docs/divergences.md#d-062-values-tla-leaves-unspecified"
 
 # D-058: liveness under an uncertified VIEW is checked on the concrete graph
 # (owner-approved default via the coordinator, 2026-12-14). TLC checks the

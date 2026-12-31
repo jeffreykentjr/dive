@@ -274,10 +274,9 @@ pub struct OracleResult {
     #[serde(skip)]
     pub native_unreduced_symmetry: bool,
     /// Private native producer observation: the reader's refusal when the
-    /// report's TLC class is unproved (an initial invariant's runtime error,
-    /// 2103 reported as 2102). The pipeline scores such a result only on a
-    /// model whose registry entry pins an exact `error_class_pair`;
-    /// elsewhere it is `unsupported` with this reason. Never persisted.
+    /// report's TLC class is unproved. The pipeline compares such a result with
+    /// the golden like any other; only an exact `error_class_pair` excuses a
+    /// different class. Never persisted.
     #[serde(skip)]
     pub native_unverified_class: Option<String>,
     /// The `dive check` engine that produced the result, and its fallback
