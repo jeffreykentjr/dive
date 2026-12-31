@@ -2253,7 +2253,9 @@ longer than TLC's, which checks a successor before it adds it
 
 A deadlock or an invariant violation that the search finds is reported too when
 a temporal property has no value on an initial state and Core cannot place that
-error in TLC's order. TLC reports the property's error (exit 255) there. The
+error in TLC's order. TLC reports the property's error (exit 255) there. A note
+names the property or the fairness condition, its error and the state, whenever
+the report is about something else. The
 `temporal-init-error-order` models `BigDead`, `OpArgs`, `Inst`, `LeadsTo` and
 `WfImplies` show this (`crates/dive-api/tests/initial_temporal_error.rs`).
 

@@ -123,7 +123,7 @@ pub use endpoint::{
     PartialNextEndpoint, PartialStateEndpoint, TableauSuccessorEndpoint, TemporalSourceEndpoint,
     TemporalStateEndpoint, ViewSourceEndpoint,
 };
-pub use error_claim::temporal_error_matters;
+pub use error_claim::{temporal_error_matters, temporal_error_role};
 pub use format::{Ending, Label, Shift, SimulationRun, Source, TraceDoc};
 pub use invariant_error::{InitialErrorStage, InitialInvariantClass};
 pub use ordered_prefix::InvariantErrorClass;

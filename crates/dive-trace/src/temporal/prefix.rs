@@ -186,12 +186,22 @@ pub fn refutes_prefix(
     Ok(!truths(model, &[formula], states, None)?[0].may[0])
 }
 
-/// Whether some temporal property of `model` depends, on the prefix `states`,
-/// on a part that raises an error `claims` accepts in the last state, or on
-/// the last step when `step` is set. A property holds under the fairness
-/// conditions, so one that is already false on the prefix leaves nothing to
-/// depend on. A part that no property needs does not count: the state a step
-/// leads to can decide the property too.
+/// A temporal formula of a model, by its index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TemporalRole {
+    /// One of [`Model::implied_temporals`].
+    Property(usize),
+    /// One of [`Model::temporals`].
+    Fairness(usize),
+}
+
+/// The first temporal property of `model`, among those `asks` accepts, that
+/// depends on the prefix `states` on a part that raises an error `claims`
+/// accepts in the last state, or on the last step when `step` is set. The
+/// answer is the fairness condition when the part is in one. A property holds
+/// under the fairness conditions, so one that is already false on the prefix
+/// leaves nothing to depend on. A part that no property needs does not count:
+/// the state a step leads to can decide the property too.
 ///
 /// # Errors
 /// The refusals and errors of [`super::evaluate_lasso`]. An error of the
@@ -201,7 +211,8 @@ pub(crate) fn demands(
     states: &[State],
     step: bool,
     claims: &dyn Fn(&EvalError) -> bool,
-) -> Result<bool, TemporalError> {
+    asks: &dyn Fn(usize) -> bool,
+) -> Result<Option<TemporalRole>, TemporalError> {
     let raised = RefCell::new(None);
     let at = states.len().checked_sub(if step { 2 } else { 1 });
     let at =
@@ -214,14 +225,27 @@ pub(crate) fn demands(
     };
     let assumed: Vec<&Pred> = model.temporals.iter().map(|named| &named.pred).collect();
     let mut assumption = Tri::known(vec![true; states.len()]);
-    for truth in truths(model, &assumed, states, Some(fault))? {
-        assumption = Tri::join(&assumption, &truth, true);
+    let mut condition = None;
+    for (i, truth) in truths(model, &assumed, states, Some(fault))?
+        .iter()
+        .enumerate()
+    {
+        assumption = Tri::join(&assumption, truth, true);
+        if truth.dep[0] {
+            condition.get_or_insert(TemporalRole::Fairness(i));
+        }
     }
     let refuted = assumption.not();
     let mut refusal = None;
-    for property in &model.implied_temporals {
+    for (i, property) in model.implied_temporals.iter().enumerate() {
+        if !asks(i) {
+            continue;
+        }
         match truths(model, &[&property.pred], states, Some(fault)) {
-            Ok(truth) if Tri::join(&refuted, &truth[0], false).dep[0] => return Ok(true),
+            Ok(truth) if truth[0].dep[0] && !refuted.must[0] => {
+                return Ok(Some(TemporalRole::Property(i)));
+            }
+            Ok(truth) if refuted.dep[0] && !truth[0].must[0] => return Ok(condition),
             Ok(_) => {}
             Err(error @ TemporalError::Unsupported(_)) => {
                 refusal.get_or_insert(error);
@@ -229,7 +253,7 @@ pub(crate) fn demands(
             Err(error) => return Err(error),
         }
     }
-    refusal.map_or(Ok(false), Err)
+    refusal.map_or(Ok(None), Err)
 }
 
 /// The truth of each of `formulas` over the prefix.

@@ -2765,7 +2765,7 @@ refuses all of these by name.
 A specification with such an error can also have a deadlock or violate an
 invariant. With `x` in `{0, 1}` at the start, no step and the property
 `(1 \div x = 1) ~> (x = 1)`, TLC reports the division by zero and dive the
-deadlock, with its trace.
+deadlock, with its trace and a note on the property's error.
 
 ## D-049: Inductive-safety proofs
 

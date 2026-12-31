@@ -345,6 +345,7 @@ pub(crate) fn core_bad_prefix_report(
             periodic: checks,
             memory_samples: options.budget.memory_samples(),
             configuration: Some(core_file_configuration()),
+            notes: Vec::new(),
         }),
         Err(mut failure) => {
             failure.exploration = Some(Box::new(facts(&safety, counters)));
@@ -495,6 +496,7 @@ pub(crate) fn core_native_report(
             periodic: periodic.then_some(checks),
             memory_samples: options.budget.memory_samples(),
             configuration: Some(core_file_configuration()),
+            notes: Vec::new(),
         }),
         Err(mut failure) => {
             failure.elapsed = started.elapsed();

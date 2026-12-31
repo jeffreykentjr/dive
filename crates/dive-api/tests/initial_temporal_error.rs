@@ -470,3 +470,215 @@ fn an_unknown_order_beside_an_initial_violation_is_refused_under_compat() -> Tes
     }
     Ok(())
 }
+
+/// The notes on a property without a value on an initial state, each also in
+/// the text report.
+fn undefined_notes(report: &Value) -> Vec<String> {
+    let human = report["human"].as_str().unwrap_or_default();
+    report["notes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|note| note.contains("cannot be evaluated on an initial state"))
+        .inspect(|note| assert!(human.contains(*note), "{human}"))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A report of something else names the property, the position of its error,
+/// the error and the state, also where TLC's order was not known.
+#[test]
+fn a_kept_ending_names_the_error_of_the_property() -> TestResult {
+    for (name, at, state) in [
+        ("BigDead", "line 6, col ", "x = 5"),
+        ("OpArgs", "line 6, col ", "x = 0"),
+        ("Inst", " of module InstInner", "x = 0"),
+        ("LeadsTo", "line 6, col ", "x = 0"),
+        ("WfImplies", "line 7, col ", "x = 0"),
+    ] {
+        let file = root().join(format!(
+            "conformance/corpus/temporal-init-error-order/specifications/{name}/{name}.tla"
+        ));
+        for workers in [1, 4] {
+            let report = dive_api::check_file(&CheckRequest {
+                file: file.clone(),
+                workers: Some(workers),
+                seed: Some(0),
+                fp: Some(0),
+                ..CheckRequest::default()
+            })?;
+            let mut json = report.to_json();
+            json["human"] = report.render_human().into();
+            let [note] = &undefined_notes(&json)[..] else {
+                return Err(format!("{name}: {json}").into());
+            };
+            for part in [
+                "The temporal property Live ",
+                at,
+                "TLC_MODULE_DIVISION_BY_ZERO",
+                state,
+            ] {
+                assert!(note.contains(part), "{name}: {note}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A model that counts to 2, with the property `Q == property`; `@` is a part
+/// without a value.
+fn counting(init: &str, step: &str, fairness: &str, property: &str) -> String {
+    format!(
+        r"EXTENDS Integers
+VARIABLE n
+Init == {init}
+Next == n < 2 /\ n' = n + 1{step}
+Fails == Next /\ (n = 0 => @)
+Spec == Init /\ [][Next]_n{fairness}
+AtStart == n # 0
+Later == n # 1
+NoValue == n = 1 => 1 \div 0 = 1
+Step == [][n # 1]_n
+Prefix == n = 0 => [](n < 2)
+Own == n = 0 => ([](n < 2) /\ <>(n = 9 /\ @))
+Q == {property}"
+    )
+    .replace('@', "<<1>>[n + 7] = 1")
+}
+
+/// Whatever else the run reports, and however it finds it, it says that the
+/// property has no value on an initial state.
+#[test]
+fn every_other_ending_notes_a_property_without_a_value() -> TestResult {
+    const PART: &str = "[]<>(n = 0 => @)";
+    const STUCK: &str = "SPECIFICATION Spec\nPROPERTY Q\n";
+    let bad = r" /\ (n = 1 => 1 \div 0 = 1)";
+    let config = |line: &str| format!("{STUCK}{line}\n");
+    for (init, step, line, verdict, exit) in [
+        ("n = 0", "", "", "deadlock", 11),
+        ("n = 0", "", "INVARIANT Later", "invariant-violation", 12),
+        ("n = 0", "", "INVARIANT AtStart", "invariant-violation", 12),
+        (
+            r"n \in {0, 1}",
+            "",
+            "INVARIANT Later",
+            "invariant-violation",
+            12,
+        ),
+        ("n = 0", bad, "", "evaluation-error", 255),
+        ("n = 0", "", "INVARIANT NoValue", "evaluation-error", 76),
+        (
+            "n = 0",
+            "",
+            "PROPERTY Step",
+            "action-property-violation",
+            13,
+        ),
+        (
+            "n = 0",
+            "",
+            "PROPERTY Prefix\nCHECK_DEADLOCK FALSE",
+            "liveness-violation",
+            12,
+        ),
+    ] {
+        for (fairness, property, subject) in [
+            ("", PART, "The temporal property Q cannot"),
+            (
+                r" /\ WF_n(Fails)",
+                "<>(n = 2)",
+                "The fairness condition at line 7, col 31 to line 7, col 41 of module M cannot",
+            ),
+            (
+                r" /\ WF_n(Next) /\ SF_n(Fails)",
+                "<>(n = 2)",
+                "The fairness condition at line 7, col 45 to line 7, col 55 of module M cannot",
+            ),
+        ] {
+            let module = counting(init, step, fairness, property);
+            for actual in reports(&module, &config(line))? {
+                let at = format!("{module}\n{line}\n{actual}");
+                // --compat=tlc refuses some of these.
+                if actual["options"]["profile"] == "tlc" && actual["exit_code"] == 3 {
+                    continue;
+                }
+                // The search for a prefix reads the fairness condition too, so
+                // its error is the one reported.
+                if verdict == "liveness-violation" && !fairness.is_empty() {
+                    assert_eq!(actual["error_site"], "temporal-state", "{at}");
+                    assert!(undefined_notes(&actual).is_empty(), "{at}");
+                    continue;
+                }
+                assert_eq!(actual["verdict"], verdict, "{at}");
+                assert_eq!(actual["exit_code"], exit, "{at}");
+                assert_eq!(actual["counterexample"]["validation"], "valid", "{at}");
+                let [note] = &undefined_notes(&actual)[..] else {
+                    return Err(at.into());
+                };
+                assert!(note.starts_with(subject), "{note}\n{at}");
+                assert!(note.ends_with("The state is\nn = 0"), "{note}\n{at}");
+                assert!(note.contains("index 7 of tuple"), "{note}\n{at}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `WF_n(Next)` fails with `Next`: only another error is worth a note.
+#[test]
+fn an_error_of_next_is_not_noted_again_for_its_fairness() -> TestResult {
+    for (fairness, property, noted) in [
+        (r" /\ WF_n(Next)", "<>(n = 2)", false),
+        (r" /\ WF_n(Fails)", "<>(n = 2)", false),
+        ("", "[]<>(n = 0 => @)", true),
+        (r" /\ WF_n(Next)", "[]<>(n = 0 => @)", true),
+    ] {
+        let module = counting("n = 0", r" /\ 1 \div 0 = 1", fairness, property);
+        for actual in reports(&module, "SPECIFICATION Spec\nPROPERTY Q\n")? {
+            let at = format!("{module}\n{actual}");
+            if actual["options"]["profile"] == "tlc" && actual["exit_code"] == 3 {
+                continue;
+            }
+            assert_eq!(actual["error_site"], "next-state", "{at}");
+            let notes = undefined_notes(&actual);
+            assert_eq!(notes.len(), usize::from(noted), "{at}");
+            assert!(
+                notes.iter().all(|note| note.contains("index 7 of tuple")),
+                "{at}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// No note where the property has a value, or where the report is about it.
+#[test]
+fn a_property_with_a_value_has_no_note() -> TestResult {
+    for (property, lines, exit) in [
+        (r"\E i \in {0, 1} : <>(i = 1 => @)", "PROPERTY Q", 11),
+        ("(n = 9) => <>(n = 0 => @)", "PROPERTY Q", 11),
+        (
+            r"(n = 0) \/ <>(n = 0 => @)",
+            "PROPERTY Q\nINVARIANT AtStart",
+            12,
+        ),
+        (
+            r"<>(n = 0) \/ <>(n = 0 => @)",
+            "PROPERTY Q\nINVARIANT Later",
+            12,
+        ),
+        ("TRUE", "PROPERTY Own\nCHECK_DEADLOCK FALSE", 12),
+        ("[]<>(n = 0 => @)", "PROPERTY Q\nCHECK_DEADLOCK FALSE", 255),
+    ] {
+        let module = counting("n = 0", "", "", property);
+        for actual in reports(&module, &format!("SPECIFICATION Spec\n{lines}\n"))? {
+            let at = format!("{module}\n{lines}\n{actual}");
+            if actual["options"]["profile"] != "tlc" {
+                assert_eq!(actual["exit_code"], exit, "{at}");
+            }
+            assert!(undefined_notes(&actual).is_empty(), "{at}");
+        }
+    }
+    Ok(())
+}

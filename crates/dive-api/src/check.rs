@@ -3243,7 +3243,12 @@ fn temporal_json(doc: &mut Value, report: &crate::temporal::Report, tlc_fingerpr
         doc["periodic"] = periodic_json(checks);
     }
     temporal_evidence_json(doc, &evidence, tlc_fingerprints);
-    doc["notes"] = json!([TEMPORAL_NOTE]);
+    let notes = report.notes().iter().map(String::as_str);
+    doc["notes"] = json!(
+        std::iter::once(TEMPORAL_NOTE)
+            .chain(notes)
+            .collect::<Vec<_>>()
+    );
     doc["elapsed_ms"] = json!(u64::try_from(report.elapsed().as_millis()).unwrap_or(u64::MAX));
     if let Some((_, document, back_to)) = temporal_word(report) {
         doc["property"] = json!(temporal_property_names(&document.properties));
@@ -3374,6 +3379,9 @@ fn temporal_human(report: &crate::temporal::Report, symmetry_warning: &str) -> S
         }
     }
     let _ = writeln!(out, "{TEMPORAL_NOTE}");
+    for note in report.notes() {
+        let _ = writeln!(out, "note: {note}");
+    }
     out
 }
 
