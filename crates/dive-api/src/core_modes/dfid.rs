@@ -52,7 +52,7 @@ pub(crate) fn empty(outcome: Outcome) -> Report {
     }
 }
 fn outcome(value: dive_sim::Outcome) -> Outcome {
-    match value {
+    match super::unconfirmed(value) {
         dive_sim::Outcome::Violation {
             kind,
             name,
@@ -66,7 +66,9 @@ fn outcome(value: dive_sim::Outcome) -> Outcome {
             code,
         },
         dive_sim::Outcome::Error { code, message } => Outcome::Error { code, message },
-        dive_sim::Outcome::Unsupported(message) => Outcome::Unsupported(message),
+        dive_sim::Outcome::Unsupported(message) | dive_sim::Outcome::Evaluation { message, .. } => {
+            Outcome::Unsupported(message)
+        }
         dive_sim::Outcome::Internal(message) => Outcome::Internal(message),
         dive_sim::Outcome::Limit(message) => Outcome::Limit(message),
         dive_sim::Outcome::Exit(message) => {

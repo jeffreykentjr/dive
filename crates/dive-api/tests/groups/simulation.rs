@@ -21,6 +21,8 @@ mod sample_validation;
 mod simulate;
 #[path = "../simulate_cdot_switch.rs"]
 mod simulate_cdot_switch;
+#[path = "../simulate_check_errors.rs"]
+mod simulate_check_errors;
 #[path = "../simulate_finite_choices.rs"]
 mod simulate_finite_choices;
 #[path = "../simulate_print.rs"]

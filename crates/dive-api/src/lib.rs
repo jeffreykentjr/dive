@@ -119,6 +119,7 @@ mod dfid_admission;
 pub use dfid::{DFID_SCHEMA_VERSION, DfidReport, DfidRequest, dfid_file};
 mod simulate;
 mod simulate_alias;
+mod simulate_errors;
 mod simulate_export;
 mod simulate_temporal;
 mod simulate_traces;

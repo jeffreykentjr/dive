@@ -612,6 +612,19 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
         Outcome::Error { code, message } => {
             ("evaluation-error", Some(*code), Some(message.clone()), 13)
         }
+        Outcome::Evaluation {
+            place,
+            code,
+            message,
+            trace,
+            ..
+        } => {
+            let states = trace
+                .and_then(|trace| result.traces.get(trace))
+                .map_or(0, |trace| trace.states.len());
+            let message = crate::simulate_errors::located(place, states, message);
+            ("evaluation-error", Some(*code), Some(message), 13)
+        }
         Outcome::Unsupported(s) => ("unsupported", None, Some(s.clone()), 3),
         Outcome::Limit(s) => ("resource-limit", None, Some(s.clone()), 3),
         // A stop the specification requested reports like a run-budget stop
@@ -661,6 +674,20 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
         dir.finish();
         alias_failures.extend(dir.alias_failures());
     }
+    // How an evaluation error that only the search met is confirmed. One whose
+    // class the search knows is reported also when nothing confirms it.
+    let mut confirmation = match &result.outcome {
+        Outcome::Evaluation { place, trace, .. } => {
+            let states = trace
+                .and_then(|trace| result.traces.get(trace))
+                .map_or(&[][..], |trace| &trace.states);
+            let confirm = || crate::simulate_errors::confirm(model.model(), place, states);
+            Some(crate::trace::on_big_stack(confirm).unwrap_or_else(|error| Err(error.to_string())))
+        }
+        _ => None,
+    };
+    let mut claim_valid = false;
+    let error_required = matches!(result.outcome, Outcome::Evaluation { classed: false, .. });
     let sampled = std::mem::take(&mut result.traces);
     let mut traces = Vec::<crate::simulate_traces::Written>::new();
     let mut verdicts = Vec::<TraceVerdict>::new();
@@ -671,11 +698,21 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
             break;
         }
         let source = crate::simulate_traces::SimStates::new(model.model(), &trace, &startup, &stop);
-        let header = match source.header(crate::simulate_traces::ending(
-            &result.outcome,
-            number,
-            &trace,
-        )) {
+        let claim = match (&result.outcome, &confirmation) {
+            (
+                Outcome::Evaluation {
+                    trace: Some(deciding),
+                    ..
+                },
+                Some(Ok(crate::simulate_errors::Confirmation::Claim(claim))),
+            ) if *deciding == number => Some(claim.clone()),
+            _ => None,
+        };
+        let claims_error = claim.is_some();
+        let header = match source.header(
+            claim
+                .unwrap_or_else(|| crate::simulate_traces::ending(&result.outcome, number, &trace)),
+        ) {
             Ok(header) => header,
             Err(feature) => {
                 trace_refusal = Some(format!("simulation start-up draw serialization: {feature}"));
@@ -743,10 +780,21 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
                 break;
             }
         };
+        let refuted = validation.contradicts();
         let validation = crate::trace::report_json(&validation);
+        claim_valid |= claims_error && validation["result"] == "valid";
+        if claims_error && !claim_valid && !refuted {
+            let detail = &validation["unsupported"];
+            let detail = detail.as_str().or(validation["failure"]["detail"].as_str());
+            confirmation = Some(Err(detail.unwrap_or("it was not decided").to_owned()));
+        }
         error_unconfirmed |= trace.step_error && validation["result"] != "valid";
+        // A claim that does not read back refutes nothing.
+        let undecided = claims_error && !refuted && validation["result"] == "invalid";
         verdicts.push(TraceVerdict {
-            result: validation["result"].as_str().map(str::to_owned),
+            result: (!undecided)
+                .then(|| validation["result"].as_str().map(str::to_owned))
+                .flatten(),
             unsupported: validation["unsupported"].as_str().map(str::to_owned),
         });
         match entry.finish_text(&source, &tlc_states, &validation) {
@@ -764,8 +812,18 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
         Outcome::Violation { trace, .. } => verdicts.get(*trace).is_some_and(|t| t.is("valid")),
         _ => false,
     };
+    let open_error = match confirmation {
+        Some(Err(why)) if error_required => Some(why),
+        Some(Ok(crate::simulate_errors::Confirmation::Claim(_)))
+            if error_required && !claim_valid =>
+        {
+            Some("its trace was not validated".to_owned())
+        }
+        _ => None,
+    };
     let undecidable = trace_refusal.is_some()
         || error_unconfirmed
+        || open_error.is_some()
         || (matches!(result.outcome, Outcome::Violation { .. }) && !violation_validated)
         || (matches!(result.outcome, Outcome::Sampled) && verdicts.iter().any(|t| !t.is("valid")));
     let internal = validation_failed || trace_bug.is_some();
@@ -779,6 +837,15 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
         )
     } else if let Some(feature) = trace_refusal {
         ("unsupported", None, Some(feature))
+    } else if let Some(why) = open_error {
+        let error = message.unwrap_or_default();
+        (
+            "unsupported",
+            None,
+            Some(format!(
+                "an evaluation error that is not confirmed: {error} ({why})"
+            )),
+        )
     } else if undecidable {
         let reasons: Vec<_> = verdicts
             .iter()

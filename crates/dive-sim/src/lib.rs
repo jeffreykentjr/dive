@@ -350,6 +350,21 @@ pub enum Outcome {
         /// Diagnostic detail.
         message: String,
     },
+    /// The specification has no value at a place the search read. Only the
+    /// search met the error: the caller confirms it before reporting it.
+    Evaluation {
+        /// What was evaluated.
+        place: Place,
+        /// TLC's deciding message code.
+        code: u32,
+        /// The error's text.
+        message: String,
+        /// Whether the search knows TLC's class for the error.
+        classed: bool,
+        /// Index into the report's traces of the one that ends in the state
+        /// checked; `None` for an error without a state.
+        trace: Option<usize>,
+    },
     /// An unimplemented behavior; no simulation conclusion.
     Unsupported(String),
     /// A configured resource bound was reached; no conclusion.
@@ -362,6 +377,23 @@ pub enum Outcome {
     Canceled,
     /// An internal error; no conclusion.
     Internal(String),
+}
+
+/// Where an evaluation error of [`Outcome::Evaluation`] arises.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// `Init`, or a constraint on a state it gives.
+    Init,
+    /// A check of the last state, or of the step into it.
+    Check {
+        /// `invariant` or `property`.
+        kind: &'static str,
+        /// The configured name.
+        name: String,
+        /// Which of the checks that share `name`, from 1 in the order checked;
+        /// `None` when the name is its own.
+        occurrence: Option<usize>,
+    },
 }
 
 /// A deciding violation observed without retaining its full bounded trace.

@@ -171,7 +171,8 @@ impl Search {
                     "invariant",
                     if parent.is_some() { 2110 } else { 2107 },
                     2111,
-                );
+                )
+                .map(super::unconfirmed);
                 if let Some(Outcome::Violation { .. }) = &failure {
                     let row = retain(machine)?;
                     run.witness

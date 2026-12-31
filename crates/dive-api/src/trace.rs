@@ -608,6 +608,17 @@ impl SpecModel {
         .map_err(|error| ValidationRunError::ThreadFailure(error.to_string()))?
     }
 
+    /// Validates a simulated word whose ending claims an evaluation error in
+    /// its last state.
+    pub(crate) fn validate_error_claim(
+        &self,
+        doc: &TraceDoc,
+        control: Arc<dyn dive_eval::HostControl>,
+    ) -> Result<Report, ValidationRunError> {
+        on_big_stack(|| self.session.read_safety(doc, control))
+            .map_err(|error| ValidationRunError::ThreadFailure(error.to_string()))?
+    }
+
     /// Validates the prefix of a simulation that an evaluation error ended on
     /// the step out of its last state, and that the step has such an error.
     pub(crate) fn validate_sample_error_source(
