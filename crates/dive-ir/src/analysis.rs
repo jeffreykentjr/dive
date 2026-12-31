@@ -158,7 +158,7 @@ fn std_effects(op: StdOp, key: Option<&Expr>) -> Effects {
             e |= Effects::READS_LEVEL;
         }
     } else if op.impure() {
-        e |= Effects::IMPURE;
+        e |= Effects::IMPURE | Effects::ACTS;
     }
     if op == StdOp::TlcExtTLCGetOrDefault {
         e |= Effects::READS_LEVEL;

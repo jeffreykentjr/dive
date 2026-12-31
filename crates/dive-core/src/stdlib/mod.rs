@@ -228,6 +228,11 @@ pub fn call(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error
             op.qualified_name()
         )));
     }
+    if op.acts() && dive_value::readings::PassedOver::active() {
+        return Err(
+            crate::eq3::undecided(&format!("whether {} is reached", op.qualified_name())).failing(),
+        );
+    }
     m.permuted_call(op, args)?;
     if crate::eq3::reading_active() && !op.impure() && op.reads_representation() {
         let identified = |m: &Machine| {

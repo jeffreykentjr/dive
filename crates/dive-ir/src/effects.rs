@@ -46,13 +46,18 @@ impl Effects {
     /// [`Effects::LIVE_TLCGET`], but it differs between the states of one
     /// run: what reads it has no single value.
     pub const READS_LEVEL: Effects = Effects(64);
+    /// [`Effects::IMPURE`] for another reason than a `TLCGet`: evaluating it
+    /// a second time, or not at all, can change what the run does
+    /// ([`crate::StdOp::acts`]).
+    pub const ACTS: Effects = Effects(128);
 
     /// What gives an expression more than one value or an effect of its own
     /// during a run, although its level may be that of a constant: the level,
     /// the registers and counters of `TLCGet`, random values and output.
     pub const CHANGES: Effects = Effects::IMPURE
         .union(Effects::LIVE_TLCGET)
-        .union(Effects::READS_LEVEL);
+        .union(Effects::READS_LEVEL)
+        .union(Effects::ACTS);
 
     /// Whether every flag of `other` is set.
     #[must_use]
@@ -76,7 +81,7 @@ impl Effects {
     /// those of [`Self::CHANGES`].
     #[must_use]
     pub fn host(self) -> Effects {
-        Effects(self.0 & (Effects::IMPURE.0 | Effects::LIVE_TLCGET.0 | Effects::READS_LEVEL.0))
+        Effects(self.0 & Effects::CHANGES.0)
     }
 
     /// Without the flags of `other`.
@@ -108,6 +113,7 @@ impl Effects {
             (Effects::TEMPORAL, "temporal"),
             (Effects::OPEN, "open"),
             (Effects::READS_LEVEL, "reads_level"),
+            (Effects::ACTS, "acts"),
         ];
         all.iter()
             .filter(|(f, _)| self.contains(*f))

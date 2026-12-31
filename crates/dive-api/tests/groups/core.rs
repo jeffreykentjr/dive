@@ -54,6 +54,8 @@ mod core_deferred_introspection;
 mod core_dfid;
 #[path = "../core_disk_seen.rs"]
 mod core_disk_seen;
+#[path = "../core_effects_once.rs"]
+mod core_effects_once;
 #[path = "../core_empty_axes.rs"]
 mod core_empty_axes;
 #[path = "../core_enabled_in_init.rs"]

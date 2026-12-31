@@ -236,6 +236,15 @@ pub(crate) fn is_open(error: &EvalError) -> bool {
                 .starts_with("undecided-unspecified-dependence: "))
 }
 
+/// The refusal of `op` when it has an effect and an operand before it is open:
+/// TLC may not reach it. Core refuses the same.
+pub(crate) fn surely_reached(op: dive_ir::StdOp) -> Result<()> {
+    if op.acts() && dive_value::readings::PassedOver::active() {
+        return Err(undecided(&format!("whether {} is reached", op.qualified_name())).failing());
+    }
+    Ok(())
+}
+
 /// The open operands of a strong-Kleene connective or quantifier: the
 /// first one's error, and whether there were several. One open operand
 /// beside determined ones decides the result as it does, so its proof of
@@ -244,7 +253,8 @@ pub(crate) fn is_open(error: &EvalError) -> bool {
 /// the judgment under each reading.
 #[derive(Default)]
 pub(crate) struct Open {
-    first: Option<EvalError>,
+    /// Held from the first open operand on, with its error.
+    first: Option<(EvalError, dive_value::readings::PassedOver)>,
     several: bool,
 }
 
@@ -254,7 +264,7 @@ impl Open {
         if self.first.is_some() {
             self.several = true;
         } else {
-            self.first = Some(e);
+            self.first = Some((e, dive_value::readings::PassedOver::new()));
         }
     }
 
@@ -263,7 +273,7 @@ impl Open {
     /// would not have met.
     pub(crate) fn before_failure(&mut self, e: &EvalError) -> Option<EvalError> {
         if (e.is_eval() || e.is_failing()) && !is_open(e) {
-            self.first.take().map(EvalError::first_opened)
+            self.first.take().map(|(first, _)| first.first_opened())
         } else {
             None
         }
@@ -271,7 +281,7 @@ impl Open {
 
     /// The error of an undecided result, if any operand was open.
     pub(crate) fn error(self) -> Option<EvalError> {
-        let first = self.first?;
+        let (first, _) = self.first?;
         if !self.several {
             return Some(first);
         }

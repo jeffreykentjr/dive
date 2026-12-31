@@ -187,6 +187,19 @@ impl Core {
     /// (to [`Self::eval_inner`]) rather than two.
     #[inline]
     pub(crate) fn eval(self: &Arc<Self>, env: &mut Env, st: &St, e: ExprId) -> Result<Ev> {
+        self.eval_settled(env, st, e).map_err(|error| {
+            if !crate::eq3::is_open(&error)
+                || !self.ir.node(e).effects.intersects(dive_ir::Effects::ACTS)
+            {
+                return error;
+            }
+            // Its effect may have happened never or twice.
+            error.failing()
+        })
+    }
+
+    #[inline]
+    fn eval_settled(self: &Arc<Self>, env: &mut Env, st: &St, e: ExprId) -> Result<Ev> {
         match self.eval_inner(env, st, e) {
             Ok(Ev::F(f)) if st.is(control::DIAGNOSTIC) => Ok(Ev::F(f.diagnostic_copy())),
             Ok(v) => Ok(v),
