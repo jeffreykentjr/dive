@@ -1112,9 +1112,11 @@ impl Machine {
                 let mark = self.save(slots.iter().copied());
                 let r = if sink.constructive() {
                     self.generation_exists(code, binds, *body, acts, sink)
-                } else if self.unbounded.is_some() && self.fuel == u64::MAX {
+                } else if self.unbounded.is_some() && self.in_enabled == 0 && self.fuel == u64::MAX
+                {
                     // Simulation draws one member of each infinite domain;
-                    // the members are this path's witnesses.
+                    // the members are this path's witnesses. `ENABLED` is a
+                    // Boolean, which no draw decides.
                     let path = self.path_mark();
                     let r = self.sampled_units(code, binds).and_then(|units| {
                         self.each_unit_binding(binds, &units, &mut |machine| {

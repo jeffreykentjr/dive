@@ -192,7 +192,9 @@ successor is still a deadlock.
 
 Only positions that assign variables draw. A quantifier evaluated as a
 boolean, such as `~(\E n \in Nat : n = x)` or `\A n \in Nat : P(n)`, cannot be
-decided by one draw and keeps TLC's error. Sets with no stated distribution
+decided by one draw and keeps TLC's error. The same holds for every infinite
+set inside `ENABLED`, whether it stands in an invariant, a property, a
+constraint or `Next`. Sets with no stated distribution
 (`SUBSET Nat`, `Nat \cup {-1}`, a filter over `Nat` used outside `x' \in`,
 `STRING`, `[Nat -> S]`) refuse by name. An `\E` at the top of `Next` over a
 record or tuple set with an infinite component, such as

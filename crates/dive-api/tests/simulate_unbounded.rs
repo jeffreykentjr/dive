@@ -382,3 +382,91 @@ fn unsupported_sets_and_boolean_quantifiers_are_not_sampled() -> Result {
     }
     Ok(())
 }
+
+/// `ENABLED` is a Boolean that no draw decides: an infinite set inside it is
+/// never sampled, in an invariant, a guard, a constraint or a step property,
+/// so no draw without a witness makes it false. `Next` draws beside it as
+/// before.
+#[test]
+fn an_infinite_set_inside_enabled_is_not_sampled() -> Result {
+    const OPEN: &str = "ENABLED (\\E n \\in Nat : n < 0 /\\ x' = n)";
+    const MEMBER: &str = "~ENABLED (x' \\in Nat /\\ x' > 1000)";
+    const FINITE: &str = "ENABLED (\\E n \\in 0..3 : n > 2 /\\ x' = n)";
+    let step = "Init == x = 0\nNext == x < 5 /\\ x' = x + 1";
+    let draw = "Init == x = 0\nNext == \\E n \\in Nat : x' = x + n";
+    let guard = |part: &str| format!("Init == x = 0\nNext == x < 5 /\\ {part} /\\ x' = x + 1");
+    let with = |next: &str, part: &str| format!("{next}\nP == x < 2 \\/ {part}\nA == [][P]_x");
+    for (name, body, cfg, result, sampled) in [
+        (
+            "Invariant",
+            with(step, OPEN),
+            "INVARIANT P\n",
+            "unsupported",
+            false,
+        ),
+        (
+            "Member",
+            with(step, MEMBER),
+            "INVARIANT P\n",
+            "unsupported",
+            false,
+        ),
+        (
+            "Property",
+            with(step, OPEN),
+            "PROPERTY A\n",
+            "unsupported",
+            false,
+        ),
+        (
+            "Constraint",
+            with(step, OPEN),
+            "CONSTRAINT P\n",
+            "evaluation-error",
+            false,
+        ),
+        ("Guard", guard(OPEN), "", "evaluation-error", false),
+        ("Negated", guard(MEMBER), "", "evaluation-error", false),
+        (
+            "Finite",
+            with(draw, FINITE),
+            "INVARIANT P\n",
+            "sampled",
+            true,
+        ),
+    ] {
+        for workers in [1, 4] {
+            let (_scratch, file) = spec(
+                name,
+                &body,
+                &format!("INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n{cfg}"),
+            )?;
+            let json = simulate_file(&{
+                let mut built = SimulateRequest::default();
+                built.file = file;
+                built.seed = Some(1);
+                built.traces = 20;
+                built.depth = Some(10);
+                built.workers = Some(workers);
+                built
+            })?
+            .to_json();
+            assert_eq!(json["result"], result, "{name}, {workers} workers: {json}");
+            if result != "sampled" {
+                assert!(
+                    json["message"].as_str().is_some_and(
+                        |m| m.contains("infinite set") || m.contains("is not enumerable")
+                    ),
+                    "{name}: {json}"
+                );
+            }
+            let sets = json["statistics"]["sampled_sets"].as_array();
+            assert_eq!(
+                sets.is_some_and(|sets| !sets.is_empty()),
+                sampled,
+                "{name}: {json}"
+            );
+        }
+    }
+    Ok(())
+}
