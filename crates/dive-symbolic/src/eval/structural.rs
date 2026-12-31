@@ -103,9 +103,9 @@ pub fn scalar(cx: &mut Cx<'_>, value: &Value) -> Result<Rc<Atom>, Error> {
 }
 
 /// A position's value as [`scalar`] reads it, where a set is one alternative
-/// for each set it can be.
-fn component(cx: &mut Cx<'_>, value: &Value) -> Result<Rc<Atom>, Error> {
-    if matches!(value, Value::Members(_)) && cx.model.doc.symmetry.is_none() {
+/// for each set it can be, and so is a function or record that holds one.
+pub(crate) fn component(cx: &mut Cx<'_>, value: &Value) -> Result<Rc<Atom>, Error> {
+    if matches!(value, Value::Members(_) | Value::Function(_)) && cx.model.doc.symmetry.is_none() {
         let element = ops::element(cx, value.clone())?;
         return scalar(cx, &element);
     }
@@ -218,7 +218,7 @@ pub(super) fn from_positions(
         if !cx.manager.is_false(&last) {
             len.insert(length_key(index - 1)?, last);
         }
-        slots.push(Value::Atom(scalar(cx, slot)?));
+        slots.push(Value::Atom(component(cx, slot)?));
         previous = present;
     }
     len.insert(length_key(values.len())?, previous.clone());
@@ -474,11 +474,10 @@ pub fn tail(cx: &mut Cx<'_>, sequence: &Sequence, name: &str) -> Result<Value, E
 /// The refusal `structural sequence element that is not a scalar`, or a
 /// stop.
 pub fn append(cx: &mut Cx<'_>, sequence: &Sequence, element: &Value) -> Result<Value, Error> {
-    // A transient set-valued position can be projected directly. The
-    // layout encoder and whole-tuple operations still require scalars.
+    // A transient set-valued position can be projected directly.
     let element = match element {
         Value::Members(_) if cx.model.doc.symmetry.is_none() => element.clone(),
-        _ => Value::Atom(scalar(cx, element)?),
+        _ => Value::Atom(component(cx, element)?),
     };
     let mut len = OrderedMap::new();
     let mut at = OrderedMap::new();
