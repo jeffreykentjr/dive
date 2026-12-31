@@ -393,7 +393,9 @@ impl Machine {
     /// Refuses `view` when it has no value in the state being keyed or in one
     /// that `symmetry` makes of it. The key comes from one state of the class,
     /// and which one is a matter of order. An error of the `VIEW` ends the
-    /// search, so it may not depend on that.
+    /// search, so it may not depend on that. No model of the random grids
+    /// needed this: `VIEW` is tested before the search and its `CHOOSE` while
+    /// it runs. It guards what those two may miss.
     ///
     /// # Errors
     /// The refusal, a stop of the run, or a value that cannot be permuted.
