@@ -2,11 +2,11 @@
 //!
 //! Without a layout invariant, a path lays out a field of sequences as a
 //! length and one scalar per position. `Len`, `Head`, `Tail`, `Append`,
-//! `s[i]`, `=` and `IF` work on the positions. Every other operator turns
-//! the sequence back into its whole tuple alternatives first. Each test
-//! here takes one of those conversions, `\o`, `SubSeq`, `SelectSeq`, a set
-//! holding a sequence and a record holding one, and checks it in a model
-//! whose answer the conversion decides. A violating invariant gives Core's
+//! `s[i]`, `=`, `IF`, `SubSeq`, `SelectSeq` and `\o` work on the positions.
+//! Every other operator turns the sequence back into its whole tuple
+//! alternatives first. Each test here takes `\o`, `SubSeq`, `SelectSeq`, a set
+//! holding a sequence or a record holding one, and checks it in a model
+//! whose answer it decides. A violating invariant gives Core's
 //! property at Core's depth with a word that replays independently, and a
 //! safe one is bounded-safe where Core succeeds.
 //!
@@ -292,4 +292,122 @@ BadFour == Len(t) = 4 => 1 \notin t[3]
 ";
     agrees("set-elements", module, "Bad", 4, "Fine", 4)?;
     agrees("set-tuple", module, "BadFour", 1, "Fine", 4)
+}
+
+/// A queue of `length` different numbers. At the last step it can be
+/// `length` to the power of `length` tuples in its layout.
+fn numbers(length: usize) -> String {
+    let all: Vec<String> = (1..=length).map(|n| n.to_string()).collect();
+    let even: Vec<String> = (1..=length / 2).map(|n| (2 * n).to_string()).collect();
+    format!(
+        r"---- MODULE Model ----
+EXTENDS Naturals, Sequences, SequencesExt
+VARIABLE s
+Init == s = <<1>>
+Next == Len(s) < {length} /\ s' = Append(s, Len(s) + 1)
+Even(x) == x % 2 = 0
+Drop(q, i) == SubSeq(q, 1, i - 1) \o SubSeq(q, i + 1, Len(q))
+Full == Len(s) = {length}
+Filtered == Full => SelectSeq(s, Even) = <<{even}>>
+NotFiltered == ~(Full /\ SelectSeq(s, Even) = <<{even}>>)
+Prefix == Full => IsPrefix(<<{all}>>, s) /\ ~IsPrefix(<<1, 3>>, s)
+NotPrefix == ~IsPrefix(<<{all}>>, s)
+Sliced == /\ SubSeq(s, Len(s), Len(s)) = <<Len(s)>>
+          /\ SubSeq(s, Len(s) + 1, 0) = <<>>
+          /\ Append(SubSeq(s, 3, 1), SubSeq(s, 1, 1)) = << <<1>> >>
+NotSliced == Full => SubSeq(s, 2, Len(s)) = <<1>> \o SubSeq(s, 3, Len(s))
+Dropped == \A i \in 1..Len(s) : Len(Drop(s, i)) = Len(s) - 1 /\ i \notin ToSet(Drop(s, i))
+NotDropped == Full => Drop(s, 2)[2] = 2
+====
+",
+        even = even.join(", "),
+        all = all.join(", "),
+    )
+}
+
+/// Each claim with one that is false, over queues of up to `length` numbers.
+fn numbers_agree(length: usize, claims: &[(&str, &str)]) -> Checked {
+    let steps = u32::try_from(length)? - 1;
+    let module = numbers(length);
+    for (violated, holds) in claims {
+        let name = format!("numbers-{length}");
+        agrees(&name, &module, violated, steps.into(), holds, steps)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn long_queues_are_sliced_and_filtered_by_position() -> Checked {
+    let sliced = [("NotPrefix", "Prefix"), ("NotSliced", "Sliced")];
+    let all = [
+        sliced[0],
+        sliced[1],
+        ("NotFiltered", "Filtered"),
+        ("NotDropped", "Dropped"),
+    ];
+    for length in [5, 6, 7, 12] {
+        numbers_agree(length, &all)?;
+    }
+    numbers_agree(16, &sliced)
+}
+
+#[test]
+fn a_filter_keeps_equal_elements_and_reads_only_those_in_the_queue() -> Checked {
+    let module = r"---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLES s, k
+vars == <<s, k>>
+Init == s = <<>> /\ k = 1
+Next == /\ Len(s) < 7
+        /\ \E n \in 1..4 : s' = Append(s, n) /\ (Len(s) > 2 => n = s[1])
+        /\ k' = (k % 3) + 1
+Keep(n) == n # 1
+Other(n) == n # k
+Three(n) == (4 % (IF n = 3 THEN 0 ELSE n)) = 0
+Bad == SelectSeq(s, Keep) # <<2, 3, 2, 2, 2, 2>>
+Fine == /\ (s = <<>> => SelectSeq(s, Keep) = <<>> /\ SubSeq(s, 1, 0) = <<>>)
+        /\ (s = <<2, 1, 3, 2, 2, 2, 2>> => SelectSeq(s, Keep) = <<2, 3, 2, 2, 2, 2>>)
+        /\ (Len(s) > 0 => SubSeq(s, 2, Len(s)) = Tail(s))
+BadOther == Len(SelectSeq(s, Other)) # 6 \/ k # 2
+FineOther == \A i \in 1..Len(SelectSeq(s, Other)) : SelectSeq(s, Other)[i] # k
+Fault == Len(s) = 7 => Len(SelectSeq(s, Three)) <= 7
+Outside == Len(s) = 7 => SubSeq(s, 2, Len(s) + 1) # s
+====
+";
+    agrees("equal", module, "Bad", 6, "Fine", 7)?;
+    agrees("state-test", module, "BadOther", 7, "FineOther", 7)?;
+    for (invariant, reason) in [
+        ("Fault", "modulus must be a positive integer"),
+        ("Outside", "SubSeq index outside the sequence"),
+    ] {
+        let folder = Folder::new("partial", module, invariant)?;
+        assert_ne!(folder.core()?["verdict"], "success");
+        let (status, row) = folder.path(7)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(text(&row, "reason"), reason, "{row:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn long_queues_of_records_and_sets_agree_with_core() -> Checked {
+    let module = r"---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLES s, t
+Init == s = <<>> /\ t = <<>>
+Next == /\ Len(s) < 7
+        /\ s' = Append(s, [n |-> Len(s) + 1, odd |-> Len(s) % 2 = 0])
+        /\ t' = Append(t, 1..(Len(t) % 3))
+Odd(m) == m.odd
+Has(q) == 1 \in q
+Bad == Len(SelectSeq(s, Odd)) # 4
+Fine == /\ Len(s) = 7 => [i \in 1..4 |-> SelectSeq(s, Odd)[i].n] = <<1, 3, 5, 7>>
+        /\ Len(s) > 2 => SubSeq(s, 2, 3) = <<[n |-> 2, odd |-> FALSE], [n |-> 3, odd |-> TRUE]>>
+BadSet == Len(t) = 7 => SubSeq(t, 3, 5) = <<{1, 2}, {}, {1, 2}>>
+FineSet == Len(t) = 7 => /\ SubSeq(t, 3, 5) = <<{1, 2}, {}, {1}>>
+                         /\ SelectSeq(t, Has) = <<{1}, {1, 2}, {1}, {1, 2}>>
+====
+";
+    agrees("record-queue", module, "Bad", 7, "Fine", 7)?;
+    agrees("set-queue", module, "BadSet", 7, "FineSet", 7)
 }

@@ -1550,7 +1550,8 @@ assigns and grows the layout, one trial at a time, by the values a reachable
 step leaves it for. A variable or function cell that holds
 sequences is laid out as a length and one field per position, so a sequence
 of length L over E elements takes about L times the bits of one element
-instead of one alternative per whole sequence. A guarded update can copy a
+instead of one alternative per whole sequence. `SubSeq`, `SelectSeq`, `\o` and
+`IsPrefix` read a long sequence by position too. A guarded update can copy a
 sequence from a lookup that returns a marker such as `Nil` on other branches.
 The guard must exclude every non-sequence result on all legal states of
 the layout. Each trial can add one to the
