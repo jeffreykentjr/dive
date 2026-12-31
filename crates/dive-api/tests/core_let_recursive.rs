@@ -110,23 +110,38 @@ fn lexical_captures_repeated_calls_and_substitutions_match_reference()
     Ok(())
 }
 
+/// Pinned TLC finds no error in either: exit 0, with these generated and
+/// distinct states.
 #[test]
-fn escape_and_nested_recursion_keep_named_refusals() -> Result<(), Box<dyn std::error::Error>> {
+fn a_recursive_let_function_is_a_value() -> Result<(), Box<dyn std::error::Error>> {
     for compat_tlc in [false, true] {
-        for (config, message) in [
-            ("Escape", "used other than applied"),
-            ("Nested", "nested recursive"),
+        for (req, generated, distinct) in [
+            (request("Escape", compat_tlc, 1), 4, 3),
+            (primed_request("PrimedEscape", compat_tlc, 1), 7, 3),
         ] {
-            let core = check_file_core_opts(&request(config, compat_tlc, 1), "")?;
-            let doc = core.to_json();
-            assert_eq!(core.verdict(), "unsupported", "{config}: {doc}");
-            assert!(
-                doc["message"].as_str().is_some_and(|m| m.contains(message)),
-                "{config}: {doc}"
-            );
-            assert!(doc["tlc"].is_null());
-            assert!(doc["counterexample"].is_null());
+            let doc = check_file_core_opts(&req, "")?.to_json();
+            assert_eq!(doc["verdict"], "success", "{doc}");
+            assert_eq!(doc["statistics"]["generated"], generated);
+            assert_eq!(doc["statistics"]["distinct"], distinct);
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn nested_recursion_keeps_its_named_refusal() -> Result<(), Box<dyn std::error::Error>> {
+    for compat_tlc in [false, true] {
+        let core = check_file_core_opts(&request("Nested", compat_tlc, 1), "")?;
+        let doc = core.to_json();
+        assert_eq!(core.verdict(), "unsupported", "{doc}");
+        assert!(
+            doc["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("nested recursive")),
+            "{doc}"
+        );
+        assert!(doc["tlc"].is_null());
+        assert!(doc["counterexample"].is_null());
     }
     Ok(())
 }
@@ -972,7 +987,7 @@ fn validate_primed_word(
 }
 
 #[test]
-fn primed_captures_mixed_self_calls_effects_and_escapes_stay_refused()
+fn primed_captures_mixed_self_calls_and_effects_stay_refused()
 -> Result<(), Box<dyn std::error::Error>> {
     for compat_tlc in [false, true] {
         for (config, message) in [
@@ -987,10 +1002,6 @@ fn primed_captures_mixed_self_calls_effects_and_escapes_stay_refused()
             (
                 "PrimedEffect",
                 "an effectful recursive function under a prime (M1 core)",
-            ),
-            (
-                "PrimedEscape",
-                "a recursive function used other than applied (M1 core)",
             ),
             (
                 "TopParameter",

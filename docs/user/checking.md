@@ -500,6 +500,10 @@ invariant immediately with exit 12.
 - LET-bound recursive functions used through `f[arg]` keep their enclosing
   values across recursive and repeated calls, including `INSTANCE`
   substitutions. An unused failing LET binding or argument is not evaluated.
+- A recursive function is also a value, as in `DOMAIN f`, `[f EXCEPT ![2] = 9]`,
+  `f = g` or `Twice(f, x)`. An application evaluates one entry. Other uses
+  evaluate every entry, and refuse when one fails, because TLC may never
+  evaluate it.
 - A recursive operator or LET function applied under a prime, such as
   `sumList(templates)'` from an `INSTANCE ... WITH` refinement mapping, is
   evaluated in the successor state: its arguments, body and captured locals
@@ -523,7 +527,7 @@ invariant immediately with exit 12.
 - Calls poll run budgets and refuse beyond 64 active calls instead of
   exhausting the stack.
 
-These refuse by name: escaping recursive function values; a prime or `ENABLED`
+These refuse by name: a recursive function used as a value in its own body; a prime or `ENABLED`
 inside a recursive definition applied under a prime; an enclosing local read
 primed by a recursive definition applied unprimed; mixed plain and primed self
 calls; effectful primed functions; mutually nested recursion; mutually

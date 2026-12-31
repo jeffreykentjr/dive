@@ -383,8 +383,10 @@ call, is `Maybe`. Folding keeps the expression's value.
 - **Recursive functions.** `f[x \in S] == e` (top level, one bound variable)
   is compiled as a function of its argument: `Node::DomCheck` checks that the
   argument is in `S`, then evaluates `e`. `f[a]`, outside or inside `e`, is a
-  call. Other uses of `f` as a value are refused, and so are `LET`-defined
-  recursive functions.
+  call. As a value, `f` is `[x \in S |-> f[x]]` (`Compiler::rec_value`), which
+  TLC always keeps lazy: `DOMAIN f` is `S`, an application through a thunk or a
+  parameter evaluates one entry (`Node::Beta`), and any other use builds the
+  function under `Node::Spec`. `f` as a value inside `e` is refused.
 - **Recursive operators.** TLC passes their arguments lazily. The core
   evaluates them at the call, so a non-trivial argument is speculative.
   An argument that reads a primed variable is passed unevaluated when the
