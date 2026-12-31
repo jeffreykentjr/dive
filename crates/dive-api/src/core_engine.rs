@@ -2348,9 +2348,30 @@ fn permuted_dependence(outcome: &CoreOutcome) -> Option<String> {
     Some(format!("the model depends on {what}"))
 }
 
+/// The evaluation error that ended a search with the `SYMMETRY` reduction.
+fn error_under_reduction(outcome: &CoreOutcome) -> Option<String> {
+    let CoreOutcome::Checked(result) = outcome else {
+        return None;
+    };
+    let reduced = result
+        .symmetry_use
+        .as_ref()
+        .is_some_and(|used| used.unreduced.is_none());
+    match &result.verdict {
+        Verdict::EvaluationError { message, .. } if reduced => Some(message.clone()),
+        _ => None,
+    }
+}
+
 /// Runs the core engine. A search with the `SYMMETRY` reduction that meets a
-/// choice among the permuted values is run again without the reduction,
-/// within the same budget (D-016).
+/// choice among the permuted values, or in the default profile an evaluation
+/// error, is run again without the reduction (D-016). The error is then the
+/// one of the model as written, with its trace. Both searches share the time
+/// and memory budget, and nothing of the first is reported. An error in a
+/// model that has printed or uses registers is refused by name in
+/// [`safety_result`], so it starts no second search. No file is written and no
+/// command run twice: the binder gives no model with such an operator the
+/// reduction (`StdOp::renaming`).
 #[allow(
     clippy::too_many_arguments,
     reason = "the shared backend stages include explicit identity-bound distributed policy"
@@ -2388,13 +2409,29 @@ pub(crate) fn check(
     if debugger.is_some() {
         return first;
     }
-    let Some(reason) = permuted_dependence(&first.0) else {
+    let error = if profile_tlc {
+        None
+    } else {
+        error_under_reduction(&first.0)
+    };
+    let Some(reason) = permuted_dependence(&first.0).or_else(|| {
+        error
+            .is_some()
+            .then(|| "the search with it met an evaluation error".to_owned())
+    }) else {
         return first;
     };
     drop(first);
     let (mut outcome, run) = run(Some(&reason));
     if let CoreOutcome::Checked(result) = &mut outcome {
         result.elapsed = started.elapsed();
+        if let Some(error) = error
+            && !result.verdict.is_verdict()
+        {
+            result.notes.push(format!(
+                "An earlier search, with SYMMETRY, met an evaluation error that this one stopped too early to confirm: {error}"
+            ));
+        }
     }
     (outcome, run)
 }

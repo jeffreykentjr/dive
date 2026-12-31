@@ -1288,14 +1288,7 @@ fn an_assert_that_the_order_of_the_values_can_skip_is_met() {
         "Init == s = {}\nGrow(p) == s' = s \\cup {p} /\\ Assert(Cardinality(s) < 2, \"no\")\n\
          Next == \\E p \\in P \\ s : Grow(p)\nInv == TRUE",
     );
-    let stopped = run(
-        &[("M.tla", &next)],
-        &format!("{cfg}SYMMETRY Sym\n"),
-        1,
-        false,
-    );
-    assert_eq!(stopped["symmetry_use"]["effective"], "reduced", "{stopped}");
-    assert_ne!(stopped["exit_code"], 0, "{stopped}");
+    fails(&[("M.tla", &next)], &cfg, FAILED);
 }
 
 #[test]
@@ -1520,4 +1513,138 @@ fn a_view_that_fails_in_a_state_left_out_is_not_passed_over() {
     };
     loses(&[("M.tla", &behind("Head(<<>>) = 1"))], &cfg, 255, BEHIND);
     keeps(&[("M.tla", &behind("FALSE"))], &cfg);
+}
+
+/// The reason of a run whose reduced search ended with an evaluation error.
+const FAILED: &str = "the search with it met an evaluation error";
+
+#[test]
+fn an_error_found_with_the_reduction_is_reported_without_it() {
+    let cfg = format!("{VALUES}{CHECK}");
+    let grows = |guard: &str| {
+        format!("Init == s = {{}}\nNext == \\E p \\in P \\ s : {guard} /\\ s' = s \\cup {{p}}\n")
+    };
+    for (body, more) in [
+        (
+            format!("{GROW}Inv == Cardinality(s) = 2 => 1 \\div 0 = 1"),
+            "",
+        ),
+        (
+            format!("{GROW}Inv == Cardinality(s) = 2 => Assert(FALSE, s)"),
+            "",
+        ),
+        (
+            format!(
+                "{}Inv == TRUE",
+                grows("(Cardinality(s) = 1 => Head(<<>>) = p)")
+            ),
+            "",
+        ),
+        (
+            format!(
+                "{GROW}Inv == TRUE\nStep == [][Cardinality(s) = 1 => Assert(FALSE, \"step\")]_s"
+            ),
+            "PROPERTY Step\n",
+        ),
+        (
+            format!("{GROW}Inv == TRUE\nCon == Cardinality(s) < 2 \\/ 1 \\div 0 = 1"),
+            "CONSTRAINT Con\n",
+        ),
+    ] {
+        let text = module(&body);
+        let files = [("M.tla", text.as_str())];
+        let cfg = format!("{cfg}{more}");
+        fails(&files, &cfg, FAILED);
+        // `--compat=tlc` keeps the reduction.
+        let reduced = run(&files, &format!("{cfg}SYMMETRY Sym\n"), 1, true);
+        assert_eq!(
+            reduced["symmetry_use"]["effective"], "reduced",
+            "{body}: {reduced}"
+        );
+        let report = run(&files, &format!("{cfg}SYMMETRY Sym\n"), 1, false);
+        let full = run(&files, &cfg, 1, false);
+        assert_eq!(report["statistics"], full["statistics"], "{body}: {report}");
+        assert_eq!(
+            report["counterexample"]["states"], full["counterexample"]["states"],
+            "{body}: {report}"
+        );
+    }
+    // Independent validation confirms such an error where the state is one
+    // value, and refuses it where the state is a set of model values.
+    for (error, exit) in [("1 \\div 0 = 1", 255), ("Assert(FALSE, \"no\")", 14)] {
+        let text = module(&format!(
+            "Init == s = 0\nNext == s = 0 /\\ s' \\in P\nInv == s # 0 => {error}"
+        ));
+        let files = [("M.tla", text.as_str())];
+        fails(&files, &cfg, FAILED);
+        let report = run(&files, &format!("{cfg}SYMMETRY Sym\n"), 1, false);
+        let trace = &report["counterexample"];
+        assert_eq!(report["exit_code"], exit, "{report}");
+        assert_eq!(trace["validation"], "valid", "{report}");
+    }
+}
+
+#[test]
+fn an_error_in_a_model_with_effects_is_refused_by_name() {
+    // The refusal is that of the model without `SYMMETRY`, and it starts no
+    // second search.
+    let cfg = format!("{VALUES}{CHECK}");
+    for (effect, name) in [
+        ("PrintT(Cardinality(s))", "Print or PrintT"),
+        ("TLCSet(1, 0)", "TLCSet"),
+    ] {
+        let text = module(&format!(
+            "{GROW}Inv == {effect} /\\ (Cardinality(s) = 2 => 1 \\div 0 = 1)"
+        ));
+        let files = [("M.tla", text.as_str())];
+        for symmetry in ["", "SYMMETRY Sym\n"] {
+            let report = run(&files, &format!("{cfg}{symmetry}"), 1, false);
+            assert_eq!(report["verdict"], "unsupported", "{report}");
+            assert_eq!(report["exit_code"], 3, "{report}");
+            let text = report.to_string();
+            assert!(text.contains(name), "{report}");
+            assert!(!text.contains(FAILED), "{report}");
+        }
+    }
+}
+
+#[test]
+fn a_reduced_search_that_prints_shows_each_line_once() {
+    let text = module(&format!("{GROW}Inv == PrintT(Cardinality(s))"));
+    let cfg = format!("{VALUES}{CHECK}SYMMETRY Sym\n");
+    for workers in [1, 4] {
+        let report = run(&[("M.tla", &text)], &cfg, workers, false);
+        assert_eq!(report["symmetry_use"]["effective"], "reduced", "{report}");
+        let output = serde_json::json!(["0", "1", "2", "3"]);
+        assert_eq!(report["output"], output, "{report}");
+    }
+}
+
+#[test]
+fn a_limit_met_after_an_error_keeps_the_error_in_a_note() {
+    // The reduced search meets the error at its third state. The other one
+    // has three states before it that differ only by the permuted value.
+    let text = module(&format!("{GROW}Inv == Cardinality(s) = 2 => 1 \\div 0 = 1"));
+    let dir = Scratch::new();
+    std::fs::write(dir.0.join("M.tla"), text).expect("module");
+    std::fs::write(
+        dir.0.join("M.cfg"),
+        format!("{VALUES}{CHECK}SYMMETRY Sym\n"),
+    )
+    .expect("configuration");
+    let report = dive_api::check_file(&CheckRequest {
+        max_states: Some(3),
+        ..request(&dir, 1, false)
+    })
+    .expect("check")
+    .to_json_with_exit_convention(ExitConvention::Tlc);
+    assert_eq!(report["symmetry_use"]["effective"], "unreduced", "{report}");
+    assert_eq!(report["exit_code"], 5, "{report}");
+    let notes = report["notes"].as_array().expect("notes");
+    assert!(
+        notes.iter().any(|n| n.as_str().is_some_and(|n| {
+            n.starts_with("An earlier search, with SYMMETRY, met an evaluation error that this one")
+        })),
+        "{report}"
+    );
 }

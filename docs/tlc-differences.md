@@ -1104,6 +1104,13 @@ reduction.
 dive evaluates a `VIEW` that could fail in every permuted state, and searches
 without the reduction when one fails.
 
+When a search with the reduction ends with an evaluation error, dive also starts
+again without it and reports the error it finds there, with a trace of the model
+as written. If that search ends before it finds the error, at a limit such as
+`--max-states`, a note gives the first search's error. `--max-states` counts the
+states of the second search alone. With `--checkpoint` or `--recover` the error
+of the first search is reported.
+
 To keep the reduction, write the model without the named value: quantify over
 the set, or permute only the values the model never names. With temporal
 properties, dive never applies `SYMMETRY`

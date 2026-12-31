@@ -763,6 +763,19 @@ mod tests {
         }
     }
 
+    /// A check may search a second time without a reduction, so no operator
+    /// that acts outside the search may keep one.
+    #[test]
+    fn an_operator_that_acts_outside_has_no_known_renaming() {
+        for &op in StdOp::ALL {
+            let prints = matches!(op, StdOp::TlcPrint | StdOp::TlcPrintT);
+            if op.order_read() == OrderRead::Outside || op.impure() && !prints {
+                assert_eq!(op.renaming(), Renaming::Unknown, "{op:?}");
+            }
+        }
+        assert!(StdOp::IoUtilsIOExec.impure() && StdOp::CsvCSVWrite.impure());
+    }
+
     #[test]
     fn known_entries() {
         assert_eq!(
