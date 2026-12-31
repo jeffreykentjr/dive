@@ -38,6 +38,9 @@ pub(crate) mod control {
     /// Startup pre-evaluation has no running checker register writer. This
     /// private stage is distinct from ordinary constant-level ASSUMEs.
     pub(crate) const PRECOMPUTE: u8 = 1 << 6;
+    /// Inside an `ENABLED` of an initial predicate. The state being built is
+    /// the query's current state, at `TLCState.INIT_LEVEL`.
+    pub(crate) const INITIAL_QUERY: u8 = 1 << 7;
     /// `EvalControl.Clear`.
     pub(crate) const CLEAR: u8 = 0;
 
@@ -224,7 +227,7 @@ impl St {
     pub fn enabled_candidate(&self, successor: Arc<crate::NamedState>) -> Self {
         Self {
             s1: StateRef::Named(successor),
-            control: control::ENABLED,
+            control: self.query_control(),
             ..self.clone()
         }
     }
@@ -234,7 +237,7 @@ impl St {
     pub fn enabled_current(&self) -> Self {
         Self {
             s1: StateRef::Empty,
-            control: control::ENABLED,
+            control: self.query_control(),
             ..self.clone()
         }
     }
@@ -260,6 +263,15 @@ impl St {
 
     pub(crate) fn keep_lazy(&self) -> Self {
         self.with_control(self.control | control::KEEP_LAZY)
+    }
+
+    /// The control flags inside an `ENABLED` evaluated here.
+    pub(crate) fn query_control(&self) -> u8 {
+        if self.is(control::INIT | control::INITIAL_QUERY) {
+            control::ENABLED | control::INITIAL_QUERY
+        } else {
+            control::ENABLED
+        }
     }
 
     pub(crate) fn is(&self, flag: u8) -> bool {

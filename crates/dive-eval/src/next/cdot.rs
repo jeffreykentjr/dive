@@ -508,6 +508,7 @@ impl Enab {
             let complete = Enab {
                 core: core.clone(),
                 s0: self.s0.clone(),
+                control: self.control,
                 fairness: self.fairness,
                 kleene: self.kleene,
                 scope: self.scope.clone(),
@@ -543,6 +544,7 @@ impl Enab {
             let en = Enab {
                 core: core.clone(),
                 s0: StateRef::Vals(t),
+                control: self.control,
                 fairness: self.fairness,
                 kleene: self.kleene,
                 scope: self.scope.clone(),

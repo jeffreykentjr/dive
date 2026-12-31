@@ -1144,6 +1144,9 @@ impl Core {
                         .map(|level| Value::int(Int::Small(level)))
                         .map_err(host_error);
                 }
+                if st.is(control::INITIAL_QUERY) {
+                    return Ok(Value::Int(1));
+                }
                 let level = self.host_for(key)?.level().ok_or_else(|| {
                     EvalError::unsupported(
                         "TLCGet(\"level\") (this run does not track the level of the state)",

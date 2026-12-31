@@ -277,7 +277,8 @@ impl Machine {
     /// built in `s1` (TLC's `Tool.enabled`): runs
     /// `A` with a fresh successor buffer and stops at the first successor,
     /// complete or not. The buffer and the continuation stack of an
-    /// enclosing generation are saved and restored around it.
+    /// enclosing generation are saved and restored around it. The initial
+    /// state has level 1, though `TLCGet("level")` is 0 around the query.
     ///
     /// # Errors
     /// Evaluation errors and refusals inside `A`.
@@ -295,10 +296,15 @@ impl Machine {
             std::mem::swap(&mut self.s0, &mut saved);
         }
         let assigned = self.assigned;
+        let level = self.level;
+        if initial {
+            self.level = 1;
+        }
         let mut first = First(false);
         self.in_enabled += 1;
         let r = self.run_action(code, g, &mut first);
         self.in_enabled -= 1;
+        self.level = level;
         if initial {
             std::mem::swap(&mut self.s0, &mut saved);
         }

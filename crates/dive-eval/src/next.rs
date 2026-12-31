@@ -3267,6 +3267,7 @@ impl Evaluator {
         let mut en = Enab {
             core: self.core.clone(),
             s0: StateRef::Vals(state),
+            control: control::ENABLED,
             fairness: sub.is_some(),
             kleene: false,
             scope: enabled,
@@ -3318,6 +3319,7 @@ impl Core {
         let en = Enab {
             core: self.clone(),
             s0: st.s0.clone(),
+            control: st.query_control(),
             fairness: false,
             kleene: false,
             scope,
@@ -3359,6 +3361,8 @@ type EnabledState = Arc<crate::NamedState>;
 struct Enab {
     core: Arc<Core>,
     s0: StateRef,
+    /// The control flags the action is evaluated under.
+    control: u8,
     /// Whether the search is a fairness or temporal `ENABLED <<A>>_v` asked
     /// for through [`Evaluator::enabled_scoped`] with a subscript, where
     /// TLC's error is the WF/SF-specific one dive does not reproduce. A
@@ -3377,7 +3381,7 @@ impl Enab {
         St {
             s0: self.s0.clone(),
             s1: StateRef::Named(s1.clone()),
-            control: control::ENABLED,
+            control: self.control,
             enabled: self.scope.clone(),
         }
     }
@@ -3432,7 +3436,7 @@ impl Enab {
                 let st0 = St {
                     s0: self.s0.clone(),
                     s1: StateRef::Empty,
-                    control: control::ENABLED,
+                    control: self.control,
                     enabled: self.scope.clone(),
                 };
                 let st1 = St {
@@ -3770,7 +3774,7 @@ impl Enab {
             },
             Expr::FcnApply { fcn, arg } => {
                 let st = St {
-                    control: control::ENABLED | control::KEEP_LAZY,
+                    control: self.control | control::KEEP_LAZY,
                     ..self.st(&s1)
                 };
                 let f = core.eval(&mut env.clone(), &st, *fcn);
@@ -4127,7 +4131,7 @@ impl Enab {
                 let st0 = St {
                     s0: self.s0.clone(),
                     s1: StateRef::Empty,
-                    control: control::ENABLED,
+                    control: self.control,
                     enabled: self.scope.clone(),
                 };
                 let st1 = St {
