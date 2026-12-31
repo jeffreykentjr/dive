@@ -5614,8 +5614,7 @@ impl Compiler<'_> {
                     // Without a memo site each use would evaluate the body
                     // again: a chain of such values is compiled at each use
                     // and refused by its size, not evaluated without end.
-                    !self.info[body as usize].effect
-                        && (self.is_trivial(body) || self.assembles(body))
+                    !self.info[body as usize].effect && self.kept_or_cheap(body)
                 } else {
                     !self.queried(owner)
                 };
@@ -5682,12 +5681,61 @@ impl Compiler<'_> {
         self.stats.by_name += 1;
         // An initial predicate can bind values around the `LET`, as in
         // `\E m \in S : LET v == x + m IN ..`: they are part of the key.
-        let slots = if self.init_mode {
-            self.info[body as usize].free.clone()
-        } else {
-            Vec::new()
-        };
+        if !self.init_mode {
+            return self.primed_site(def, Mode::Plain, body, Vec::new());
+        }
+        if self.lambda(body).is_some() {
+            return self.keep_elements(def, body);
+        }
+        let slots = self.info[body as usize].free.clone();
         self.primed_site(def, Mode::Plain, body, slots)
+    }
+
+    /// The function constructor `body`, the value of the `LET` definition
+    /// `def` in an initial predicate, with each element behind a memo site
+    /// keyed on its argument too. Applying it evaluates one element, as
+    /// before, and that element once for each candidate: a site for the whole
+    /// function would evaluate elements that nothing asks for.
+    fn keep_elements(&mut self, def: DefId, body: P) -> Result<P, Error> {
+        let kept = match self.code.nodes.get(body as usize).cloned() {
+            Some(Node::Scope { reset, body: inner }) => {
+                let kept = self.keep_elements(def, inner)?;
+                (kept != inner).then_some(Node::Scope { reset, body: kept })
+            }
+            Some(Node::Spec(inner)) => {
+                let kept = self.keep_elements(def, inner)?;
+                (kept != inner).then_some(Node::Spec(kept))
+            }
+            Some(Node::FcnCons {
+                binds,
+                body: element,
+            }) => {
+                let kept = if self.lambda(element).is_some() {
+                    self.keep_elements(def, element)?
+                } else {
+                    let slots = self.info[element as usize].free.clone();
+                    self.primed_site(def, Mode::Plain, element, slots)?
+                };
+                (kept != element).then_some(Node::FcnCons { binds, body: kept })
+            }
+            _ => None,
+        };
+        kept.map_or(Ok(body), |node| self.push(node))
+    }
+
+    /// Whether a second use of `body` costs little: it is behind a memo site,
+    /// or trivial, or assembled from such parts. The elements of a function
+    /// constructor are what counts.
+    fn kept_or_cheap(&self, mut body: P) -> bool {
+        while let Some(function) = self.lambda(body)
+            && let Some(Node::FcnCons { body: element, .. }) =
+                self.code.nodes.get(function as usize)
+        {
+            body = *element;
+        }
+        matches!(self.code.nodes.get(body as usize), Some(Node::Memo { .. }))
+            || self.is_trivial(body)
+            || self.assembles(body)
     }
 
     /// Whether the definition `d`, compiled now, can evaluate `ENABLED`

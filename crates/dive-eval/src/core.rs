@@ -109,6 +109,11 @@ pub(crate) struct Core {
     /// SANY levels can ignore native arguments (`Naturals` defines `a*b` as
     /// `TRUE`); explicit binding-stage startup values do not use this guard.
     pub(crate) constant_cache_safe: Vec<OnceLock<bool>>,
+    /// For the body of a function constructor, by node, whether it applies a
+    /// captured function (`Core::applies_captured`).
+    pub(crate) applies_captured: Vec<OnceLock<bool>>,
+    /// Whether the specification has no effects (`Core::without_effects`).
+    pub(crate) without_effects: OnceLock<bool>,
     /// Whether a call of each definition depends only on its arguments and
     /// the substituted constants it reads, which are listed
     /// (`Core::state_free` with its parameters and substitutions as inputs).
@@ -183,6 +188,12 @@ thread_local! {
     // One counter across nested short loops, not one counter per invocation.
     // It contains no run state; the active core owns each actual control check.
     static LOOP_WORK: Cell<u16> = const { Cell::new(1024) };
+    static APPLICATIONS: Cell<u32> = const { Cell::new(0) };
+}
+
+/// `n` answers that are not known yet.
+fn unset<T>(n: usize) -> Vec<OnceLock<T>> {
+    std::iter::repeat_with(OnceLock::new).take(n).collect()
 }
 
 impl Core {
@@ -198,6 +209,22 @@ impl Core {
         // Those existing quiet units cannot transport interruption; do not
         // invoke the host there or let a transient error poison cached truth.
         if due { self.stop_point() } else { Ok(()) }
+    }
+
+    /// Asks the host now and then whether the run is to stop, between the
+    /// applications of unbuilt functions, which no loop counts. The question
+    /// does not count as work ([`crate::HostControl::stopping`]).
+    pub(crate) fn application_stop(&self) -> Result<()> {
+        let due = APPLICATIONS.with(|counter| {
+            let next = counter.get().wrapping_add(1);
+            counter.set(next);
+            next.is_multiple_of(1024)
+        });
+        if due && !dive_value::quiet_operation_active() {
+            self.host.check_stopping()
+        } else {
+            Ok(())
+        }
     }
 
     /// Asks the host now whether the run is to stop, after work that no
@@ -240,9 +267,7 @@ impl Core {
                 _ => None,
             });
         }
-        let def_cache = (0..ir.defs().len()).map(|_| OnceLock::new()).collect();
-        let constant_cache_safe = (0..ir.defs().len()).map(|_| OnceLock::new()).collect();
-        let call_cache_safe = (0..ir.defs().len()).map(|_| OnceLock::new()).collect();
+        let defs = ir.defs().len();
         let constant_pure = |d: &DefId| {
             let def = ir.def(*d);
             def.level == dive_ir::Level::Constant
@@ -291,9 +316,11 @@ impl Core {
             fields,
             frame_owners,
             frame_required,
-            def_cache,
-            constant_cache_safe,
-            call_cache_safe,
+            def_cache: unset(defs),
+            constant_cache_safe: unset(defs),
+            applies_captured: unset(n),
+            without_effects: OnceLock::new(),
+            call_cache_safe: unset(defs),
             startup_calls: Mutex::default(),
             startup_call_hits: std::sync::atomic::AtomicU64::new(0),
             open_ok,
