@@ -225,7 +225,11 @@ fn effectful_later_and_multiple_lifetimes_gain_no_receiver_certificate() -> Test
                     assert!(report.render_human().contains("actual-before-receiver"));
                 }
                 let mut forged = value["counterexample"]["trace"].clone();
+                forged["version"] = serde_json::json!(1);
                 let endpoint = &mut forged["ending"]["endpoint"];
+                if let Some(fields) = endpoint.as_object_mut() {
+                    fields.remove("place");
+                }
                 endpoint["stage"] = serde_json::json!("next-ordered-terminal");
                 endpoint["reported"] = serde_json::json!(2179);
                 endpoint["deciding"] = serde_json::json!(2147);

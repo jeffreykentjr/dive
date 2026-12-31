@@ -1,4 +1,4 @@
-//! Counterexample transports: dive's format (versions 1 through 8) and TLC's JSON.
+//! Counterexample transports: dive's format (versions 1 through 11) and TLC's JSON.
 //!
 //! # dive's format
 //!
@@ -48,8 +48,11 @@
 //! | 6 | errors in a source-final `VIEW` evaluation |
 //! | 7 | the `bad-prefix` ending |
 //! | 8 | the `terminal` ending |
+//! | 9 | an error of a temporal property on an initial state |
+//! | 10 | a lasso that closes on a shifted state |
+//! | 11 | an error of a named place in the last state |
 //!
-//! Readers accept all eight versions and reject a version-1 document that uses
+//! Readers accept every version above and reject a version-1 document that uses
 //! the `invariant-error` ending. Unknown versions and ending kinds are
 //! rejected, never guessed.
 //!
@@ -125,6 +128,10 @@ pub const INITIAL_TEMPORAL_ERROR_VERSION: u64 = 9;
 
 /// Version for a lasso that closes on a shifted state (`shift`).
 pub const SHIFT_VERSION: u64 = 10;
+
+/// Version for an error of a named place in the last state
+/// ([`Ending::EvaluationError`]).
+pub const EVALUATION_ERROR_VERSION: u64 = 11;
 
 /// The closing state of a lasso whose loop prepends to every log
 /// ([`TraceDoc::shift`]).
@@ -213,6 +220,14 @@ pub enum Ending {
         /// Original row-error source only; fresh replay supplies all authority.
         endpoint: crate::TemporalSourceEndpoint,
     },
+    /// Evaluating one place in the last state raises this error. The claim
+    /// needs no order: it holds whatever else the search meets first.
+    EvaluationError {
+        /// The error's class (`EC` name).
+        ec: String,
+        /// Untrusted place and source of the error.
+        endpoint: crate::ErrorEndpoint,
+    },
     /// Next raises this underlying error before emitting any successor.
     /// Only fresh source-bound replay can establish the original context.
     NextStateError {
@@ -291,6 +306,9 @@ impl Ending {
                 json!({"kind":"error", "ec":ec, "endpoint":endpoint.to_json()})
             }
             Self::NextStateError { ec, endpoint } => {
+                json!({"kind":"error", "ec":ec, "endpoint":endpoint.to_json()})
+            }
+            Self::EvaluationError { ec, endpoint } => {
                 json!({"kind":"error", "ec":ec, "endpoint":endpoint.to_json()})
             }
             Self::PartialNext { endpoint } => {
@@ -386,6 +404,16 @@ impl Ending {
                         .ok_or("candidate endpoint needs an underlying error class")?
                         .to_owned(),
                     endpoint: crate::CandidateStateEndpoint::from_json(&j["endpoint"])?,
+                });
+            }
+            if j["endpoint"]["stage"] == crate::endpoint::EVALUATION_STAGE {
+                return Ok(Self::EvaluationError {
+                    ec: j["ec"]
+                        .as_str()
+                        .filter(|ec| !ec.is_empty())
+                        .ok_or("an evaluation error needs its class")?
+                        .to_owned(),
+                    endpoint: crate::ErrorEndpoint::from_json(&j["endpoint"])?,
                 });
             }
             if matches!(
@@ -741,6 +769,11 @@ fn check_ending_version(version: Option<u64>, ending: Option<&Ending>) -> Result
     {
         return Err("an initial temporal error requires exactly dive-trace version 9".into());
     }
+    if matches!(ending, Some(Ending::EvaluationError { .. }))
+        != (version == Some(EVALUATION_ERROR_VERSION))
+    {
+        return Err("an evaluation error requires exactly dive-trace version 11".into());
+    }
     Ok(())
 }
 
@@ -1025,10 +1058,11 @@ impl TraceDoc {
                     | TERMINAL_VERSION
                     | INITIAL_TEMPORAL_ERROR_VERSION
                     | SHIFT_VERSION
+                    | EVALUATION_ERROR_VERSION
             )
         ) {
             return Err(format!(
-                "unsupported {FORMAT} version {version:?}; this build reads versions {VERSION}, {INVARIANT_ERROR_VERSION}, {PARTIAL_STATE_VERSION}, {CANDIDATE_ERROR_VERSION}, {TEMPORAL_SOURCE_ERROR_VERSION}, {VIEW_SOURCE_ERROR_VERSION}, {BAD_PREFIX_VERSION}, {TERMINAL_VERSION}, {INITIAL_TEMPORAL_ERROR_VERSION} and {SHIFT_VERSION}"
+                "unsupported {FORMAT} version {version:?}; this build reads versions {VERSION}, {INVARIANT_ERROR_VERSION}, {PARTIAL_STATE_VERSION}, {CANDIDATE_ERROR_VERSION}, {TEMPORAL_SOURCE_ERROR_VERSION}, {VIEW_SOURCE_ERROR_VERSION}, {BAD_PREFIX_VERSION}, {TERMINAL_VERSION}, {INITIAL_TEMPORAL_ERROR_VERSION}, {SHIFT_VERSION} and {EVALUATION_ERROR_VERSION}"
             ));
         }
         let variables = strings(j.get("variables")).ok_or("`variables` must be a list of names")?;
@@ -1256,6 +1290,8 @@ impl TraceDoc {
             TERMINAL_VERSION
         } else if matches!(self.ending, Some(Ending::InitialTemporalError { .. })) {
             INITIAL_TEMPORAL_ERROR_VERSION
+        } else if matches!(self.ending, Some(Ending::EvaluationError { .. })) {
+            EVALUATION_ERROR_VERSION
         } else if self.shift.is_some() {
             SHIFT_VERSION
         } else {

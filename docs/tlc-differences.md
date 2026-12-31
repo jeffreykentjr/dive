@@ -2685,6 +2685,11 @@ state left on the queue. dive reports the division by zero in `Next` at
 `x = 0`, with the 2-state behavior and an empty queue. Both are errors in the
 specification, and `dive validate-trace` confirms both reports.
 
+The same holds for an error in `Next` on an initial state, and for every kind
+of state and temporal property: a forgotten `UNCHANGED` or a wrong field name in
+`Next` is reported with its trace whether or not the configuration names a
+`PROPERTY`.
+
 The two errors need not have the same class. If `Live` were
 `<>(Assert(x # 0, "tab") /\ x = 7)`, TLC would report the failed `Assert`
 (exit 14) and dive the division by zero (exit 255). dive reports a `Next`
@@ -2697,7 +2702,7 @@ formula, fairness included, evaluates to a Boolean there and on every initial
 state. Otherwise it refuses by name, as it does for this example; see
 [compat gaps](#compat-gaps).
 
-A successor of a later state that leaves a variable unassigned (2109) follows
+A successor that leaves a variable unassigned (2109) follows
 the same rules, and so does an error of a constraint or of a step property
 `[][A]_v` on a step from a later state. A step property is never an error on a
 step that changes nothing: `[A]_v` is `TRUE` there.

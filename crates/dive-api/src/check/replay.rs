@@ -58,6 +58,58 @@ impl Replay {
     }
 }
 
+/// Confirms an error of `Next` as the search reports it, or, where the order
+/// of the search cannot be replayed, by the claim that needs no order: the
+/// path is valid and `Next` raises the error in its last state (D-061). That
+/// claim has no limit but the run's own budget. A refuted one becomes an
+/// internal error; one that stays open is left to the caller.
+///
+/// `ordered` is false where `dive validate-trace` cannot replay the order: the
+/// configuration names a `VIEW` or `SYMMETRY`, though this search may not have
+/// applied it.
+pub(super) fn confirm_next(
+    report: &mut CheckReport,
+    ir: &Arc<dive_ir::Ir>,
+    config: &dive_config::ModelConfig,
+    options: &CheckOptions,
+    ordered: bool,
+) {
+    if report.core.is_none() || report.replay.is_some() {
+        return;
+    }
+    let Phase::Checked(result) = &report.phase else {
+        return;
+    };
+    let (
+        Verdict::EvaluationError {
+            site: dive_runtime::ErrorSite::Next,
+            cause,
+            ..
+        },
+        Some(path),
+    ) = (&result.verdict, &result.counterexample)
+    else {
+        return;
+    };
+    let Some(endpoint) =
+        dive_trace::ErrorEndpoint::from_error(ir, cause, dive_trace::ErrorPlace::Next)
+    else {
+        return;
+    };
+    let limit = WORK_LIMIT.saturating_add(u64::try_from(path.states.len()).unwrap_or(u64::MAX));
+    if ordered && report.next_error_endpoint.is_some() {
+        match attempt(report, ir, config, options, limit, Scope::Claim) {
+            Replay::Undecided(_) => {}
+            decided => return apply(report, decided),
+        }
+    }
+    report.error_endpoint = Some(endpoint);
+    match attempt(report, ir, config, options, u64::MAX, Scope::Claim) {
+        Replay::Undecided(_) => report.error_endpoint = None,
+        decided => apply(report, decided),
+    }
+}
+
 /// Replays the counterexample of a Core verdict that no earlier rule has
 /// replayed. A refuted one becomes an internal error that keeps its trace, as
 /// does one whose replay meets a bug in the validator or the evaluator;
@@ -270,10 +322,7 @@ fn read(
         result,
         path.states.len(),
         options.eval.ctx,
-        report.next_error_endpoint.as_ref(),
-        report.partial_terminal_endpoint.as_ref(),
-        report.candidate_error_endpoint.as_ref(),
-        report.view_error_endpoint.as_ref(),
+        report.endpoints(),
     )?;
     if !matches!(
         header.ending,
@@ -368,10 +417,7 @@ pub(super) fn document(
         result,
         &path.states,
         options.eval.ctx,
-        report.next_error_endpoint.as_ref(),
-        report.partial_terminal_endpoint.as_ref(),
-        report.candidate_error_endpoint.as_ref(),
-        report.view_error_endpoint.as_ref(),
+        report.endpoints(),
     ))
 }
 

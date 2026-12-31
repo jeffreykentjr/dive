@@ -451,6 +451,16 @@ fn validated(
             };
             reported == expected
         }
+        Some(Ending::EvaluationError { ec, .. }) => {
+            reported
+                == Some(if ec == "TLC_VALUE_ASSERT_FAILED" {
+                    Ending::Assertion
+                } else {
+                    Ending::Error {
+                        ec: Some(ec.clone()),
+                    }
+                })
+        }
         Some(Ending::ViewSourceError { ec, endpoint }) => {
             let expected = candidate_error_header(ec, Some(endpoint.deciding_code()));
             reported == expected

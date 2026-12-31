@@ -36,6 +36,7 @@ fn report(tlc: bool, capture: Option<bool>) -> CheckReport {
         phase: Phase::TemporalError(Box::new(failure)),
         core: None,
         next_error_endpoint: None,
+        error_endpoint: None,
         candidate_error_endpoint: None,
         view_error_endpoint: None,
         partial_terminal_endpoint: None,

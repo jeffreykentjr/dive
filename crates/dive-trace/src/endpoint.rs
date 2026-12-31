@@ -235,6 +235,92 @@ impl TableauSuccessorEndpoint {
     }
 }
 
+/// Where a specification is evaluated when it raises an error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ErrorPlace {
+    /// A step of `Next` from the last state.
+    Next,
+}
+
+impl ErrorPlace {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Next => "next",
+        }
+    }
+
+    fn parse(name: &str) -> Option<Self> {
+        [Self::Next].into_iter().find(|place| place.name() == name)
+    }
+}
+
+/// The stage of [`ErrorEndpoint`].
+pub(crate) const EVALUATION_STAGE: &str = "evaluation-error";
+
+/// The place and the source of an evaluation error in the last state of a
+/// trace ([`crate::Ending::EvaluationError`]). It claims that evaluating that
+/// place there raises the error, not that a search meets it first.
+///
+/// The descriptor is untrusted: the validator evaluates the place itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ErrorEndpoint {
+    place: ErrorPlace,
+    source: TemporalStateEndpoint,
+}
+
+impl ErrorEndpoint {
+    /// Records an observed error's source, without establishing it. `None`
+    /// when the error is not the specification's or has no source.
+    ///
+    /// ```no_run
+    /// # fn request(ir: &dive_ir::Ir, error: &dive_eval::EvalError) {
+    /// let endpoint =
+    ///     dive_trace::ErrorEndpoint::from_error(ir, error, dive_trace::ErrorPlace::Next);
+    /// // Only fresh independent validation can establish the claim.
+    /// # let _ = endpoint;
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn from_error(ir: &dive_ir::Ir, error: &EvalError, place: ErrorPlace) -> Option<Self> {
+        (error.class() == ErrorClass::Eval)
+            .then(|| TemporalStateEndpoint::from_origin(ir, error))
+            .flatten()
+            .map(|source| Self { place, source })
+    }
+
+    /// Where the error is raised.
+    #[must_use]
+    pub const fn place(&self) -> ErrorPlace {
+        self.place
+    }
+
+    pub(crate) fn matches(&self, ir: &dive_ir::Ir, error: &EvalError) -> bool {
+        TemporalStateEndpoint::from_origin(ir, error).as_ref() == Some(&self.source)
+    }
+
+    pub(crate) fn to_json(&self) -> Value {
+        let mut value = self.source.to_stage(EVALUATION_STAGE);
+        value["place"] = Value::from(self.place.name());
+        value
+    }
+
+    pub(crate) fn from_json(value: &Value) -> Result<Self, String> {
+        let mut source = value.clone();
+        let place = source
+            .as_object_mut()
+            .and_then(|fields| fields.remove("place"))
+            .as_ref()
+            .and_then(Value::as_str)
+            .and_then(ErrorPlace::parse)
+            .ok_or("an evaluation error needs a known `place`")?;
+        Ok(Self {
+            place,
+            source: TemporalStateEndpoint::from_stage(&source, EVALUATION_STAGE)?,
+        })
+    }
+}
+
 /// Untrusted original source context for a Next error before any successor.
 /// The fresh validator enumerates the real configured actions independently;
 /// this descriptor selects no expression, action, scope or cached value.

@@ -316,9 +316,10 @@ A counterexample is a JSON document with `"format": "dive-trace"` and a
 | 8 | `terminal`: a sample that stopped at a state with no admitted successor, deadlock checking off | [Simulation samples](#simulation-samples) |
 | 9 | `temporal-initial-state`: an error in a temporal property's state predicate on an initial state | [Error endpoints](#error-endpoints) |
 | 10 | A `lasso` with a `shift`: a loop that grows every sequence of one variable on each pass | [Shifted lassos](#shifted-lassos) |
+| 11 | `evaluation-error`: an error of a named place in the last state, whatever the order of the search | [Error endpoints](#error-endpoints) |
 
 Each ending has exactly one version, and a document may not be relabeled with
-another. Readers accept all ten and fail closed on an unknown version or
+another. Readers accept every version in the table and fail closed on an unknown version or
 ending. Tags, endings and loop indexing follow the
 [compatibility policy](reports-and-errors.md#report-compatibility).
 
@@ -424,6 +425,15 @@ stage and source:
 - `next-ordered-terminal`: also carries `reported` and `deciding` codes, which
   replay confirms by running the per-action diagnostic sequence. Exact
   assertion 2132 also needs this.
+- `evaluation-error` (version 11): the plain claim, with a `place`. It holds
+  when every step of the trace is valid and evaluating that place in the last
+  state raises the claimed code at the claimed source. The place `next` is a
+  step of Next from that state. The claim says nothing about which error a
+  search meets first, so it needs no replay of the search and has no limit on
+  states, variables or values; `VIEW`, `SYMMETRY` and temporal properties take
+  no part in it. An error with another code or source invalidates it. An
+  action with side effects refuses. `dive check` writes this form where the
+  ordered forms refuse.
 - A temporal state-row error reports its stage and source; see
   [errors on a source row](temporal.md#errors-on-a-source-row).
 - `temporal-initial-state` (version 9): a one-state word whose state is an
@@ -488,11 +498,11 @@ the same first incomplete candidate. Earlier complete candidates get the same
 ordered checks; `RoActions` and `SplitThrows` are examples. A resource or
 control failure returns no completed validation report.
 
-Under a temporal property, an incomplete successor of the first initial
-state validates when every temporal formula evaluates on the initial states,
-the rule for a `Next` error there; otherwise the replay refuses by name. An
-incomplete successor of a later state validates with the temporal properties
-as bystanders, as a later `Next` error does
+Where the validator cannot replay the order of the search, the descriptor
+validates when Next generates this incomplete candidate from the last complete
+row at all, from the claimed source and with the claimed values. This has no
+limit on states or values. Temporal properties take no part in it, as for a
+`Next` error
 ([D-053](../tlc-differences.md#d-053-a-later-next-error-under-a-temporal-property)).
 
 An incomplete Init keeps `counterexample` null and gives an `error_witness`

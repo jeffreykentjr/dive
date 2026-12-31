@@ -89,6 +89,7 @@ mod draw_scope;
 mod draws;
 pub mod enabled;
 mod endpoint;
+mod error_claim;
 pub mod format;
 pub mod induction;
 mod initial;
@@ -116,9 +117,9 @@ mod view_cycle;
 use dive_model::Model;
 
 pub use endpoint::{
-    CandidateErrorSite, CandidateStateEndpoint, NextStateEndpoint, PartialNextEndpoint,
-    PartialStateEndpoint, TableauSuccessorEndpoint, TemporalSourceEndpoint, TemporalStateEndpoint,
-    ViewSourceEndpoint,
+    CandidateErrorSite, CandidateStateEndpoint, ErrorEndpoint, ErrorPlace, NextStateEndpoint,
+    PartialNextEndpoint, PartialStateEndpoint, TableauSuccessorEndpoint, TemporalSourceEndpoint,
+    TemporalStateEndpoint, ViewSourceEndpoint,
 };
 pub use format::{Ending, Label, Shift, SimulationRun, Source, TraceDoc};
 pub use invariant_error::{InitialErrorStage, InitialInvariantClass};

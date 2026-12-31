@@ -566,7 +566,9 @@ const FAIR: &str = "Spec == Init /\\ [][Next]_v /\\ WF_v(x' = 1 \\div x)";
 
 /// Where pinned TLC reports a temporal error on the initial states before
 /// an incomplete successor (exit 255), Core reports it when it is the `S` of
-/// a property `<>S` (#1716) and refuses by name otherwise; where TLC
+/// a property `<>S` (#1716). Otherwise `--compat=tlc` refuses by name, and
+/// the default profile reports the incomplete successor with a confirmed word
+/// (D-053). Where TLC
 /// reports the incomplete successor (2109, exit 75) or the temporal error
 /// itself, Core reports the same.
 const CASES: &[Case] = &[
@@ -700,7 +702,9 @@ const CASES: &[Case] = &[
     ),
 ];
 
-fn check_case(dir: &std::path::Path, case: &Case) -> TestResult {
+/// Whether the default profile refuses the case.
+fn check_case(dir: &std::path::Path, case: &Case) -> Result<bool, Box<dyn std::error::Error>> {
+    let mut refused = false;
     let &(name, init, next, spec, live, constraint, verdict) = case;
     let file = dir.join(format!("{name}.tla"));
     let constraint_def = if constraint.is_empty() {
@@ -735,21 +739,40 @@ fn check_case(dir: &std::path::Path, case: &Case) -> TestResult {
             ..CheckRequest::default()
         })?;
         let json = report.to_json();
+        let verdict = match verdict {
+            "unsupported" if !compat_tlc && json["verdict"] == "unsupported" => {
+                refused = true;
+                continue;
+            }
+            "unsupported" if !compat_tlc => "incomplete-state",
+            verdict => verdict,
+        };
         assert_eq!(json["verdict"], verdict, "{name} ({compat_tlc}): {json}");
         if verdict == "incomplete-state" {
             assert_eq!(json["tlc"]["code"], 2109, "{name}: {json}");
+            assert_eq!(
+                json["counterexample"]["validation"], "valid",
+                "{name}: {json}"
+            );
         }
     }
-    Ok(())
+    Ok(refused)
 }
 
 #[test]
 fn incomplete_successors_follow_tlcs_initial_temporal_order() -> TestResult {
     let dir = std::env::temp_dir().join(format!("dive-incomplete-temporal-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
+    let mut refused = Vec::new();
     for case in CASES {
-        check_case(&dir, case)?;
+        if check_case(&dir, case)? {
+            refused.push(case.0);
+        }
     }
+    assert_eq!(
+        refused,
+        ["NonBooleanSecond", "EnabledErr", "LeadsErr", "BoxOrErr"]
+    );
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
