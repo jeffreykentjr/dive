@@ -79,6 +79,11 @@ pub(super) struct Step<'a, W> {
 }
 
 impl<W: Packed> Step<'_, W> {
+    #[allow(
+        clippy::inline_always,
+        reason = "called for every action on every row; a call costs a third of a search"
+    )]
+    #[inline(always)]
     pub(super) fn successor(&self, row: W, word: u32) -> Option<W> {
         match self.guard {
             Some(guard) => guard

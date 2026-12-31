@@ -69,6 +69,7 @@ pub fn same_encoding_and_admission(cx: &mut Cx<'_>, other: &Bound) -> Result<boo
         && model.names == other.names
         && model.same_invalid(other)
         && model.invariant_partials == other.invariant_partials
+        && model.ordered_partials == other.ordered_partials
         && model.action_partials == other.action_partials
         && model.constraint == other.constraint
         && model.initial == other.initial

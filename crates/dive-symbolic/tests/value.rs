@@ -363,7 +363,11 @@ impl Table {
                 && POWERSET_MEMBERS.iter().any(|&(op, i, j, answer)| {
                     op == name && i * values + j == position && answer == found
                 }));
-        let declared = declared || (expected.starts_with('!') && members == Some(found));
+        // The set's answer, or its refusal by the name the members have.
+        let answered = !found.starts_with('!')
+            || (expected == "!mixed-type equality" && found == "!incomparable finite values");
+        let declared =
+            declared || (expected.starts_with('!') && answered && members == Some(found));
         if expected != found && !declared {
             self.failures
                 .push(format!("{name}({case}): Python {expected}, Rust {found}"));

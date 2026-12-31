@@ -154,6 +154,11 @@ impl<W: Packed> Action<W> {
     /// assert_eq!(action.successor(0b010, 32), Some(0b100));
     /// ```
     #[must_use]
+    #[allow(
+        clippy::inline_always,
+        reason = "called for every action on every row; a call costs a third of a search"
+    )]
+    #[inline(always)]
     pub fn successor(&self, row: W, word: u32) -> Option<W> {
         if !self.dag.holds(self.guard, row) {
             return None;

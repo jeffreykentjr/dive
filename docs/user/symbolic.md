@@ -882,6 +882,9 @@ operator would fail, such as a `CHOOSE` with no witness or `%` by zero.
 The search checks these failures only where an execution reaches the
 operator. It still reads the invariants of a successor excluded by a
 `CONSTRAINT`. An unreachable failure leaves the answer unchanged.
+`compiled` reads the conjuncts of an invariant from left to right on each
+state, as TLC does. In `/\ s # <<>> /\ Head(s) = 1`, an empty `s` violates
+the invariant; with the conjuncts the other way round it is an error.
 For example, when a state constraint excludes `x = 2`, an assignment can
 use `IF x # 2 THEN y ELSE y /\ ready` without reading the integer `y` as a
 Boolean on that excluded row.

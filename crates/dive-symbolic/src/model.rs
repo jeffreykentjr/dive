@@ -788,6 +788,10 @@ pub struct Model {
     /// model has one to check: TLC evaluates it only on the states it
     /// fingerprints, so not on one a constraint excludes.
     pub unviewed_partials: Option<OrderedMap<String, Bdd>>,
+    /// The failing states of the invariants kept as their conjuncts
+    /// ([`Plan::conjuncts`](crate::allocate::Plan::conjuncts)), in the order
+    /// of [`Model::properties`]. Only a packed search reads them.
+    pub(crate) ordered_partials: Vec<OrderedPartial>,
     /// How many times a partial operator's failing alternative was met
     /// ([`crate::ops::reached`]), refused or recorded: a `LET` value whose
     /// eager reading moves it is read where it is used instead.
@@ -911,6 +915,7 @@ impl Model {
             deferring: None,
             action_partials: OrderedMap::new(),
             invariant_partials: OrderedMap::new(),
+            ordered_partials: Vec::new(),
             constraint_partials: OrderedMap::new(),
             unviewed_partials: None,
             partials_met: 0,
@@ -1121,6 +1126,7 @@ impl Model {
         self.invariant_partials
             .values()
             .chain(self.action_partials.values())
+            .chain(self.ordered_partials.iter().map(|partial| &partial.bad))
             .all(|bad| manager.is_false(bad))
     }
 
@@ -1155,6 +1161,11 @@ impl Model {
         let mut recorded = self
             .invariant_partials
             .iter()
+            .chain(
+                self.ordered_partials
+                    .iter()
+                    .map(|one| (&one.reason, &one.bad)),
+            )
             .chain(self.action_partials.iter());
         let Some((reason, _)) = recorded.find(|(_, bad)| !manager.is_false(bad)) else {
             return Ok(());
@@ -1206,6 +1217,18 @@ fn refuse_met(
         }
     }
     Ok(())
+}
+
+/// The states in which reading one conjunct of an invariant fails.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OrderedPartial {
+    /// How many of [`Model::properties`] TLC reads first. It reads this
+    /// conjunct only where they hold.
+    pub after: usize,
+    /// The refusal.
+    pub reason: String,
+    /// The states.
+    pub bad: Bdd,
 }
 
 /// The formula whose partial operators are being recorded

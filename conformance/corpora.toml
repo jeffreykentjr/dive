@@ -1644,7 +1644,8 @@ path = "conformance/corpus/symbolic-sequence-slices"
 license = "MIT"
 layout = "examples-manifest"
 
-# Invariants whose conjuncts are small decision diagrams and whose whole is not.
+# Invariants whose conjuncts are small decision diagrams and whose whole is not,
+# also with a conjunct that has no value in some states.
 [[corpus]]
 id = "symbolic-invariant-conjuncts"
 path = "conformance/corpus/symbolic-invariant-conjuncts"
