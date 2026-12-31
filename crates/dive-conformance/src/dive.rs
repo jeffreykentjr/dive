@@ -909,6 +909,20 @@ fn symmetry_metadata(value: &Value) -> std::result::Result<SymmetryMetadata<'_>,
     })
 }
 
+/// Whether the report says that the search did not apply the declared
+/// `SYMMETRY`, with the reason (D-016). `--compat=tlc` always applies it.
+fn unapplied_symmetry(value: &Value) -> bool {
+    let named = |field: &str| {
+        value["symmetry_use"][field]
+            .as_str()
+            .is_some_and(|text| !text.is_empty())
+    };
+    value["options"]["profile"] != "tlc"
+        && value["symmetry_use"]["effective"] == "unreduced"
+        && named("declared")
+        && named("reason")
+}
+
 fn budget_profile(options: &Value, time_limit: Option<Duration>) -> bool {
     time_limit.is_some() && override_profile(options, time_limit, None)
 }
@@ -1481,7 +1495,8 @@ fn map_check_document(
     CheckMapping::Result(Box::new(OracleResult {
         engine: engine_run(v),
         native_unreduced_symmetry: temporal.is_some()
-            && symmetry_metadata(v).is_ok_and(|fields| fields.unreduced),
+            && symmetry_metadata(v).is_ok_and(|fields| fields.unreduced)
+            || unapplied_symmetry(v),
         native_unverified_class: unverified_class,
         verdict: oracle_verdict,
         verdict_code: Some(code),
@@ -2516,6 +2531,46 @@ mod symmetry_policy_transport_tests {
         assert!(
             matches!(check_result_with_policy(&outcome(&legacy),false,None,Some("unreduced")),CheckMapping::Result(result) if result.verdict==Verdict::Unclassified)
         );
+    }
+    /// A safety run that did not apply its `SYMMETRY` (D-016).
+    #[test]
+    fn a_safety_run_names_the_symmetry_it_did_not_apply() {
+        let corpus = "../../conformance/corpus/symbolic-proof-symmetry/specifications/Asymmetric";
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(corpus);
+        let report = dive_api::check_file(&dive_api::CheckRequest {
+            file: dir.join("Asymmetric.tla"),
+            config: Some(dir.join("Reduced.cfg")),
+            workers: Some(1),
+            seed: Some(0),
+            fp: Some(0),
+            ..Default::default()
+        })
+        .expect("real finite writer")
+        .to_json_with_exit_convention(dive_api::ExitConvention::Tlc);
+        let read = |value: &Value| {
+            let mut outcome = outcome(value);
+            outcome.exit_code = Some(12);
+            match check_result(&outcome, false) {
+                CheckMapping::Result(result) => (result.verdict, result.native_unreduced_symmetry),
+                CheckMapping::Refused(reason) => panic!("{reason}"),
+            }
+        };
+        assert_eq!(read(&report), (Verdict::SafetyViolation, true));
+        for (pointer, value) in [
+            ("/symmetry_use/effective", json!("reduced")),
+            ("/symmetry_use/reason", json!(null)),
+            ("/symmetry_use/reason", json!("")),
+            ("/symmetry_use/declared", json!("")),
+            ("/symmetry_use", json!(null)),
+        ] {
+            let mut forged = report.clone();
+            *forged.pointer_mut(pointer).expect("actual producer field") = value;
+            assert_eq!(
+                read(&forged),
+                (Verdict::SafetyViolation, false),
+                "{pointer}"
+            );
+        }
     }
     #[test]
     fn compat_checks_unreduced_by_default_and_rejects_a_reduced_claim() {

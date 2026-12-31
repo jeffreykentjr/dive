@@ -236,8 +236,8 @@ impl ResultFacts<'_> {
     }
 }
 
-/// Exact expected/native `(distinct, generated, depth)` counts for D-005.
-/// Every compared count is bound, even when it did not differ. Above one
+/// Exact expected/native `(distinct, generated, depth)` counts for D-005 and
+/// D-016. Every compared count is bound, even when it did not differ. Above one
 /// worker native policy does not compare the generated count (ADR 0086), so
 /// that component is then not compared rather than matched. This pair
 /// additionally requires an actual native report's bound unreduced mode.
@@ -339,7 +339,7 @@ pub struct ExpectedDivergence {
     /// is unproved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_class_pair: Option<ErrorClassPair>,
-    /// Exact D-005 counts, bound to default profile and actual whole-run
+    /// Exact D-005 or D-016 counts, bound to default profile and actual whole-run
     /// unreduced symmetry metadata. No field glob may share count authority.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unreduced_symmetry_counts: Option<UnreducedSymmetryCounts>,

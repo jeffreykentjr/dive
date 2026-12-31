@@ -265,10 +265,12 @@ pub struct EngineFallback {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OracleResult {
-    /// Private native producer observation for the exact D-005 exception.
+    /// Private native producer observation for the exact D-005 and D-016
+    /// exceptions.
     /// Not an oracle observable, wire field, execution proof or persisted fact.
     /// Only the strict native reader sets it after validating bound policy data,
-    /// and the strategy reader from a row that names `SYMMETRY` as not applied.
+    /// or a safety run that names the `SYMMETRY` it did not apply and why, and
+    /// the strategy reader from a row that names `SYMMETRY` as not applied.
     #[serde(skip)]
     pub native_unreduced_symmetry: bool,
     /// Private native producer observation: the reader's refusal when the

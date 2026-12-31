@@ -2238,6 +2238,16 @@ link = "docs/tlc-differences.md#d-005-symmetry-with-liveness-uses-the-full-state
 # configuration without SYMMETRY is the judge.
 
 [[divergence]]
+id = "symmetry-unreduced-bookkeeper"
+pattern = "BookKeeperProtocol.cfg"
+profile = "dive"
+expected_verdict = "deadlock"
+fields = []
+unreduced_symmetry_counts = { expected = [42, 69, 4], actual = [136, 136, 4] }
+justification = "D-016: the model depends on a CHOOSE that several permuted values satisfy, so the default profile searches it without SYMMETRY. The pinned TLC on BookKeeperProtocol.cfg with only SYMMETRY removed gives exactly 136 distinct, 136 generated, depth 4; the reduced TLC original is 42/69/4. Both report the deadlock. The actual unreduced mode and every tuple fact are required; --compat=tlc agrees with the original."
+link = "docs/divergences.md#registry"
+
+[[divergence]]
 id = "symmetry-unreduced-slots-step"
 pattern = "specifications/Slots/SlotsAsymmetric.cfg"
 profile = "dive"
