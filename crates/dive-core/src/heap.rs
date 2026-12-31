@@ -16,6 +16,9 @@ pub(crate) const ENUMERATED_FUNCTION: &str = "attempted to enumerate a function 
 /// The error of enumerating any other value that is not a set.
 pub(crate) const ENUMERATED_NO_SET: &str = "attempted to enumerate a value that is not a set";
 
+/// The read of a handle whose value is gone ([`Heap::poison`]).
+const STALE: &str = "a stale value handle was read";
+
 /// The largest set the core materializes.
 pub const MAX_MATERIALIZE: usize = 1 << 24;
 
@@ -135,7 +138,8 @@ pub struct Heap {
     /// Whether [`Heap::string`] refuses a text the shared table lacks
     /// ([`Heap::set_existing_strings_only`]).
     strings: StringMode,
-    poisoned: std::cell::Cell<bool>,
+    /// The first invalid read ([`Heap::poison`]).
+    poisoned: std::cell::Cell<Option<&'static str>>,
     /// `-delta-hash`: recompute hashes in full instead of incrementally.
     pub(crate) full_hash: bool,
     /// The integer semantics (`int.rs`).
@@ -268,7 +272,7 @@ impl Heap {
             set_limit: SetLimit::DEFAULT,
             speculative: false,
             strings: StringMode::Intern,
-            poisoned: std::cell::Cell::new(false),
+            poisoned: std::cell::Cell::new(None),
             full_hash,
             int_mode,
             materialized: std::collections::HashMap::new(),
@@ -380,7 +384,17 @@ impl Heap {
     /// be distinguished from a locally issued handle by this check.
     #[must_use]
     pub fn poisoned(&self) -> bool {
-        self.poisoned.get() || self.arena.stale() || self.store.poisoned()
+        self.poison().is_some()
+    }
+
+    /// The first invalid read that was detected, in words for the report of
+    /// the bug: of a handle whose value is gone, of a slot without a value, of
+    /// a scalar as a compound value, or of an unfinished lazy value.
+    #[must_use]
+    pub fn poison(&self) -> Option<&'static str> {
+        self.poisoned
+            .get()
+            .or_else(|| (self.arena.stale() || self.store.poisoned()).then_some(STALE))
     }
 
     /// The view of a compound handle. A stale or scalar handle gives an empty
@@ -396,12 +410,18 @@ impl Heap {
         {
             return v;
         }
-        self.poison_view()
+        self.poison_view(h)
     }
 
     #[cold]
-    fn poison_view(&self) -> View<'_> {
-        self.poisoned.set(true);
+    fn poison_view(&self, h: Handle) -> View<'_> {
+        self.note_poison(if h.is_empty() {
+            "a slot without a value was read"
+        } else if h.is_compound() {
+            STALE
+        } else {
+            "a scalar was read as a compound value"
+        });
         View {
             kind: Kind::Set,
             lo: 0,
@@ -416,7 +436,11 @@ impl Heap {
     /// needs a closed one.
     #[cold]
     fn lazy_misuse(&self) {
-        self.poisoned.set(true);
+        self.note_poison("an unfinished lazy value was read");
+    }
+
+    fn note_poison(&self, what: &'static str) {
+        self.poisoned.set(self.poisoned.get().or(Some(what)));
     }
 
     /// The hash and flags of a child, for builders: no closedness check.
@@ -2605,6 +2629,38 @@ mod tests {
 
     fn heap(full: bool) -> Heap {
         Heap::new(Arc::new(Store::default()), false, full)
+    }
+
+    #[test]
+    fn each_invalid_read_is_reported_as_what_it_is() {
+        type Read = fn(&mut Heap);
+        let reads: [(&str, Read); 4] = [
+            ("a slot without a value was read", |h| {
+                let _ = h.view(Handle::EMPTY);
+            }),
+            ("a scalar was read as a compound value", |h| {
+                let _ = h.view(int(1));
+            }),
+            ("an unfinished lazy value was read", |h| {
+                let function = h.lambda(0, int(1), &[]);
+                let _ = h.hash(function);
+            }),
+            (STALE, |h| {
+                let mark = h.mark();
+                let gone = h.tuple(&[int(1)]);
+                h.rollback(mark);
+                let _ = h.view(gone);
+            }),
+        ];
+        for (what, read) in reads {
+            let mut h = heap(false);
+            assert_eq!(h.poison(), None);
+            read(&mut h);
+            assert_eq!(h.poison(), Some(what));
+            // The first one stays.
+            let _ = h.view(Handle::EMPTY);
+            assert_eq!(h.poison(), Some(what));
+        }
     }
 
     #[test]
