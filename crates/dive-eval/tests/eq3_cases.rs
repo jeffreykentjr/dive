@@ -188,6 +188,37 @@ fn the_validator_follows_the_case_table() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// An expression with an effect beside an open equality is evaluated once or
+/// has no value, also where another operand would decide (#2913). Core's tests
+/// are `core_effects_once` in `dive-api`.
+#[test]
+fn an_effect_beside_an_open_equality_has_no_value() {
+    for effect in ["TLCSet(1, 1)", "PrintT(1)", "Print(1, TRUE)"] {
+        for expr in [
+            format!("(1 = TRUE) \\/ {effect}"),
+            format!("(1 # TRUE) => {effect}"),
+            format!("(IF {effect} THEN 1 = TRUE ELSE FALSE) \\/ TRUE"),
+            format!("(Cardinality(IF {effect} THEN {{TRUE, 1}} ELSE {{}}) = 2) \\/ TRUE"),
+            format!("\\E y \\in {{1, 2}} : IF y = 1 THEN 1 = TRUE ELSE {effect}"),
+        ] {
+            for expr in [format!("~({expr})"), expr] {
+                let got = outcome(&expr, Options::dive());
+                assert!(
+                    got.starts_with("unsupported|") || got.starts_with("unspecified-value|"),
+                    "{expr}: {got}"
+                );
+            }
+        }
+        // What stands before the open operand decides.
+        let expr = format!("{effect} \\/ 1 = TRUE");
+        assert_eq!(outcome(&expr, Options::dive()), "TRUE", "{expr}");
+    }
+    // The set is evaluated once and is not one of the open values.
+    let counted = "TLCSet(1, 0) /\\ ({TRUE, 1} \\in (IF TLCSet(1, TLCGet(1) + 1) THEN {} ELSE {})) \\in BOOLEAN /\\ TLCGet(1) =";
+    assert_eq!(outcome(&format!("{counted} 1"), Options::dive()), "TRUE");
+    assert_eq!(outcome(&format!("{counted} 2"), Options::dive()), "FALSE");
+}
+
 /// Numbers the calls of [`initial`]: tests run in parallel in one process,
 /// and a per-call number keeps two inputs from sharing a directory.
 static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

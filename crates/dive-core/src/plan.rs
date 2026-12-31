@@ -743,6 +743,11 @@ pub struct Code {
     /// The nodes that may have an effect (`TLCSet`, `PrintT`), which must not
     /// be evaluated a second time.
     pub effects: HashSet<P>,
+    /// Among those, the nodes that may do more than read a register: one that
+    /// is open in an equality TLA+ leaves unspecified stops the evaluation
+    /// around it, since its effect may have happened never or twice. By node,
+    /// and empty in a plan without any ([`Code::acts`]).
+    pub acts: Vec<bool>,
     /// What each filter, set image and set operation without an effect reads,
     /// by its node (`Machine::recent`).
     pub reads: HashMap<P, std::sync::Arc<Reads>>,
@@ -754,6 +759,13 @@ pub struct Code {
 }
 
 impl Code {
+    /// Whether evaluating the node `p` may do more than read a register.
+    #[inline]
+    #[must_use]
+    pub fn acts(&self, p: P) -> bool {
+        self.acts.get(p as usize).is_some_and(|acts| *acts)
+    }
+
     /// How many of the definitions left to their uses have been built.
     #[must_use]
     pub fn kept_built(&self) -> usize {

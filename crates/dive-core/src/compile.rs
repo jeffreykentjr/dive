@@ -616,6 +616,8 @@ struct Info {
     /// it on every evaluation, so the node is never folded, memoized,
     /// cached or skipped.
     effect: bool,
+    /// Reaches such an operator other than `TLCGet`.
+    acts: bool,
     /// Whether TLC's value of a set expression is `Reducible`,
     /// so that TLC builds a filter, function
     /// or set operation over it eagerly.
@@ -1309,6 +1311,7 @@ fn compile_once(
     if !c.effects.any {
         c.code.effects.clear();
     }
+    c.settle_acts();
     let mut plan = Plan {
         code: c.code,
         vars,
@@ -1759,6 +1762,7 @@ impl Compiler<'_> {
                 i.nested_query |= c.nested_query;
                 i.heavy |= c.heavy;
                 i.effect |= c.effect;
+                i.acts |= c.acts;
                 union(&mut i.free, &c.free);
             }
         };
@@ -1776,6 +1780,7 @@ impl Compiler<'_> {
                 i.nested_query |= inner.nested_query;
                 i.heavy |= inner.heavy;
                 i.effect |= inner.effect;
+                i.acts |= inner.acts;
                 union(&mut i.free, &inner.free);
                 for b in binds {
                     add(b.domain, i);
@@ -1835,6 +1840,7 @@ impl Compiler<'_> {
                     add(x, &mut i);
                 }
                 i.effect |= crate::stdlib::effectful(*op);
+                i.acts |= crate::stdlib::effectful(*op) && op.acts();
             }
             Node::Implies(a, b)
             | Node::Equiv(a, b)
@@ -1903,6 +1909,7 @@ impl Compiler<'_> {
                     i.nested_query |= inner.nested_query;
                     i.heavy |= inner.heavy;
                     i.effect |= inner.effect;
+                    i.acts |= inner.acts;
                     union(&mut i.free, &inner.free);
                 }
             }
@@ -1920,6 +1927,7 @@ impl Compiler<'_> {
                             i.nested_query |= inner.nested_query;
                             i.heavy |= inner.heavy;
                             i.effect |= inner.effect;
+                            i.acts |= inner.acts;
                             union(&mut i.free, &inner.free);
                         }
                     }
@@ -3398,14 +3406,43 @@ impl Compiler<'_> {
         if info.kept {
             self.code.lazy_sets.insert(id);
         }
-        if info.effect || info.calls {
-            self.code.effects.insert(id);
-        }
+        self.note_effects(id, &info);
         self.info.push(info);
         if self.opts.fold && foldable && closed && !ordered_choice {
             self.fold(id);
         }
         Ok(id)
+    }
+
+    /// Completes [`Code::acts`] for the finished plan: a node with a call is
+    /// left in it only when a recursive operator or a query can hide what acts.
+    fn settle_acts(&mut self) {
+        let info = |p: P| self.info.get(p as usize);
+        if self.info.iter().any(|i| i.nested_query)
+            || self
+                .code
+                .funs
+                .iter()
+                .any(|f| info(f.body).is_none_or(|i| i.acts))
+        {
+            return;
+        }
+        self.code.acts.clear();
+        if self.info.iter().any(|i| i.acts) {
+            self.code.acts.extend(self.info.iter().map(|i| i.acts));
+        }
+    }
+
+    /// Records whether evaluating the node `id` may have an effect.
+    fn note_effects(&mut self, id: P, info: &Info) {
+        if info.effect || info.calls {
+            self.code.effects.insert(id);
+        }
+        if info.acts || info.calls {
+            // Nodes are numbered in order.
+            self.code.acts.resize(id as usize, false);
+            self.code.acts.push(true);
+        }
     }
 
     /// Folds a closed node to a constant, within [`FOLD_FUEL`] and what is

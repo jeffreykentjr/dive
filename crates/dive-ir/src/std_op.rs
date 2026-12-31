@@ -174,6 +174,13 @@ macro_rules! std_ops {
                 match self { $(Self::$variant => $impure,)* }
             }
 
+            /// Whether calling it does something that a second call would do
+            /// again. `TLCGet` has an effect only in that it reads what others do.
+            #[must_use]
+            pub fn acts(self) -> bool {
+                self.impure() && self != Self::TlcTLCGet
+            }
+
             /// The Java method or methods TLC installs for it.
             #[must_use]
             pub fn java(self) -> &'static str {

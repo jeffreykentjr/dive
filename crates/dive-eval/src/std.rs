@@ -275,6 +275,7 @@ impl Core {
                 .map_err(crate::host::host_error)?;
         }
         self.host.check_native_access(op)?;
+        crate::eq3::surely_reached(op)?;
         match op.kind() {
             StdKind::Value => {
                 if op == StdOp::SvgPointOnLine {

@@ -64,6 +64,43 @@ pub fn charge_call() -> bool {
     })
 }
 
+thread_local! {
+    static OPEN_OPERANDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Held while an operand that depends on an equality TLA+ leaves open is
+/// passed over, and the operands after it are evaluated. Whether TLC reaches
+/// those is not known, so none of them may have an effect.
+#[derive(Debug)]
+pub struct PassedOver(());
+
+impl PassedOver {
+    /// Starts to pass over an operand.
+    #[must_use]
+    pub fn new() -> Self {
+        OPEN_OPERANDS.with(|n| n.set(n.get() + 1));
+        Self(())
+    }
+
+    /// Whether an operand is passed over on this thread.
+    #[must_use]
+    pub fn active() -> bool {
+        OPEN_OPERANDS.with(std::cell::Cell::get) > 0
+    }
+}
+
+impl Default for PassedOver {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for PassedOver {
+    fn drop(&mut self) {
+        OPEN_OPERANDS.with(|n| n.set(n.get().saturating_sub(1)));
+    }
+}
+
 /// The most atoms one reading decides.
 pub const ATOM_BOUND: usize = 10;
 

@@ -1265,21 +1265,7 @@ impl Machine {
     pub fn eval(&mut self, code: &Code, p: P) -> Result<Handle, Error> {
         let Some(observer) = &self.debugger else {
             return match self.eval_inner(code, p) {
-                // A wrapper's value is its body's, which settled already.
-                // An operator with an effect (`PrintT`) shows its
-                // arguments, so their open value is its result's.
-                Err(e)
-                    if match code.nodes.get(p as usize) {
-                        Some(Node::Lazy { .. } | Node::Scope { .. } | Node::Memo { .. }) => true,
-                        Some(Node::Lib { op, .. }) => op.impure(),
-                        _ => false,
-                    } =>
-                {
-                    Err(e)
-                }
-                Err(e) if crate::eq3::is_open(&e) && !crate::eq3::reading_active() => {
-                    self.settle_node(code, p, e)
-                }
+                Err(e) => self.eval_failed(code, p, e),
                 r => r,
             };
         };
@@ -1291,7 +1277,26 @@ impl Machine {
             Err(error) => crate::debug::Returned::Failed(error),
         };
         guard.returned(instruction, code, self, returned)?;
-        result
+        result.map_err(|e| after_effect(code, p, e))
+    }
+
+    /// The value of the node `p`, whose evaluation ended in `e`: an open one
+    /// can be settled.
+    #[cold]
+    fn eval_failed(&mut self, code: &Code, p: P, e: Error) -> Result<Handle, Error> {
+        // A wrapper's value is its body's, which settled already. An operator
+        // with an effect (`PrintT`) shows its arguments, so their open value
+        // is its result's.
+        let settled = match code.nodes.get(p as usize) {
+            Some(Node::Lazy { .. } | Node::Scope { .. } | Node::Memo { .. }) => true,
+            Some(Node::Lib { op, .. }) => op.impure(),
+            _ => false,
+        };
+        if settled || !crate::eq3::is_open(&e) || crate::eq3::reading_active() {
+            return Err(after_effect(code, p, e));
+        }
+        self.settle_node(code, p, e)
+            .map_err(|e| after_effect(code, p, e))
     }
 
     #[allow(
@@ -1438,6 +1443,10 @@ impl Machine {
                 self.eval(code, *eq)
             }
             Node::Neq(a, b) => Ok(Handle::bool(!self.eval_eq(code, *a, *b)?)),
+            Node::In(a, s) | Node::NotIn(a, s) if code.acts(*s) => {
+                let found = self.member_once(code, *a, *s)?;
+                Ok(Handle::bool(found == matches!(node, Node::In(..))))
+            }
             Node::In(a, s) => {
                 let x = self.eval_norm(code, *a)?;
                 if let Some(found) = self.member_literal(code, x, *s)? {
@@ -2701,6 +2710,33 @@ impl Machine {
         match self.written(h) {
             Some(elems) => Ok(elems),
             None => self.work_elements(h),
+        }
+    }
+
+    /// `a \in s` for a set `s` with an effect, which is evaluated once. Where
+    /// the answer depends on an equality TLA+ leaves open, the readings compare
+    /// the two values.
+    fn member_once(&mut self, code: &Code, a: P, s: P) -> Result<bool, Error> {
+        let x = self.eval(code, a)?;
+        if self.written(x).is_none() {
+            let x = self.work_norm(x)?;
+            if let Some(found) = self.member_literal(code, x, s)? {
+                return Ok(found);
+            }
+            return self.member_or_lazy(code, x, s);
+        }
+        let set = self.eval(code, s)?;
+        let member = |m: &mut Self| {
+            let x = m.work_norm(x)?;
+            m.member(x, set)
+        };
+        match member(self) {
+            Err(e) if crate::eq3::is_open(&e) => self
+                .settle_jointly(e, member, |_, b| {
+                    if b { "TRUE" } else { "FALSE" }.to_owned()
+                })
+                .map_err(Error::failing),
+            r => r,
         }
     }
 
@@ -5825,6 +5861,20 @@ struct Met {
     failed: bool,
 }
 
+/// The error `e` of the node `p`. An effect of an open node may have happened
+/// never or twice, which stops the evaluation around it too.
+fn after_effect(code: &Code, p: P, e: Error) -> Error {
+    if !crate::eq3::is_open(&e) || !code.acts(p) {
+        return e;
+    }
+    // A call was not settled either.
+    match code.nodes.get(p as usize) {
+        Some(Node::Lib { op, .. }) if op.impure() => crate::eq3::undecided_after(&e),
+        _ => e,
+    }
+    .failing()
+}
+
 /// The open operands of a strong-Kleene connective or quantifier
 /// (ADR 0172): the first one's error, and whether there were several. One
 /// open operand beside determined ones decides the result as it does, so
@@ -5834,7 +5884,8 @@ struct Met {
 /// ([`Machine::settle_jointly`]).
 #[derive(Debug, Default)]
 pub struct Open {
-    first: Option<Error>,
+    /// Held from the first open operand on, with its error.
+    first: Option<(Error, dive_value::readings::PassedOver)>,
     several: bool,
 }
 
@@ -5844,7 +5895,7 @@ impl Open {
         if self.first.is_some() {
             self.several = true;
         } else {
-            self.first = Some(e);
+            self.first = Some((e, dive_value::readings::PassedOver::new()));
         }
     }
 
@@ -5854,7 +5905,7 @@ impl Open {
     #[must_use]
     pub fn before_failure(&mut self, e: &Error) -> Option<Error> {
         if (e.kind() == crate::ErrorKind::Eval || e.0.fails) && !crate::eq3::is_open(e) {
-            self.first.take().map(Error::first_opened)
+            self.first.take().map(|(first, _)| first.first_opened())
         } else {
             None
         }
@@ -5863,7 +5914,7 @@ impl Open {
     /// The error of an undecided result, if any operand was open.
     #[must_use]
     pub fn error(self) -> Option<Error> {
-        let first = self.first?;
+        let (first, _) = self.first?;
         if !self.several {
             return Some(first);
         }
