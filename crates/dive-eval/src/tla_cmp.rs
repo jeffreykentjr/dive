@@ -184,14 +184,16 @@ fn has_unbuilt(v: &Value, depth: u32) -> bool {
     }
 }
 
-/// `x \in` the explicit elements `elems`, through the kernel.
+/// `x \in` the sorted explicit elements `elems`, through the kernel. An
+/// element that is `x` itself is found without reading the others.
 pub(crate) fn member_of(core: &Core, x: &Value, elems: &[Value]) -> Result<bool> {
-    if elems.iter().any(|e| e == x) {
+    let order = core.ctx.order;
+    if elems.binary_search_by(|e| e.cmp_with(x, order)).is_ok() {
         return Ok(true);
     }
     let poll = || core.host.check_control();
     let mut kernel = Kernel::with_poll(core.ctx, &poll);
-    let form = kernel.member(x, elems)?;
+    let form = kernel.member_sorted(x, elems)?;
     settle(&mut kernel, &form, &|| {
         let shown: Vec<String> = elems.iter().take(8).map(|e| show(e, core.ctx)).collect();
         format!("{} \\in {{{}}}", show(x, core.ctx), shown.join(", "))
@@ -340,6 +342,24 @@ impl dive_value::DeferredSet for Unbuilt {
 /// The least size of a set whose [`Shape`] is worth keeping with it.
 const SHAPED: usize = 32;
 
+/// What reading a stored set of at least [`SHAPED`] elements once has shown.
+struct Read {
+    /// The shape of all of its elements.
+    shape: Option<Shape>,
+    /// Set when it is explicit in all its parts, so that it is its own
+    /// [`materialized`] value.
+    explicit: std::sync::OnceLock<()>,
+}
+
+/// Counts the elements that a membership test reads.
+#[inline]
+pub(crate) fn note_read(elements: usize) {
+    #[cfg(test)]
+    tests::READ.with(|read| read.set(read.get() + elements));
+    #[cfg(not(test))]
+    let _ = elements;
+}
+
 /// `x \in s` settled by value, without reading all of `s`: for a stored set
 /// whose elements, and `x`, have one shape. `None` for any other operands.
 pub(crate) fn shaped_member(core: &Core, x: &Value, s: &Set) -> Result<Option<bool>> {
@@ -349,12 +369,14 @@ pub(crate) fn shaped_member(core: &Core, x: &Value, s: &Set) -> Result<Option<bo
     let Some(elems) = s.stored_elements().filter(|elems| elems.len() >= SHAPED) else {
         return Ok(None);
     };
-    if s.note::<Option<Shape>>().is_none() {
-        #[cfg(test)]
-        tests::READ.with(|read| read.set(read.get() + elems.len()));
-        s.keep_note(crate::eq3::common_shape(elems, &|| core.loop_work())?);
+    if s.note::<Read>().is_none() {
+        note_read(elems.len());
+        s.keep_note(Read {
+            shape: crate::eq3::common_shape(elems, &|| core.loop_work())?,
+            explicit: std::sync::OnceLock::new(),
+        });
     }
-    let shape = s.note::<Option<Shape>>().and_then(Option::as_ref);
+    let shape = s.note::<Read>().and_then(|read| read.shape.as_ref());
     Ok(shape.filter(|shape| shape.fits(x)).map(|_| s.stores(x)))
 }
 
@@ -748,6 +770,40 @@ pub(crate) fn unbuilt_raw(set: &dive_value::Set) -> Option<&[Value]> {
         .map(|unbuilt| &*unbuilt.elems)
 }
 
+/// `elem \in set` for the stored elements of the set `s`, read as they are
+/// where their identity is known or open, else materialized.
+fn stored_member(core: &Core, elem: &Value, set: &Value, s: &dive_value::Set) -> Result<bool> {
+    let elem = kernel_operand(core, elem)?;
+    let read = s.note::<Read>();
+    if read.is_some_and(|read| read.explicit.get().is_some())
+        && let Some(elems) = s.stored_elements()
+    {
+        return member_of(core, &elem, elems);
+    }
+    if has_unbuilt(set, 0)
+        && let Some(elems) = s.stored_elements()
+    {
+        if elems.iter().any(|e| e == &elem) {
+            return Ok(true);
+        }
+        return member_of(core, &elem, elems);
+    }
+    note_read(s.stored_elements().map_or(0, <[_]>::len));
+    set.require_materialized(core.ctx)?;
+    let materialized = materialized(core, set)?;
+    let Value::Set(materialized_set) = &materialized else {
+        return Err(crate::EvalError::bug("materialized set changed value kind"));
+    };
+    let elems = materialized_set.elements(core.ctx)?;
+    if let Some(read) = read
+        && s.stored_elements()
+            .is_some_and(|stored| std::ptr::eq(stored, &raw const *elems))
+    {
+        let _ = read.explicit.set(());
+    }
+    member_of(core, &elem, &elems)
+}
+
 /// `elem \in set`.
 pub(crate) fn member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
     let Value::Set(s) = set else {
@@ -803,25 +859,7 @@ pub(crate) fn member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
             if let Some(held) = shaped_member(core, elem, s)? {
                 return Ok(held);
             }
-            let elem = kernel_operand(core, elem)?;
-            if has_unbuilt(set, 0)
-                && let Some(elems) = s.stored_elements()
-            {
-                if elems.iter().any(|e| e == &elem) {
-                    return Ok(true);
-                }
-                return member_of(core, &elem, elems);
-            }
-            #[cfg(test)]
-            tests::READ
-                .with(|read| read.set(read.get() + s.stored_elements().map_or(0, <[_]>::len)));
-            set.require_materialized(core.ctx)?;
-            let materialized = materialized(core, set)?;
-            let Value::Set(materialized_set) = &materialized else {
-                return Err(crate::EvalError::bug("materialized set changed value kind"));
-            };
-            let elems = materialized_set.elements(core.ctx)?;
-            member_of(core, &elem, &elems)
+            stored_member(core, elem, set, s)
         }
         SetKind::Interval | SetKind::Nat | SetKind::Int
             if !matches!(elem, Value::Int(_) | Value::BigInt(_) | Value::Model(_)) =>
@@ -1115,6 +1153,20 @@ fn int_member(core: &Core, x: &Value, set: &Value, s: &dive_value::Set) -> Resul
 /// determined side decides where it can, and an open side's error stands
 /// only where it matters. `None` for other sets.
 fn set_op_member(core: &Core, elem: &Value, set: &dive_value::Set) -> Option<Result<bool>> {
+    set_op_asked(core, elem, set, &mut Asked::new())
+}
+
+/// The answers for one value of the set operations inside the one it is asked
+/// of. One may stand there more than once, as in `LET d == A \cup B IN d \ d`.
+type Asked = std::collections::HashMap<usize, Result<bool>>;
+
+/// [`set_op_member`] with the answers known so far.
+fn set_op_asked(
+    core: &Core,
+    elem: &Value,
+    set: &dive_value::Set,
+    asked: &mut Asked,
+) -> Option<Result<bool>> {
     use dive_value::DeferredKind as K;
     let provider: &dyn std::any::Any = set.as_deferred()?.as_ref();
     let op = provider.downcast_ref::<crate::lazy::SetOp>()?;
@@ -1122,8 +1174,26 @@ fn set_op_member(core: &Core, elem: &Value, set: &dive_value::Set) -> Option<Res
         return None;
     }
     // A side's answer, or its open error; any other error is final.
-    let side = |s: &Value| -> Result<Result<bool>> {
-        match member(core, elem, s) {
+    let mut side = |s: &Value| -> Result<Result<bool>> {
+        let part = match s {
+            Value::Set(part) if crate::lazy::set_op(part).is_some() => Some(part),
+            _ => None,
+        };
+        let known = part.and_then(|part| asked.get(&part.addr()).cloned());
+        let answer = match (part, known) {
+            (None, _) => member(core, elem, s),
+            (Some(_), Some(answer)) => answer,
+            (Some(part), None) => {
+                let answer = match scalar_record_union(core, elem, part) {
+                    Some(held) => Ok(held),
+                    None => set_op_asked(core, elem, part, asked)
+                        .unwrap_or_else(|| member(core, elem, s)),
+                };
+                asked.insert(part.addr(), answer.clone());
+                answer
+            }
+        };
+        match answer {
             Ok(b) => Ok(Ok(b)),
             Err(error) if crate::eq3::is_open(&error) => Ok(Err(error)),
             Err(error) => Err(error),
@@ -1169,6 +1239,9 @@ pub(crate) fn beside_typed(
         return answer;
     };
     let typed = matches!(elem, Value::Model(m) if m.mv_type().is_some());
+    if !typed && op.kind != K::Cup {
+        return answer;
+    }
     if op.kind == K::Cup {
         let counts = !typed && !error.message().contains("typed model value");
         let holds = |s: &Value| matches!(member(&op.core, elem, s), Ok(true));
@@ -1192,7 +1265,7 @@ pub(crate) fn beside_typed(
         K::Cap => none_left(&op.a, &op.b, false) || none_left(&op.b, &op.a, false),
         _ => none_left(&op.a, &op.b, true),
     };
-    if typed && empty {
+    if empty {
         return Ok(false);
     }
     answer
@@ -1520,7 +1593,7 @@ fn open_member(
 
 #[cfg(test)]
 #[allow(clippy::expect_used, reason = "finite assertions")]
-mod tests {
+pub(crate) mod tests {
     use std::cell::Cell;
     use std::sync::Arc;
 
@@ -1528,7 +1601,7 @@ mod tests {
 
     thread_local! {
         /// The elements of the sets that a membership test read in full.
-        pub(super) static READ: Cell<usize> = const { Cell::new(0) };
+        pub(crate) static READ: Cell<usize> = const { Cell::new(0) };
     }
 
     /// Values of every kind, with strings beside functions, typed model
@@ -1610,6 +1683,59 @@ mod tests {
             }
         }
         assert!(held > 1000 && absent > 1000, "{held} held, {absent} absent");
+    }
+
+    /// A sorted set answers as one that is read element by element, with the
+    /// same open equalities in the same order.
+    #[test]
+    fn a_sorted_set_answers_as_a_list_does() {
+        use crate::eq3::{Kernel, settle};
+        let ctx = dive_value::Ctx::dive();
+        let values = values(ctx).expect("values");
+        let agree = |x: &Value, elems: &[Value]| {
+            let found = elems.binary_search_by(|e| e.cmp_with(x, ctx.order)).is_ok();
+            assert_eq!(found, elems.contains(x), "{x:?} in {elems:?}");
+            if found {
+                return;
+            }
+            let (mut sorted, mut list) = (Kernel::new(ctx), Kernel::new(ctx));
+            let answers = [
+                sorted
+                    .member_sorted(x, elems)
+                    .and_then(|form| settle(&mut sorted, &form, &|| "x".to_owned())),
+                list.member(x, elems)
+                    .and_then(|form| settle(&mut list, &form, &|| "x".to_owned())),
+            ]
+            .map(|answer| answer.map_err(|error| error.message().to_owned()));
+            assert_eq!(answers[0], answers[1], "{x:?} in {elems:?}");
+        };
+        let sorted = |mut elems: Vec<Value>| {
+            elems.sort_by(|a, b| a.cmp_with(b, ctx.order));
+            elems.dedup();
+            elems
+        };
+        for a in &values {
+            for b in &values {
+                for c in &values {
+                    let elems = sorted(vec![a.clone(), b.clone(), c.clone()]);
+                    for x in &values {
+                        agree(x, &elems);
+                    }
+                }
+            }
+        }
+        let names = dive_value::Interner::default();
+        for (ints, texts) in [(100, 1), (1, 100), (7, 7), (63, 64), (70, 70)] {
+            let ints = (0..ints).map(|i| Value::Int(2 * i));
+            let texts = (0..texts).map(|i| Value::string(&names, &format!("s{i}")));
+            let numbers: Vec<Value> = ints.chain(texts).collect();
+            for more in &values {
+                let elems = sorted(numbers.iter().chain([more]).cloned().collect());
+                for x in values.iter().chain([&Value::Int(4)]) {
+                    agree(x, &elems);
+                }
+            }
+        }
     }
 
     /// Reading the set for each of its elements would be quadratic.

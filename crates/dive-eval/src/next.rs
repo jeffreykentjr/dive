@@ -2966,6 +2966,9 @@ impl Expander<'_> {
                     },
                 );
                 let outcome = match (r, failed) {
+                    // Which elements the domain has is open: the step that
+                    // draws from it reports that.
+                    (Err(e), _) if crate::eq3::is_open(&e) || e.is_failing() => Split1::Throw(e),
                     (Err(e), _) => Split1::from(e),
                     (Ok(()), Some(x)) => x,
                     (Ok(()), None) => {

@@ -2423,6 +2423,21 @@ An expression that has a value under one way of deciding an equality and fails
 under another also stops the check wherever it is evaluated, with
 `unspecified-value` or the refusal:
 `{3} \in (SUBSET (1..2) \ {IF 1 = "a" THEN 1 ELSE Head(<<>>)})`.
+`1 # "a" \/ (IF 2 = "a" THEN Head(<<>>) = 1 ELSE TRUE)` is `TRUE`: `2 = "a"`
+matters only if `1 = "a"`, and then it is false. If all readings give a
+Boolean but disagree, a later operand can still decide the result. A
+failure under even one possible reading prevents that.
+
+When the domain of a filter such as `{k \in ({"a", 2} \ {1, 2}) : P(k)}`
+may contain an element, dive checks the condition for that element too.
+A failure there does not count if the element can only be in the domain by
+being equal to another value that dive takes the elements from. For `\cap` these
+are the values of the first set, if dive can list it. In
+`{k \in ({"a", 1} \cap {"b", 1}) : k > 0}`, `"a"` can only be 1, which stands beside
+it. In `{k \in ({"a", 1} \cap {2, 1}) : k > 0}` it may also be 2, which is only in
+the second set, and the check stops with the error, as TLC does.
+Trace validation refuses this extra check if it could run an effect such as
+`PrintT`.
 
 A value of another kind than every element of a set of functions, records,
 tuples or sequences, or than every element of `SUBSET S`, is in it only if it

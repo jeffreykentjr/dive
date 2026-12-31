@@ -168,6 +168,8 @@ impl ContextColumn {
 /// What the runs of a computation under each reading met.
 #[derive(Default)]
 struct Met {
+    /// A reading that left some choices unexplored.
+    incomplete: bool,
     /// A refusal.
     refused: bool,
     /// A failure under a reading that can hold.
@@ -329,6 +331,7 @@ impl Core {
                 }
             };
             let (decisions, realizable, dead, partial, reading) = crate::eq3::end_reading(self.ctx);
+            met.incomplete |= !dead && (partial || matches!(outcome, Outcome::Open));
             met.failed |= !dead
                 && matches!(&outcome, Outcome::Error(Failure(e)) if e.is_eval() || e.is_failing());
             Leaf {
@@ -345,6 +348,37 @@ impl Core {
             return Err(stop);
         }
         Ok((verdict, met))
+    }
+
+    /// Whether the condition of the filter `node`, which failed with `error` on
+    /// a value that may be missing from the domain, fails where that value is an
+    /// element. It does not where the value can be one only by being equal to
+    /// another one that the domain is listed from, as `"a"` in
+    /// `{k \in ({"a", 1} \cap {"b", 1}) : k > 0}`, which then holds 1 alone. In
+    /// `{"a", 1} \cap {2, 1}` it may equal 2, which is not in the first list.
+    ///
+    /// # Errors
+    /// `error` where the filter fails under a reading; the undecided refusal
+    /// where none was seen to fail and not every one was finished.
+    pub(crate) fn fails_as_element(
+        self: &Arc<Self>,
+        env: &Env,
+        st: &St,
+        node: ExprId,
+        error: EvalError,
+    ) -> Result<()> {
+        let (verdict, met) = self.under_readings(|| {
+            self.eval_inner(&mut env.clone(), st, node)?;
+            Ok(Value::TRUE)
+        })?;
+        match verdict {
+            dive_value::readings::Verdict::Agreed(_) => Ok(()),
+            _ if met.failed => Err(error),
+            _ => Err(crate::eq3::undecided(
+                "a filter whose condition fails on a value that may be missing from the domain",
+            )
+            .failing()),
+        }
     }
 
     /// The result of an open computation whose first error was `error`, from
@@ -397,6 +431,36 @@ impl Core {
         }
         self.settle_readings(first, true, run)
             .map_err(EvalError::failing)
+    }
+
+    /// The result of a disjunction, an implication or a quantifier in which
+    /// an operand failed with `e` after the operands in `open`. `run`
+    /// evaluates the whole. The open ones may rule the failure out: a value it
+    /// has under every reading is the result. If all readings give values
+    /// but disagree, the result stays open. Otherwise `e` stands.
+    fn settle_past(
+        self: &Arc<Self>,
+        open: &mut crate::eq3::Open,
+        e: EvalError,
+        mut run: impl FnMut() -> Result<Ev>,
+    ) -> Result<Ev> {
+        use dive_value::readings::Verdict;
+        let Some(first) = open.before_failure(&e) else {
+            return Err(e);
+        };
+        if crate::eq3::reading_active() {
+            return Err(e);
+        }
+        let (verdict, met) = self.under_readings(|| self.force_fcn(run()?))?;
+        match verdict {
+            Verdict::Agreed(value) => Ok(Ev::V(value)),
+            // If every reading gives a Boolean, an enclosing operand can
+            // still decide the answer even when the Booleans differ.
+            Verdict::Unspecified(..) if !met.incomplete && !met.failed && !met.refused => {
+                self.concluded(first, false, verdict, &met).map(Ev::V)
+            }
+            _ => Err(e),
+        }
     }
 
     /// Evaluates `e` and computes a lazy function's value (TLC's implicit
@@ -455,7 +519,7 @@ impl Core {
     }
 
     /// Evaluates a boolean, with TLC's message for a non-boolean.
-    fn eval_bool(
+    pub(crate) fn eval_bool(
         self: &Arc<Self>,
         env: &mut Env,
         st: &St,
@@ -729,7 +793,14 @@ impl Core {
                             v,
                             c.loc(e)
                         ))
-                    })?;
+                    });
+                    let q = match q {
+                        Ok(q) => q,
+                        Err(error) => {
+                            return self
+                                .settle_past(&mut open, error, || self.eval_inner(env, st, e));
+                        }
+                    };
                     if q == Some(true) {
                         return Ok(Ev::V(Value::TRUE));
                     }
@@ -2242,6 +2313,10 @@ impl Core {
                     }
                 })
                 .map(Ev::V),
+            Err(error) => self.settle_past(&mut open, error, || {
+                let mut open = crate::eq3::Open::default();
+                self.junction_operands(env, st, kind, bulleted, items, e, &mut open)
+            }),
             result => result,
         }
     }
@@ -2635,6 +2710,32 @@ impl Core {
         body: ExprId,
         e: ExprId,
     ) -> Result<Ev> {
+        let mut open = crate::eq3::Open::default();
+        match self.quant_over(env, st, exists, bounds, body, e, &mut open) {
+            Err(error) => self.settle_past(&mut open, error, || {
+                let mut open = crate::eq3::Open::default();
+                self.quant_over(env, st, exists, bounds, body, e, &mut open)
+            }),
+            result => result,
+        }
+    }
+
+    /// [`Self::eval_quant`]. After a failure `open` holds the open bindings
+    /// before it.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "a quantifier node's parts with the evaluation context"
+    )]
+    fn quant_over(
+        self: &Arc<Self>,
+        env: &mut Env,
+        st: &St,
+        exists: bool,
+        bounds: &[Bound],
+        body: ExprId,
+        e: ExprId,
+        open: &mut crate::eq3::Open,
+    ) -> Result<Ev> {
         if bounds.iter().any(|b| b.domain.is_none()) {
             // OPCODE_ue / OPCODE_uf
             let (q, form) = if exists {
@@ -2660,7 +2761,6 @@ impl Core {
         // AND over its bindings (ADR 0172): a later determining binding
         // decides it, otherwise the first open one's error stands.
         let kleene = self.opts.comparisons == Comparisons::Tla;
-        let mut open = crate::eq3::Open::default();
         // A sampled trace's witnesses can prove a `\E` over an infinite
         // domain true (D-040); they never make it false.
         let witnesses = if exists {
@@ -2703,7 +2803,7 @@ impl Core {
         {
             return Err(error);
         }
-        if let Some(error) = open.error()
+        if let Some(error) = std::mem::take(open).error()
             && result != exists
         {
             return Err(error);
@@ -3007,7 +3107,14 @@ impl Core {
         let Some(dom) = bound.domain else {
             return Err(EvalError::bug("set filter without a domain"));
         };
-        let in_val = self.eval_v(env, st, dom)?;
+        let mut in_val = self.eval_v(env, st, dom)?;
+        // A reading decides which of the written elements are one.
+        if crate::eq3::reading_active()
+            && let Value::Set(s) = &in_val
+            && crate::tla_cmp::is_unbuilt(&in_val)
+        {
+            in_val = crate::tla_cmp::built(s, self.ctx)?;
+        }
         let slots: Vec<usize> = bound.vars.iter().map(|s| s.index()).collect();
         if let Value::Set(s) = &in_val
             && let Some(elems) = crate::tla_cmp::unbuilt_elements(s)
@@ -3081,6 +3188,14 @@ impl Core {
             if !open {
                 return Ok(Ev::V(self.filtered_set(out)?));
             }
+        } else if self.opts.comparisons == Comparisons::Tla {
+            let checked = crate::filter_check::Checked {
+                bound,
+                set: &in_val,
+                pred,
+                node: e,
+            };
+            self.check_filter(env, st, &checked)?;
         }
         let f = Filter {
             core: self.clone(),
@@ -3100,6 +3215,8 @@ impl Core {
         if !self.member(elem, &f.in_val)? {
             return Ok(false);
         }
+        let listed = self.listed_equal(elem, &f.in_val)?;
+        let elem = listed.as_ref().unwrap_or(elem);
         let mut env = f.env.clone();
         if f.tuple {
             match elem {
@@ -3126,6 +3243,30 @@ impl Core {
             Err(e) if e.is_eval() && e.is_eval_exception() => Err(e.in_membership()),
             Err(e) => Err(e),
         }
+    }
+
+    /// The element of `domain` that the assumed reading makes equal to `elem`,
+    /// when `elem` is not one as written: `"a"` is in `{1}` only as 1, and a
+    /// condition on it is one on 1.
+    fn listed_equal(self: &Arc<Self>, elem: &Value, domain: &Value) -> Result<Option<Value>> {
+        let Value::Set(s) = domain else {
+            return Ok(None);
+        };
+        let equal = crate::eq3::reading_equals(elem);
+        if equal.is_empty() || !is_enumerable(domain) || has_infinite_part(domain) {
+            return Ok(None);
+        }
+        let listed = match self.explore_unsized(s) {
+            Err(error) if error.interruption().is_some() => return Err(error),
+            Err(_) => return Ok(None),
+            Ok(listed) => listed,
+        };
+        let holds = |x: &Value| listed.iter().any(|y| y.cmp_with(x, self.ctx.order).is_eq());
+        Ok(if holds(elem) {
+            None
+        } else {
+            equal.into_iter().find(holds)
+        })
     }
 
     /// `SetPredValue.Enumerator`.
@@ -4677,6 +4818,16 @@ impl Core {
         {
             return self.set_op_written(op, a, b, &lazy);
         }
+        // Where an element's membership is open the result stays lazy, as Core
+        // leaves it: whoever asks for an element then asks both operands. Under a
+        // reading an open membership is one that the reading does not settle.
+        let kept =
+            |from: &Value, other: &Value, keep, kind| match self.kernel_filter(from, other, keep) {
+                Err(error) if crate::eq3::is_open(&error) && !crate::eq3::reading_active() => {
+                    Ok(lazy(kind, a.clone(), b.clone()))
+                }
+                result => result,
+            };
         Ok(match op {
             BuiltinOp::Cup => {
                 if is_reducible(&a) {
@@ -4688,15 +4839,25 @@ impl Core {
                 }
             }
             BuiltinOp::Cap if self.opts.comparisons == Comparisons::Tla && is_reducible(&a) => {
+                kept(&a, &b, true, DeferredKind::Cap)?
+            }
+            // Under a reading an element is the one of the listed left side, as
+            // in Core: a value of `{2}` in `SUBSET {1}` is `{}` or `{1}`.
+            BuiltinOp::Cap
+                if crate::eq3::reading_active()
+                    && is_enumerable(&a)
+                    && !has_infinite_part(&a)
+                    && matches!(&a, Value::Set(s) if s.size(self.ctx).is_ok_and(|n| n <= 1 << 16)) =>
+            {
                 self.kernel_filter(&a, &b, true)?
             }
             BuiltinOp::Cap if self.opts.comparisons == Comparisons::Tla && is_reducible(&b) => {
-                self.kernel_filter(&b, &a, true)?
+                kept(&b, &a, true, DeferredKind::Cap)?
             }
             BuiltinOp::SetMinus
                 if self.opts.comparisons == Comparisons::Tla && is_reducible(&a) =>
             {
-                self.kernel_filter(&a, &b, false)?
+                kept(&a, &b, false, DeferredKind::Diff)?
             }
             BuiltinOp::Cap => {
                 if is_reducible(&a) {
@@ -4710,6 +4871,8 @@ impl Core {
                     });
                     self.compared(&[&a, &b], both)?
                 } else {
+                    self.no_set_asked(&a, &b)?;
+                    self.no_set_asked(&b, &a)?;
                     lazy(DeferredKind::Cap, a, b)
                 }
             }
@@ -4720,10 +4883,29 @@ impl Core {
                     });
                     self.compared(&[&a, &b], rest)?
                 } else {
+                    self.no_set_asked(&a, &b)?;
                     lazy(DeferredKind::Diff, a, b)
                 }
             }
         })
+    }
+
+    /// The error of `\cap` or `\` where TLC lists the side `left`, left lazy for
+    /// an open membership, and asks the other side for its elements, when that
+    /// is a `UNION` with a member that is no set. Core gives it too.
+    fn no_set_asked(self: &Arc<Self>, left: &Value, right: &Value) -> Result<()> {
+        if self.opts.comparisons == Comparisons::Tla
+            && let Value::Set(s) = right
+            && let Some((DeferredKind::Union, Value::Set(members), _)) = crate::lazy::set_op(s)
+            && crate::filter_check::is_listed(left)
+        {
+            for member in self.explore(members)?.iter() {
+                if !matches!(member, Value::Set(_)) {
+                    self.member(&Value::empty_set(self.ctx), member)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// [`Self::set_op`] with an unbuilt literal (ADR 0172 rule 1) among its

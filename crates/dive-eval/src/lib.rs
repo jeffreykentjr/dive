@@ -58,6 +58,7 @@ mod env;
 mod eq3;
 mod error;
 mod eval;
+mod filter_check;
 mod finite;
 mod generation;
 mod guarded_subset;
@@ -344,7 +345,7 @@ impl Evaluator {
         let forbidden = dive_ir::Effects::IMPURE | dive_ir::Effects::LIVE_TLCGET;
         self.validate_scope(scope).is_err()
             || env::scope_has_effects(&self.core.ir, &scope.env, forbidden, &|operator| {
-                self.callable_has_effects(operator, forbidden, None)
+                self.core.callable_has_effects(operator, forbidden, None)
             })
     }
 
@@ -362,59 +363,14 @@ impl Evaluator {
                 expr,
                 &scope.env,
                 &|operator| {
-                    self.callable_has_effects(operator, dive_ir::Effects::CHANGES, Some(effects))
+                    self.core.callable_has_effects(
+                        operator,
+                        dive_ir::Effects::CHANGES,
+                        Some(effects),
+                    )
                 },
                 effects,
             )
-    }
-
-    /// Whether calling `operator` may have one of the effects `forbidden`.
-    /// What it captures is not looked at. `effects` are the effects of each
-    /// expression, where they are not those of the IR.
-    fn callable_has_effects(
-        &self,
-        operator: &env::OpVal,
-        forbidden: dive_ir::Effects,
-        effects: Option<&[dive_ir::Effects]>,
-    ) -> bool {
-        use dive_ir::{Effects, StdOp, StdSupport};
-        let native = |op: StdOp| {
-            op.impure()
-                || (op == StdOp::TlcExtTLCGetOrDefault && forbidden.contains(Effects::READS_LEVEL))
-                || matches!(op.support(), StdSupport::Io | StdSupport::Introspection)
-        };
-        let definition = |id: dive_ir::DefId| {
-            let Some(def) = self.core.ir.defs().get(self.core.redirect(id).index()) else {
-                return true;
-            };
-            def.std.map_or_else(
-                || {
-                    self.core
-                        .ir
-                        .nodes()
-                        .get(def.body.index())
-                        .is_none_or(|node| {
-                            effects
-                                .and_then(|es| es.get(def.body.index()).copied())
-                                .unwrap_or(node.effects)
-                                .intersects(forbidden)
-                        })
-                },
-                native,
-            )
-        };
-        match operator {
-            env::OpVal::Std(op) => native(*op),
-            env::OpVal::Def { def, .. } => definition(*def),
-            env::OpVal::Const(id) => {
-                match self.core.consts.get(id.index()).and_then(Option::as_ref) {
-                    Some(ConstBinding::Def(def)) => definition(*def),
-                    Some(ConstBinding::Value(_)) | None => true,
-                }
-            }
-            env::OpVal::Builtin(_) => false,
-            env::OpVal::Unbound(_) => true,
-        }
     }
 
     /// An evaluator with its own `Print` sink, admitted before any sink call.
