@@ -423,6 +423,23 @@ pub fn initial_temporal_error(e: &EvalError, state: &str) -> Verdict {
     )
 }
 
+/// An error of a part of a temporal property or a fairness condition in the
+/// behavior graph. TLC exits with the status of the error itself; which of
+/// several errors it reports depends on its order, so the class is unverified.
+#[must_use]
+#[doc(hidden)]
+pub fn temporal_error(e: &EvalError, site: ErrorSite) -> Verdict {
+    if let Some(v) = not_eval(e) {
+        return v;
+    }
+    let (code, message) = if e.is_eval_exception() {
+        (e.ec().code(), e.message().to_owned())
+    } else {
+        (1000, format!("{GENERAL_PREFIX}{}", e.tool_text()))
+    };
+    verdict(site, code, false, code, message, e, None)
+}
+
 /// A `POSTCONDITION` that fails to evaluate after a complete search
 /// (`Tool.checkPostConditionWithContext`): `TLC_POSTCONDITION_EVALUATION_ERROR`
 /// around the error (fixtures `ErPost*`).

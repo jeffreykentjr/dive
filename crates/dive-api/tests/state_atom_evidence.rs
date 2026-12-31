@@ -17,8 +17,16 @@ fn ordinary_file_reports_require_certified_error_and_actual_source_row_counts() 
             ..dive_api::CheckRequest::default()
         })
         .expect("ordinary check");
-        // TLC reports 2179 at a temporal row. A failed state label
-        // alone supplies no certified row demand or finite word.
+        // TLC reports 2179 at a temporal row. The default profile reports
+        // the error with its path and claims no TLC class.
+        if !compat_tlc {
+            refused::assert_error_with_trace(
+                &report.to_json(),
+                "temporal-state",
+                "TLC_MODULE_DIVISION_BY_ZERO",
+            );
+            continue;
+        }
         refused::assert_refused(
             &report.to_json(),
             report.exit_code(),

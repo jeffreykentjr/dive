@@ -133,6 +133,8 @@ fn ending_matches(verdict: &str, property: Option<&str>, ending: &Ending) -> boo
             "evaluation-error" | "overflow",
             Ending::Error { .. } | Ending::InvariantError { .. } | Ending::TemporalStateError { .. },
         ) => true,
+        // The error of a temporal property's part (#2940) names no property.
+        ("evaluation-error", Ending::EvaluationError { .. }) => property.is_none(),
         _ => false,
     }
 }
@@ -390,7 +392,7 @@ fn summary(tally: &Tally) -> String {
 }
 
 /// Fixed-seed runs Core refuses by name; a change means Core gained or lost one.
-const REFUSED_RUNS: usize = 4;
+const REFUSED_RUNS: usize = 3;
 
 #[test]
 fn fixed_seeds_validate() -> Result<()> {

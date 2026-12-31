@@ -25,6 +25,8 @@ use crate::core_engine::{CoreOutcome, CoreRun, Prepared, Search};
 use crate::core_native_graph::{NativeGraph, NativeSink};
 use crate::core_native_values::NativeValues;
 
+mod label_error;
+
 /// The completed-level schedule and which properties it searches. `None`
 /// selects a final check only.
 pub(crate) type Route = Option<(
@@ -1172,6 +1174,29 @@ fn check_configured_inner(
         }
         return refused(VIEW_FAILURE, options, ir);
     }
+    // An error of a part that a property needs, with the path to it. The
+    // check validates the path and the error like those of the search.
+    if let Err(failure) = &analysis
+        && !bug
+        && !model.evaluator.options().is_tlc()
+    {
+        match label_error::find(&model, &graph, &mut values, &failure.failure, &control) {
+            Ok(Some(found)) => {
+                return CoreOutcome::Checked(Box::new(found.into_result(captured_safety, failure)));
+            }
+            Err(verdict @ (Verdict::Stopped(_) | Verdict::BudgetMeasurement { .. })) => {
+                return CoreOutcome::TemporalFailure(Box::new(crate::temporal::core_capture_stop(
+                    verdict,
+                    &captured_safety,
+                    prefix.is_none(),
+                    started,
+                    checks,
+                )));
+            }
+            Err(Verdict::InternalError { message }) => return internal(&message, options, ir),
+            Ok(None) | Err(_) => {}
+        }
+    }
     // ENABLED with a subscript that reads a free primed variable it cannot
     // decide (#1895), or over primed variables of two module levels (D-081),
     // is that refusal.
@@ -1788,6 +1813,17 @@ fn report_analysis_error(
     }
 }
 
+/// Whether a constant part of a temporal property fails to evaluate, which
+/// ends the check before the initial states, as in TLC.
+fn constant_error(error: &dive_liveness::analyze::AnalysisError) -> bool {
+    use dive_liveness::{analyze::AnalysisError, plan::PlanningError};
+    matches!(
+        error,
+        AnalysisError::Planning(PlanningError::Evaluation { error, .. })
+            if error.class() == dive_eval::ErrorClass::Eval
+    )
+}
+
 fn state_label_error(state: Option<&dive_liveness::analyze::StateEvaluation>) -> bool {
     use dive_liveness::analyze::StateEvaluationSite;
     state.is_some_and(|state| {
@@ -1845,7 +1881,8 @@ fn report_outcome(
         },
         Err(failure)
             if matches!(failure.error(), crate::temporal::Error::Analysis(error)
-                if report_analysis_error(error, failure.state_evaluation()))
+                if report_analysis_error(error, failure.state_evaluation())
+                    || (options.profile != dive_eval::Profile::Tlc && constant_error(error)))
                 || failure.is_bug() =>
         {
             CoreOutcome::TemporalFailure(Box::new(failure))

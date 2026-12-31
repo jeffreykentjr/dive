@@ -139,6 +139,8 @@ fn error_place(
         ErrorSite::ActionConstraint => ErrorPlace::ActionConstraint,
         ErrorSite::ImpliedAction => ErrorPlace::ActionProperty,
         ErrorSite::View => ErrorPlace::View,
+        ErrorSite::TemporalState => ErrorPlace::TemporalState,
+        ErrorSite::TemporalStep => ErrorPlace::TemporalStep,
         _ => return None,
     };
     let length = result.counterexample.as_ref()?.states.len();

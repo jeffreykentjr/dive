@@ -1034,7 +1034,7 @@ fn checkpoint(control: &EvaluationControl, position: usize) -> Result<(), Verdic
     Ok(())
 }
 
-fn poll(control: &EvaluationControl) -> Result<(), Verdict> {
+pub(crate) fn poll(control: &EvaluationControl) -> Result<(), Verdict> {
     control.check().map_err(|interrupted| {
         control
             .verdict(&dive_eval::EvalError::interrupted(interrupted))

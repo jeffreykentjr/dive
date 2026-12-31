@@ -419,7 +419,7 @@ mod tests {
                     fp: Some(0),
                     ..dive_api::CheckRequest::default()
                 })?;
-                let (value, run) = if property == "<>1" {
+                let (value, run) = if property == "<>1" && compat {
                     assert_core_refuses(&report);
                     recorded_temporal_error(&format!("Temporal-planning/{compat}"))?
                 } else {
@@ -532,7 +532,9 @@ mod tests {
                 let (recorded, recorded_run) =
                     recorded_temporal_error(&format!("{name}/{compat}"))?;
                 // Core reports the start-up tautology as the retired reference
-                // engine did; it still refuses the sibling state error.
+                // engine did. The sibling state error is refused under
+                // --compat=tlc; the default profile reports it with a word and
+                // claims no TLC class, so its envelope is not a fact here.
                 let (value, run) = if name == "UnusedDemandTautology" {
                     let value = report.to_json_with_exit_convention(dive_api::ExitConvention::Tlc);
                     for field in ["verdict", "tlc", "exit_code", "message", "execution"] {
@@ -540,7 +542,17 @@ mod tests {
                     }
                     (value, actual_outcome(&report))
                 } else {
-                    assert_core_refuses(&report);
+                    if compat {
+                        assert_core_refuses(&report);
+                    } else {
+                        let value =
+                            report.to_json_with_exit_convention(dive_api::ExitConvention::Tlc);
+                        assert_eq!(value["verdict"], "evaluation-error", "{value}");
+                        assert_eq!(value["tlc"]["code"], recorded["tlc"]["code"]);
+                        assert_eq!(value["tlc"]["verified"], false);
+                        assert_eq!(value["counterexample"]["validation"], "valid");
+                        assert!(!valid_native_envelope(&value, &actual_outcome(&report)));
+                    }
                     (recorded, recorded_run)
                 };
                 assert_eq!(value["check_kind"], "temporal");

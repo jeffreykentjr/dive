@@ -112,6 +112,7 @@ fn owned_budget_interruption_does_not_become_an_ordinary_state_error_or_foreign_
         errors: &mut errors,
         control: &control,
         attribution: false,
+        position: None,
     };
     let failure = state_failure(
         &model,
@@ -130,6 +131,7 @@ fn owned_budget_interruption_does_not_become_an_ordinary_state_error_or_foreign_
         errors: &mut errors,
         control: &clean_control,
         attribution: false,
+        position: None,
     };
     let foreign = state_failure(
         &model,

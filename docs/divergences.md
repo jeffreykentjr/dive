@@ -2239,6 +2239,18 @@ When `Q` fails an `Assert` on a sibling's successor, TLC reports that error
 with exit 14 and dive reports `Next`'s division by zero with exit 255; such
 cases are in `crates/dive-api/tests/temporal_next_certification.rs`.
 
+An error of a state predicate or an action of a temporal property or a fairness
+condition, met while the graph is labeled, is reported with a shortest path to
+the state or step (`temporal-state` and `temporal-step` of
+`dive_trace::ErrorPlace`). The validator evaluates the formulas on that path in
+three-valued logic, with the failing part unknown, and accepts the claim only
+if the value of "the fairness conditions imply the property" depends on the
+part. Where it does not, TLC still reports the error and Core refuses. A graph
+reduced by `VIEW` or `SYMMETRY` has no such path and refuses, as does
+`--compat=tlc`. `tlc.verified` is false, and the behavior can be one state
+longer than TLC's, which checks a successor before it adds it
+(`crates/dive-api/tests/temporal_error_claim.rs`).
+
 `--compat=tlc` reports a later `Next` error only when no other error can come
 first: the erroring state is the only state outside Init, and every temporal
 formula, fairness included, evaluates to a Boolean on it and on every initial

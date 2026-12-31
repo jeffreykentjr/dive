@@ -429,12 +429,17 @@ stage and source:
   when every step of the trace is valid and evaluating that place in the last
   state raises the claimed code at the claimed source. The places are `next` (a
   step of Next from that state), `constraint`, `action-constraint` and
-  `action-property` (on the step into it), and `view` (the
-  `VIEW` of a state that Next generates from it and the constraints admit). A
-  constraint counts only if the ones before it are true. The claim says nothing about which error a
+  `action-property` (on the step into it), `view` (the
+  `VIEW` of a state that Next generates from it and the constraints admit),
+  `temporal-state` (a state predicate of a temporal property, or the `ENABLED`
+  of a fairness condition) and `temporal-step` (an action of either on the step
+  into it, which may leave the state unchanged). A
+  constraint counts only if the ones before it are true. A temporal part counts
+  only if a property needs its value on this behavior: the right side of
+  `(n = 9) => <>P` does not count where `n` starts at 0. The claim says nothing about which error a
   search meets first, so it needs no replay of the search and has no limit on
-  states, variables or values; `VIEW`, `SYMMETRY` and temporal properties take
-  no part in it. An error with another code or source invalidates it. An
+  states, variables or values; `VIEW` and `SYMMETRY` take no part in it, and
+  temporal properties only at the two temporal places. An error with another code or source invalidates it. An
   action with side effects refuses. `dive check` writes this form where the
   ordered forms refuse.
 - A temporal state-row error reports its stage and source; see

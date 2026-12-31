@@ -96,11 +96,11 @@ fn a_subscript_is_read_where_tlc_reads_it() {
 const VIEWS: [(&str, &str); 4] = [
     (
         "~[]<><<x' = 7>>_(IF c = 0 THEN x ELSE Head(q))",
-        "unsupported",
+        "evaluation-error",
     ),
     (
         "~[]<><<x' = 7>>_<<x, IF c = 0 THEN x ELSE Head(q)>>",
-        "unsupported",
+        "evaluation-error",
     ),
     ("~[]<><<x' = 7>>_<<x, c>>", "success"),
     ("~[]<><<x' = 7>>_(IF c = 0 THEN x ELSE 9)", "success"),
@@ -124,13 +124,20 @@ fn a_subscript_without_a_value_is_not_hidden_by_a_view() {
             "{property}: {:#}",
             report.to_json()
         );
+        if expected == "evaluation-error" {
+            assert_eq!(
+                report.to_json()["counterexample"]["validation"],
+                "valid",
+                "{property}"
+            );
+        }
     }
 }
 
-/// The refusal gives the error of the subscript, not a limit on states that
-/// the search did not reach.
+/// The error of the subscript is reported from the graph without the `VIEW`,
+/// with a trace.
 #[test]
-fn a_refused_view_names_the_error_without_the_view() {
+fn an_error_behind_a_view_is_reported_without_the_view() {
     let source = "---- MODULE Case ----\nEXTENDS Integers\nVARIABLES x, c\n\
          Init == x = 0 /\\ c \\in 0..1\nNext == x' = 1 - x /\\ c' = c\n\
          View == x\nSpec == Init /\\ [][Next]_<<x, c>>\n\
@@ -139,10 +146,11 @@ fn a_refused_view_names_the_error_without_the_view() {
     let report = core_final::run(source, config, &CheckOptions::dive(0));
     let document = report.to_json();
     let message = document["message"].as_str().unwrap_or_default();
-    assert_eq!(report.verdict(), "unsupported", "{document:#}");
-    assert!(
-        message.contains("; without the VIEW: ") && message.contains("The second argument of"),
-        "{message}"
+    assert_eq!(report.verdict(), "evaluation-error", "{document:#}");
+    assert_eq!(document["error_site"], "temporal-step", "{document:#}");
+    assert_eq!(
+        document["counterexample"]["validation"], "valid",
+        "{document:#}"
     );
-    assert!(!message.contains("did not finish"), "{message}");
+    assert!(message.contains("The second argument of"), "{message}");
 }

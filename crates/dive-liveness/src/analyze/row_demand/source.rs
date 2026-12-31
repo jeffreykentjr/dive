@@ -498,6 +498,7 @@ impl SourceRowDriver {
             core: true,
             site: StateEvaluationSite::CaptureSourceRow,
             row: None,
+            position: None,
             source_row: Some(Box::new(SourceRowEvidence {
                 source: source_id,
                 result: Box::new(result.clone()),

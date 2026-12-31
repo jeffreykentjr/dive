@@ -126,6 +126,12 @@ fn next_refused(one: &Value, file: &Path, context: &str) -> bool {
         return true;
     }
     assert_eq!(one["verdict"], "evaluation-error", "{context}: {one}");
+    // A constant part without a Boolean value ends the check before Init.
+    if one["error_site"].is_null() {
+        assert!(one["trace"].is_null(), "{context}: {one}");
+        assert_eq!(one["exit_code"], 255, "{context}: {one}");
+        return true;
+    }
     assert_eq!(one["error_site"], "next-state", "{context}: {one}");
     assert_eq!(one["tlc"]["verified"], false, "{context}: {one}");
     assert_eq!(one["validation"], "valid", "{context}: {one}");

@@ -127,6 +127,23 @@ fn a_recursive_action_passed_as_an_operator_is_named() {
 
 #[test]
 fn an_operand_without_a_boolean_value_is_named() {
-    let body = "Spec == Init /\\ [][Next]_x /\\ []<>1";
-    refuses("operand", body, "", &["expected a boolean value"], None);
+    let source = "---- MODULE Case ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 1\n\
+                  Next == x' \\in 0..2\nSpec == Init /\\ [][Next]_x /\\ []<>1\n\
+                  Live == <>(x = 0)\n====\n";
+    let cfg = "SPECIFICATION Spec\nPROPERTY Live\nCHECK_DEADLOCK FALSE\n";
+    // The default profile reports TLC's error, which comes before Init.
+    for options in [CheckOptions::dive(0), CheckOptions::tlc(0, 0)] {
+        let report = core_final::run(source, cfg, &options);
+        let json = report.to_json();
+        if options.profile == dive_eval::Profile::Tlc {
+            refused::assert_refused(&json, report.exit_code(), "expected a boolean value");
+        } else {
+            assert_eq!(json["verdict"], "evaluation-error", "{json}");
+            assert_eq!(json["tlc"]["exit_status"], 255, "{json}");
+            assert!(json["counterexample"].is_null(), "{json}");
+        }
+        let message = json["message"].as_str().unwrap_or_default();
+        assert!(message.contains("expected a boolean value"), "{message}");
+        assert!(message.contains("of module Case"), "{message}");
+    }
 }

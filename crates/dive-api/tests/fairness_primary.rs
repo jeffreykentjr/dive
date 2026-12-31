@@ -240,9 +240,18 @@ fn an_unproved_first_row_or_multiple_init_emissions_cannot_publish_v5() {
                     ..CheckRequest::default()
                 };
                 let json = check_file(&req).expect("bounded source run").to_json();
-                assert_eq!(json["verdict"], "unsupported", "{workers}: {json}");
-                assert!(json["tlc"].is_null(), "unproved first source: {json}");
                 assert_ne!(json["counterexample"]["trace"]["version"], 5);
+                if tlc {
+                    assert_eq!(json["verdict"], "unsupported", "{workers}: {json}");
+                    assert!(json["tlc"].is_null(), "unproved first source: {json}");
+                } else {
+                    // The error of the fairness condition, without a claim
+                    // about TLC's class.
+                    assert_eq!(json["verdict"], "evaluation-error", "{workers}: {json}");
+                    assert_eq!(json["error_site"], "temporal-state", "{json}");
+                    assert_eq!(json["tlc"]["verified"], false, "{json}");
+                    assert_eq!(json["counterexample"]["validation"], "valid", "{json}");
+                }
             }
         }
     }

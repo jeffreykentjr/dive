@@ -2754,6 +2754,14 @@ the same rules, and so does an error of a constraint or of a step property
 `[][A]_v`. As in TLC, that includes an error of `A` on a step that changes
 nothing.
 
+An error in a part of a temporal property or of a fairness condition, such as
+`<>(r.typo = 1)`, is reported with a shortest behavior that ends in the state or
+with the step where the part fails. TLC's behavior can end one state earlier,
+and its error can be another one. dive reports the error only when a property
+needs the value of that part: with `(n = 9) => <>P` and `n = 0` at the start,
+TLC reports an error in `P` and dive refuses by name (exit 3). `--compat=tlc`
+refuses all of these by name.
+
 ## D-049: Inductive-safety proofs
 
 ```sh

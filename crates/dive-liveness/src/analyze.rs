@@ -333,6 +333,16 @@ impl std::error::Error for Failure {
     }
 }
 
+/// Where a label failed in the captured graph: a state, or a step to another
+/// state. Both are vertices of the graph, not states of a counterexample.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LabelPosition {
+    /// The state, or the step's source.
+    pub vertex: usize,
+    /// The step's target.
+    pub target: Option<usize>,
+}
+
 /// The actual typed cause of an active selected-target action evaluation failure.
 /// This is an error description, not a liveness verdict or admission receipt.
 #[derive(Clone, Debug)]
@@ -343,8 +353,14 @@ pub struct ActionEvaluation {
     properties: usize,
     core: bool,
     direct: bool,
+    position: Option<LabelPosition>,
 }
 impl ActionEvaluation {
+    /// The step whose label failed.
+    #[must_use]
+    pub const fn position(&self) -> Option<LabelPosition> {
+        self.position
+    }
     /// Original class, code, message and expression origin.
     #[must_use]
     pub fn cause(&self) -> &dive_eval::EvalError {
@@ -427,6 +443,7 @@ pub struct StateEvaluation {
     site: StateEvaluationSite,
     row: Option<Box<CaptureRowEvidence>>,
     source_row: Option<Box<SourceRowEvidence>>,
+    position: Option<LabelPosition>,
 }
 
 /// Opaque producer proof for an ordered, MUST-complete source-row demand.
@@ -503,6 +520,11 @@ impl CaptureRowEvidence {
     }
 }
 impl StateEvaluation {
+    /// The state whose graph label failed, absent at every other site.
+    #[must_use]
+    pub const fn position(&self) -> Option<LabelPosition> {
+        self.position
+    }
     /// Original class, code, message and inner expression origin.
     #[must_use]
     pub fn cause(&self) -> &dive_eval::EvalError {
@@ -568,6 +590,8 @@ struct StateContext<'a> {
     errors: &'a mut EvaluationErrors,
     control: &'a dive_runtime::budget::EvaluationControl,
     attribution: bool,
+    /// The graph label being evaluated.
+    position: Option<LabelPosition>,
 }
 
 /// A failure retaining the plain errors and original typed evaluation causes.
@@ -693,6 +717,7 @@ fn state_failure(
             site: context.errors.state_site(context.attribution),
             row: None,
             source_row: None,
+            position: context.position,
         }));
     }
     error
@@ -723,6 +748,7 @@ fn action_failure(
         properties: model.property_claims().len(),
         core,
         direct,
+        position: context.position,
     }));
     error
 }
@@ -982,6 +1008,7 @@ fn labels_with_reuse<'a>(
         errors: evaluations,
         control,
         attribution: false,
+        position: None,
     };
     // Admitted native rows are read only for a reference fallback; other
     // sources keep their eager per-vertex demand order.
@@ -1041,6 +1068,10 @@ fn labels_with_reuse<'a>(
                         Some(vals) => vals,
                         None => states.representative(v)?.into_owned(),
                     };
+                    context.position = Some(LabelPosition {
+                        vertex: v,
+                        target: None,
+                    });
                     atom(model, plan, index, &St::state(vals), &mut context)?
                 };
                 labels
@@ -1149,6 +1180,10 @@ fn labels_with_reuse<'a>(
                                 before
                             };
                             let after = original_values(states, v, target, &before)?;
+                            context.position = Some(LabelPosition {
+                                vertex: v,
+                                target: Some(edge.to),
+                            });
                             pred.evaluate_detailed(model, &St::action(before, after))
                                 .map_err(|failure| {
                                     action_failure(
@@ -1213,6 +1248,7 @@ fn attribute(
             errors: evaluations,
             control,
             attribution: true,
+            position: None,
         };
         let mut rows = Vec::new();
         rows.try_reserve_exact(states.len())

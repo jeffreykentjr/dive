@@ -545,7 +545,11 @@ fn a_string_that_reads_like_a_bug_changes_nothing() -> Result<(), Box<dyn std::e
             assert_eq!(answers[1], answers[0], "{test} {route:?}");
             assert_eq!(answers[2], answers[0], "{test} {route:?}");
             if test == "temporal" {
-                assert_eq!(answers[0].0, Some(3), "{route:?}");
+                // Core reports the failed `Assert`. The symbolic routes do not
+                // read this `ENABLED`.
+                let core = matches!(route, [] | ["--strategy", "auto"]);
+                let exit = if core { 14 } else { 3 };
+                assert_eq!(answers[0].0, Some(exit), "{route:?}");
             }
         }
     }
