@@ -83,7 +83,7 @@ pub(super) fn sequence_field(
         let mut escaped = OrderedMap::new();
         let mut covered = cx.manager.not(&reach)?;
         if let Some(slot) = sequence.slots.get(position) {
-            let slot = structural::scalar(cx, slot)?;
+            let slot = structural::component(cx, slot)?;
             let any = cx.manager.any(slot.0.values())?;
             covered = cx.manager.or(&covered, &any)?;
             for (key, condition) in slot.0.iter() {
@@ -143,7 +143,7 @@ pub(super) fn longer_escapes(
                 .slots
                 .get(position)
                 .ok_or_else(|| Error::Bug("a sequence shorter than its length".to_owned()))?;
-            let slot = structural::scalar(cx, slot)?;
+            let slot = structural::component(cx, slot)?;
             for (element, holds) in slot.0.iter() {
                 if element.is_padding() {
                     continue;

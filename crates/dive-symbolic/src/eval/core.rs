@@ -1856,7 +1856,7 @@ fn replace(
         let replaced = ops::narrowed(cx, &inside, |cx| {
             replace(cx, member.clone(), rest, update, env, assigned)
         })?;
-        let mut replaced = Value::Atom(super::structural::scalar(cx, &replaced)?);
+        let mut replaced = Value::Atom(super::structural::component(cx, &replaced)?);
         // A position past the length keeps its one encoding.
         if !cx.manager.is_true(&inside) {
             replaced = ops::select(cx, &inside, &replaced, member)?;

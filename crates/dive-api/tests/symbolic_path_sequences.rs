@@ -143,7 +143,7 @@ fn agrees(
         .ok_or("no Core word")?
         .len();
     assert_eq!(i64::try_from(word)? - 1, depth, "{name}: {core}");
-    let (status, row) = folder.path(BOUND)?;
+    let (status, row) = folder.path(BOUND.max(diameter))?;
     assert_eq!(status, Status::Violation, "{name}: {row:?}");
     assert_eq!(
         row.get("path_depth")
@@ -273,4 +273,23 @@ Fault == Head(history).seen = {}
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(text(&row, "reason"), "SequencesHead of the empty sequence");
     Ok(())
+}
+
+#[test]
+fn queues_of_sets_agree_with_core() -> Checked {
+    let module = r"---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLE t
+Init == t = <<>>
+Next == \/ Len(t) < 3 /\ t' = Append(t, 1..Len(t))
+        \/ t = <<>> /\ t' = <<1..Len(t), {2}, 1..(Len(t) + 2), {}>>
+        \/ Len(t) = 3 /\ t[1] = {} /\ t' = [t EXCEPT ![1] = 1..Len(t)]
+Bad == t # <<{1, 2, 3}, {1}, {1, 2}>>
+Fine == /\ Len(t) = 3 => t[1] \in {{}, {1, 2, 3}} /\ Tail(t) = <<{1}, {1, 2}>>
+        /\ Len(t) = 4 => t = <<{}, {2}, {1, 2}, {}>>
+BadFour == Len(t) = 4 => 1 \notin t[3]
+====
+";
+    agrees("set-elements", module, "Bad", 4, "Fine", 4)?;
+    agrees("set-tuple", module, "BadFour", 1, "Fine", 4)
 }
