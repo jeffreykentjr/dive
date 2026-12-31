@@ -267,18 +267,33 @@ fn enclosing_operator_bindings_inline_in_their_actual_lexical_context()
     Ok(())
 }
 
+/// Pinned TLC finds no error in either: exit 0, 4 generated and 3 distinct
+/// states.
+#[test]
+fn enclosing_callbacks_read_other_activations_and_recursive_operators()
+-> Result<(), Box<dyn std::error::Error>> {
+    for compat_tlc in [false, true] {
+        for config in ["OpOutsideCapture", "OpRecursiveCallback"] {
+            for switches in ["", "-fold,-memo,-step-memo,-hashcons,-eager"] {
+                let core = check_file_core_opts(&op_request(config, compat_tlc, 1), switches)?;
+                let doc = core.to_json();
+                assert_eq!(core.verdict(), "success", "{config}: {doc}");
+                assert_eq!(doc["statistics"]["generated"], 4, "{config}");
+                assert_eq!(doc["statistics"]["distinct"], 3, "{config}");
+            }
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn enclosing_callbacks_keep_capture_effect_and_recursive_boundaries()
 -> Result<(), Box<dyn std::error::Error>> {
     for compat_tlc in [false, true] {
         for (config, message) in [
             (
-                "OpOutsideCapture",
-                "a recursive function with a dynamic INSTANCE capture outside its lexical activation (M1 core)",
-            ),
-            (
                 "OpEffect",
-                "an enclosing operator argument with effects or recursive calls inside a recursive function (M1 core)",
+                "an enclosing operator argument with effects inside a recursive function (M1 core)",
             ),
             (
                 "OpCapturedEffect",
@@ -286,11 +301,7 @@ fn enclosing_callbacks_keep_capture_effect_and_recursive_boundaries()
             ),
             (
                 "OpCapturedCall",
-                "a recursive definition capturing a value with unproved recursive calls (M1 core)",
-            ),
-            (
-                "OpRecursiveCallback",
-                "an enclosing operator argument with effects or recursive calls inside a recursive function (M1 core)",
+                "a recursive definition reading a value or operator argument with calls in a plan with effects (M1 core)",
             ),
             (
                 "OpActionBoundary",

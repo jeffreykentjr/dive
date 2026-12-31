@@ -427,7 +427,7 @@ enum Sb {
         arg: u32,
     },
     /// The function name inside a recursive function definition.
-    RecSelf(DefId, u32, Mode),
+    RecSelf(u32, Mode),
     /// A slot of the owning frame viewed by a LET-bound recursive function.
     /// The value is captured lazily; caller flat slot numbers never enter the
     /// function's runtime frame.
@@ -458,9 +458,9 @@ struct Lift {
     def: DefId,
     /// The function is compiled as an action too (`Fun::action`).
     action: bool,
-    /// Captures: frames out from `parent`, slot there, capture slot, and
-    /// whether the capture is a lazy operand (`Node::Late`).
-    caps: Vec<(u32, usize, u32, bool)>,
+    /// Captures: environment, slot there, capture slot, and whether the
+    /// capture is a lazy operand (`Node::Late`).
+    caps: Vec<(usize, usize, u32, bool)>,
     /// Parameters that are lazy operands, as bits.
     late: u64,
     /// The body reaches `ENABLED` or is an action, and an enclosing local
@@ -1257,7 +1257,7 @@ fn compile_once(
     }
     if c.late_calls && c.effects.any {
         return Err(Error::unsupported(
-            "a recursive definition capturing a value with calls in a plan with effects (M1 core)",
+            "a recursive definition reading a value or operator argument with calls in a plan with effects (M1 core)",
         ));
     }
     // An instance ENABLED query may read compiled calls only when no call
@@ -1453,8 +1453,9 @@ struct Compiler<'a> {
     /// Whether an `ENABLED` query in an instance reads a compiled call
     /// (`Node::Call`), whose body facts `Info` does not follow.
     instance_query_calls: bool,
-    /// A lazy capture calls a compiled function or runs a query: it can be
-    /// evaluated more than once, so the plan must have no effect.
+    /// A capture or an operator argument that a recursive function reads
+    /// calls a compiled function or runs a query that can have an effect. It
+    /// is evaluated early or more than once, so the plan must have none.
     late_calls: bool,
     /// The uses of each thunk, by frame and slot, that [`Compiler::kept_effect`]
     /// found an effect in.
@@ -1487,9 +1488,11 @@ struct Compiler<'a> {
     substs: Vec<SubstEntry>,
     /// Which of them bind the same.
     contexts: contexts::Contexts,
-    /// Each lifted function's captures: frames out from the definition's
-    /// lexical parent, and slot there.
-    fun_caps: HashMap<u32, Vec<(u32, usize, bool)>>,
+    /// Each lifted function's captures: environment, slot there, and whether
+    /// it is a lazy operand. The environment encloses every call: it is one
+    /// of the definition's own, or one that an operator argument bound there
+    /// was written in, and the function is compiled for that binding alone.
+    fun_caps: HashMap<u32, Vec<(usize, usize, bool)>>,
     /// Zero-arity top-level definitions of state level, and in a step
     /// predicate any zero-arity definition or substitution used by name,
     /// cached once per frame activation: their thunk slot and body.
@@ -2852,18 +2855,17 @@ impl Compiler<'_> {
     /// The recursive function a function expression names, if it is the
     /// name of `f[x \in S] == e` (outside or inside its body), compiled as
     /// a function of its argument.
-    fn rec_target(
-        &mut self,
-        fcn: ExprId,
-        env: usize,
-        mode: Mode,
-    ) -> Result<Option<(DefId, u32)>, Error> {
+    fn rec_target(&mut self, fcn: ExprId, env: usize, mode: Mode) -> Result<Option<u32>, Error> {
         let (d, call_env) = match &self.ir.node(fcn).expr {
             Expr::Local(r) => {
                 let fe = self.frame_env(env, r.up)?;
                 match self.envs[fe].slots.get(r.slot.index()).cloned() {
-                    Some(Sb::RecSelf(d, f, defined_mode)) => {
-                        if self.lifts.last().is_some_and(|l| fe < l.floor) {
+                    Some(Sb::RecSelf(f, defined_mode)) => {
+                        // A top-level function has no captures to pass on.
+                        let captures = |l: &Lift| l.fun == f && l.parent.is_some();
+                        if self.lifts.last().is_some_and(|l| fe < l.floor)
+                            && self.lifts.iter().any(captures)
+                        {
                             return Err(Error::unsupported(
                                 "a recursive function used inside a nested recursive definition (M1 core)",
                             ));
@@ -2873,7 +2875,7 @@ impl Compiler<'_> {
                                 "a recursive function with mixed plain and primed self applications (M1 core)",
                             ));
                         }
-                        return Ok(Some((d, f)));
+                        return Ok(Some(f));
                     }
                     Some(Sb::LetVal { def, env, .. }) => (def, env),
                     _ => return Ok(None),
@@ -2897,7 +2899,7 @@ impl Compiler<'_> {
         let Expr::RecFcn { .. } = &self.ir.node(def.body).expr else {
             return Ok(None);
         };
-        self.recfun(d, call_env, mode).map(|f| Some((d, f)))
+        self.recfun(d, call_env, mode).map(Some)
     }
 
     /// Compiles `f[x \in S] == e` as a function of its argument, in slot 0:
@@ -2986,7 +2988,7 @@ impl Compiler<'_> {
             }
         };
         if let Some(s) = self.envs[env].slots.get_mut(name.index()) {
-            *s = Sb::RecSelf(d, id, mode);
+            *s = Sb::RecSelf(id, mode);
         }
         if let Some(s) = self.envs[env].slots.get_mut(x.index()) {
             *s = Sb::Flat(0);
@@ -5165,9 +5167,9 @@ impl Compiler<'_> {
             }
             Expr::FcnApply { fcn, arg } => {
                 let (fcn, arg) = (*fcn, *arg);
-                if let Some((d, fun)) = self.rec_target(fcn, env, mode)? {
+                if let Some(fun) = self.rec_target(fcn, env, mode)? {
                     let a = self.p(arg, env, mode)?;
-                    return self.fun_call(d, fun, vec![a], env);
+                    return self.fun_call(fun, vec![a]);
                 }
                 let f = self.p(fcn, env, mode)?;
                 let a = self.p(arg, env, mode)?;
@@ -5977,34 +5979,25 @@ impl Compiler<'_> {
         let Some(l) = self.lifts.last() else {
             return Err(Error::internal("a capture outside a lifted function"));
         };
-        let mut k = 0u32;
-        let mut e = l.parent;
-        loop {
-            match e {
-                Some(x) if x == fe => break,
-                Some(x) => {
-                    e = self.envs[x].parent;
-                    k += 1;
-                }
-                None => {
-                    return Err(Error::unsupported(
-                        "a recursive function with a dynamic INSTANCE capture outside its lexical activation (M1 core)",
-                    ));
-                }
-            }
+        // An operator argument reads the environment it was written in, which
+        // need not be a lexical one of the definition that received it.
+        if l.parent.is_none() {
+            return Err(Error::unsupported(
+                "a recursive function with a dynamic INSTANCE capture outside its lexical activation (M1 core)",
+            ));
         }
         let (at, c, late) = if let Some((i, &(_, _, c, late))) = l
             .caps
             .iter()
             .enumerate()
-            .find(|(_, c)| c.0 == k && c.1 == slot)
+            .find(|(_, c)| c.0 == fe && c.1 == slot)
         {
             (i, c, late)
         } else {
             let (at, late) = (l.caps.len(), self.late_capture(fe, slot));
             let c = self.alloc();
             if let Some(l) = self.lifts.last_mut() {
-                l.caps.push((k, slot, c, late));
+                l.caps.push((fe, slot, c, late));
             }
             (at, c, late)
         };
@@ -6030,7 +6023,7 @@ impl Compiler<'_> {
     /// A call of a compiled function: the arguments, then the captures
     /// (compiled at the call site), or, inside the function itself, its own
     /// capture slots (filled in when its body is complete).
-    fn fun_call(&mut self, d: DefId, fun: u32, mut ps: Vec<P>, env: usize) -> Result<P, Error> {
+    fn fun_call(&mut self, fun: u32, mut ps: Vec<P>) -> Result<P, Error> {
         if let Some(i) = self.lifts.iter().position(|l| l.fun == fun) {
             // Top-level functions still need the substitution frame boundary,
             // but have no lexical captures to pass along a mutual back-edge.
@@ -6055,31 +6048,18 @@ impl Compiler<'_> {
             } else {
                 Mode::Plain
             };
-            let parent = match self.ir.def(d).scope {
-                DefScope::LetValue { parent, .. } => self.find_env(env, parent),
-                _ => self.lexical_parent(d, env)?,
-            };
-            let Some(parent) = parent else {
-                return Err(Error::internal("captures of a top-level definition"));
-            };
-            for (k, slot, late) in caps {
+            for (from, slot, late) in caps {
                 #[allow(clippy::cast_possible_truncation, reason = "frame slots are u32")]
                 let r = LocalRef {
-                    up: k,
+                    up: 0,
                     slot: dive_ir::Slot(slot as u32),
                 };
                 let v = if late {
-                    self.late_operand(|c| c.local(r, parent, mode))?
+                    self.late_operand(|c| c.local(r, from, mode))?
                 } else {
-                    self.local(r, parent, mode)?
+                    self.local(r, from, mode)?
                 };
-                if late {
-                    self.late_calls |= self.info[v as usize].calls;
-                } else if self.info[v as usize].calls {
-                    return Err(Error::unsupported(
-                        "a recursive definition capturing a value with unproved recursive calls (M1 core)",
-                    ));
-                }
+                self.late_calls |= self.info[v as usize].calls;
                 let v = if late || self.is_trivial(v) {
                     v
                 } else {
@@ -6089,7 +6069,7 @@ impl Compiler<'_> {
                 if late {
                     #[allow(clippy::cast_possible_truncation, reason = "frame slots are u32")]
                     let arg = ps.len() as u32;
-                    self.late_generator(fun, arg, v, |c| c.g_local(r, parent))?;
+                    self.late_generator(fun, arg, v, |c| c.g_local(r, from))?;
                 }
                 ps.push(v);
             }
@@ -7118,7 +7098,7 @@ impl Compiler<'_> {
             slots.push(slot);
         }
         let b = self.p(body, inner, Mode::Plain)?;
-        self.enclosing_op_body(b, enclosing)?;
+        self.enclosing_op_body(b, enclosing, Some(def.effects))?;
         Ok((slots.into(), b))
     }
 
@@ -7172,10 +7152,20 @@ impl Compiler<'_> {
         let mut enclosing = false;
         loop {
             let fe = self.frame_env(look, r.up)?;
+            // A recursive LET function is compiled for the bindings of its
+            // enclosing activation alone, so it can read them. A recursive
+            // operator is not.
             if !enclosing && self.lifts.last().is_some_and(|l| fe < l.floor) {
-                return Err(Error::unsupported(
-                    "an enclosing operator parameter inside a recursive LET definition (M1 core)",
-                ));
+                enclosing = self
+                    .lifts
+                    .iter()
+                    .filter(|l| fe < l.floor)
+                    .all(|l| matches!(self.ir.def(l.def).scope, DefScope::LetValue { .. }));
+                if !enclosing {
+                    return Err(Error::unsupported(
+                        "an enclosing operator parameter inside a recursive LET definition (M1 core)",
+                    ));
+                }
             }
             let mut binding = self.envs[fe].slots.get(r.slot.index());
             while let Some(Sb::Enclosing { env, slot }) = binding {
@@ -7205,14 +7195,30 @@ impl Compiler<'_> {
         }
     }
 
-    /// A newly admitted enclosing callback cannot hide effects or unknown
-    /// calls behind a recursive function's call node.
-    fn enclosing_op_body(&self, body: P, enclosing: bool) -> Result<(), Error> {
-        if enclosing && (self.info[body as usize].effect || self.info[body as usize].calls) {
+    /// Refuses an effect of an operator argument that a recursive function
+    /// applies: it would hide behind the function's call node. `effects` are
+    /// those of the operator itself. The calls of its arguments are the
+    /// function's own, as in `op(y, f[n - 1])`.
+    fn enclosing_op_body(
+        &mut self,
+        body: P,
+        enclosing: bool,
+        effects: Option<dive_ir::Effects>,
+    ) -> Result<(), Error> {
+        if !enclosing {
+            return Ok(());
+        }
+        if self.info[body as usize].effect {
             return Err(Error::unsupported(
-                "an enclosing operator argument with effects or recursive calls inside a recursive function (M1 core)",
+                "an enclosing operator argument with effects inside a recursive function (M1 core)",
             ));
         }
+        // `Info` does not follow a call; the effects of the source do.
+        let acts = dive_ir::Effects::IMPURE
+            .union(dive_ir::Effects::LIVE_TLCGET)
+            .union(dive_ir::Effects::OPEN);
+        self.late_calls |= self.info[body as usize].calls
+            && (!self.h.redirects.is_empty() || effects.is_none_or(|e| e.intersects(acts)));
         Ok(())
     }
 
@@ -7235,7 +7241,11 @@ impl Compiler<'_> {
         // so any recursive call or effect in it is the caller's own and
         // nothing is hidden behind an enclosing callback.
         if !matches!(op, OpRef::Builtin(_)) {
-            self.enclosing_op_body(body, enclosing)?;
+            let effects = match &op {
+                OpRef::Def(d) => Some(self.ir.def(self.redirect(*d)).effects),
+                _ => None,
+            };
+            self.enclosing_op_body(body, enclosing, effects)?;
         }
         Ok(body)
     }
@@ -7405,7 +7415,7 @@ impl Compiler<'_> {
                 self.late_generator(fun, i, ps[i as usize], |c| c.g(*expr, env))?;
             }
         }
-        let call = self.fun_call(d, fun, ps, env)?;
+        let call = self.fun_call(fun, ps)?;
         self.level_argument(call, args.len())?;
         Ok(call)
     }
