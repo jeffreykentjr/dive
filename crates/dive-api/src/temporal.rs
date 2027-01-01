@@ -114,8 +114,21 @@ pub struct Report {
     configuration: Option<Configuration>,
     initial_property_error: Option<dive_runtime::InitialPropertyError>,
     unevaluated: Vec<Unevaluated>,
+    /// The note on a part without a value that the violation does not need.
+    missing_part: Option<String>,
 }
 impl Report {
+    pub(crate) fn with_missing_part(mut self, note: Option<String>) -> Self {
+        self.missing_part = note;
+        self
+    }
+
+    /// The note on a part of a temporal property that cannot be evaluated and
+    /// does not decide the violation.
+    pub(crate) fn missing_part(&self) -> Option<&str> {
+        self.missing_part.as_deref()
+    }
+
     pub(crate) fn with_initial_property_error(
         mut self,
         error: Option<dive_runtime::InitialPropertyError>,
@@ -140,6 +153,14 @@ impl Report {
             Outcome::NativeViolation(found) => Some((found.word(), found.steps())),
             Outcome::NativePrefixViolation(found) => Some((found.word(), found.steps())),
             _ => None,
+        }
+    }
+
+    /// The properties of a violation found on Core's graph, a finite one too.
+    pub(crate) fn violated_natively(&self) -> &[String] {
+        match &self.outcome {
+            Outcome::NativeBadPrefix(found) => std::slice::from_ref(&found.property),
+            _ => self.native_word().map_or(&[], |(word, _)| &word.properties),
         }
     }
 
@@ -1233,6 +1254,7 @@ pub(crate) fn core_report(
             memory_samples: options.budget.memory_samples(),
             initial_property_error: None,
             unevaluated: Vec::new(),
+            missing_part: None,
         }),
         Err(mut failure) => {
             failure.elapsed = started.elapsed();

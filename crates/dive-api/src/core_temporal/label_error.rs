@@ -391,7 +391,7 @@ fn inconsistent(message: &str) -> Verdict {
     }
 }
 
-fn failed_label(failure: &DetailedFailure) -> Option<(&EvalError, LabelPosition)> {
+pub(super) fn failed_label(failure: &DetailedFailure) -> Option<(&EvalError, LabelPosition)> {
     failure
         .state_evaluation()
         .and_then(|state| Some((state.core_cause()?, state.position()?)))

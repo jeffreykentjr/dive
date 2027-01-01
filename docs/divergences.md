@@ -2274,8 +2274,8 @@ three-valued logic, with the failing part unknown, and accepts the claim only
 if the value of "the fairness conditions imply the property" depends on the
 part. Where it does not, Core tries the other states and steps of the graph in
 breadth-first order, up to 1,000,000 steps of evaluation; TLC reports the
-first error it meets. When no property needs a failing part anywhere, Core
-refuses. A graph
+first error it meets. When no property needs a failing part anywhere and none is
+violated, Core refuses. A graph
 reduced by `VIEW` or `SYMMETRY` has no such path and refuses, as does
 `--compat=tlc`. `tlc.verified` is false, and the behavior can be one state
 longer than TLC's, which checks a successor before it adds it.
@@ -2296,7 +2296,7 @@ the error (exit 255), and so does the default profile, in both orders of the
 configuration. TLC stops at the violation (exit 13) only where a violated
 `<>[]P` or `~[]<>P` of a state predicate comes first and a later `<>[]P`,
 `<>[][A]_v` or `~[]<>P` has the error; the default profile reports the error
-there too. When the violated property comes first, its behavior is confirmed
+there too. When the violated property is found first, its behavior is confirmed
 before another property is evaluated on it, and it stays the result (exit 13)
 where TLC's error has no trace that `dive-trace` confirms, as for the right side
 of `(n = 9) ~> ([f |-> n].g = 1)` when no behavior has `n = 9`, and where the
@@ -2305,6 +2305,20 @@ during the evaluation leaves the violation too. The trace lists the properties
 without an answer as `unevaluated`; `dive-trace` confirms the behavior and that
 `properties` is complete for all others. `--compat=tlc` refuses the error by name
 (`crates/dive-api/tests/temporal_violation_beside_error.rs`).
+
+A property can be violated whatever the value of a part that fails. When no
+property needs the part, or the search for a path that shows this passes its
+bound, Core searches the graph again with each failing part false where the
+formula asserts it and true where the formula negates it. An accepting word of
+that search violates the property for every value of the part. `dive-trace`
+bounds the truth of the property in the same way before it confirms the word.
+The ending is a finite prefix (exit 12) where the prefix alone refutes the
+property, and a lasso (exit 13) otherwise; TLC gives the violation or the error
+(exit 255), by the shape of the formula. A graph with more than 1,000,000 labels
+or with a `VIEW`, and `--compat=tlc`, refuse. `[]<>A \/ []<>B` in a violation is
+read as `[]<>(A \/ B)` from the left in both profiles, as in TLC, so an error of
+`B` in a state where `A` is true is not reported
+(`crates/dive-api/tests/temporal_violation_whatever_part.rs`).
 
 `--compat=tlc` reports a later `Next` error only when no other error can come
 first: the erroring state is the only state outside Init, and every temporal

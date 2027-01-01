@@ -25,6 +25,7 @@ use crate::core_engine::{CoreOutcome, CoreRun, Prepared, Search};
 use crate::core_native_graph::{NativeGraph, NativeSink};
 use crate::core_native_values::NativeValues;
 
+mod certain;
 mod initial_note;
 mod label_error;
 mod word_error;
@@ -1218,6 +1219,7 @@ fn check_configured_inner(
         }
         return refused(VIEW_FAILURE, options, ir);
     }
+    let mut over_bound = None;
     // An error of a part that a property needs, with the path to it. The
     // check validates the path and the error like those of the search.
     if let Err(failure) = &analysis
@@ -1247,14 +1249,83 @@ fn check_configured_inner(
                 )));
             }
             Err(Verdict::InternalError { message }) => return internal(&message, options, ir),
-            Ok(label_error::Found::Limit(feature)) => return refused(feature, options, ir),
+            Ok(label_error::Found::Limit(feature)) => over_bound = Some(feature),
             Ok(label_error::Found::Nothing) | Err(_) => {}
         }
+    }
+    let reported = |analysis, check: Option<&_>| {
+        crate::temporal::core_native_report(
+            ir,
+            config,
+            options,
+            analysis,
+            route.is_some(),
+            model.symmetry_liveness().clone(),
+            started,
+            check,
+        )
+    };
+    // No property needs the part that fails, as far as the paths to it go, or
+    // the search for such a path passed its bound. A violation that stands
+    // whatever that part is can be reported.
+    let mut certain = None;
+    if let Err(failure) = &analysis
+        && !bug
+        && model.view.is_none()
+        && !model.evaluator.options().is_tlc()
+        && certain::possible(failure)
+    {
+        certain = certain::find(
+            &graph_check,
+            &graph,
+            &mut values,
+            (&captured_safety, prefix),
+            (options, &control),
+        )
+        .and_then(|found| match found {
+            certain::Found::Word(found, checks) => {
+                reported(Ok((*found, checks)), Some(&graph_check)).ok()
+            }
+            certain::Found::Prefix(word) => crate::temporal::core_bad_prefix_report(
+                ir,
+                config,
+                options,
+                word.property,
+                word.states,
+                captured_safety.clone(),
+                label_error::explored(failure).or(captured_safety.stats)?,
+                checks,
+                started,
+                None,
+            )
+            .ok(),
+        })
+        .map(|report| {
+            let note = certain::note(ir, failure, &report);
+            report.with_missing_part(note)
+        });
+        if certain.is_none()
+            && let Ok(Some(exhausted)) = options.budget.poll()
+        {
+            return CoreOutcome::TemporalFailure(Box::new(crate::temporal::core_capture_stop(
+                Verdict::Stopped(Box::new(exhausted.during(Phase::Temporal))),
+                &captured_safety,
+                prefix.is_none(),
+                started,
+                checks,
+            )));
+        }
+    }
+    let failed = analysis.as_ref().err().filter(|_| certain.is_none());
+    if failed.is_some()
+        && let Some(feature) = over_bound
+    {
+        return refused(feature, options, ir);
     }
     // ENABLED with a subscript that reads a free primed variable it cannot
     // decide (#1895), or over primed variables of two module levels (D-081),
     // is that refusal.
-    if let Err(failure) = &analysis
+    if let Some(failure) = failed
         && let Some(state) = failure.failure.state_evaluation()
         && (state.cause().is_free_primes() || state.cause().is_renamed_enabled())
     {
@@ -1262,7 +1333,7 @@ fn check_configured_inner(
     }
     // An error that only the evaluation of an `ENABLED` has is a refusal that
     // names what it read.
-    if let Err(failure) = &analysis
+    if let Some(failure) = failed
         && !model.evaluator.options().is_tlc()
         && let Some(error) = label_error::own(&failure.failure)
     {
@@ -1276,7 +1347,7 @@ fn check_configured_inner(
             ir,
         );
     }
-    if let Err(failure) = &analysis
+    if let Some(failure) = failed
         && !bug
         && !report_analysis_error(
             &failure.failure.failure().error,
@@ -1287,19 +1358,7 @@ fn check_configured_inner(
     }
     // A word beside other properties: the graph may show an error of one of
     // those after the word is confirmed.
-    let beside = analysis.is_ok() && model.property_claims().len() > 1;
-    let reported = |analysis, check: Option<&_>| {
-        crate::temporal::core_native_report(
-            ir,
-            config,
-            options,
-            analysis,
-            route.is_some(),
-            model.symmetry_liveness().clone(),
-            started,
-            check,
-        )
-    };
+    let beside = certain.is_some() || (analysis.is_ok() && model.property_claims().len() > 1);
     if !beside {
         // Analysis owns only the selected converted word and sealed facts now.
         // Release the native capture/store before fresh independent rebinding.
@@ -1310,7 +1369,7 @@ fn check_configured_inner(
         drop(store);
         return report_outcome(reported(analysis, Some(&graph_check)), options, ir);
     }
-    let report = reported(analysis, Some(&graph_check));
+    let report = certain.map_or_else(|| reported(analysis, Some(&graph_check)), Ok);
     if let Ok(report) = &report {
         if model.evaluator.options().is_tlc()
             && let Some(feature) = report.unevaluated().iter().find_map(|open| {

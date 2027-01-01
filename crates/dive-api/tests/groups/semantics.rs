@@ -158,6 +158,8 @@ mod temporal_instance_error;
 mod temporal_state_strings;
 #[path = "../temporal_violation_beside_error.rs"]
 mod temporal_violation_beside_error;
+#[path = "../temporal_violation_whatever_part.rs"]
+mod temporal_violation_whatever_part;
 #[path = "../tlc_coverage.rs"]
 mod tlc_coverage;
 #[path = "../tlcget_config.rs"]

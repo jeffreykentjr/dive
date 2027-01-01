@@ -174,11 +174,30 @@ fn a_violation_stays_beside_an_error_that_cannot_be_confirmed() {
     assert_eq!(json["properties"], json!(["P"]), "{json}");
     names_error(&json, "Q");
 
-    // Without the list, the trace claims that Q holds on it.
+    // Without the list, the trace claims that `Q` holds on it, which is so
+    // whatever the part of `Q` is. It is not so for the other claims.
     let mut silent = json["counterexample"]["trace"].clone();
     silent["version"] = json!(1);
     silent.as_object_mut().expect("trace").remove("unevaluated");
-    assert_ne!(validate(&source, &config, &silent), Validation::Valid);
+    assert_eq!(validate(&source, &config, &silent), Validation::Valid);
+    let mut wrong = silent.clone();
+    wrong["properties"] = json!(["P", "Q"]);
+    assert!(matches!(
+        validate(&source, &config, &wrong),
+        Validation::Invalid(_)
+    ));
+    for (right, left_out) in [
+        (format!("(n = 0) ~> ({ERROR})"), true),
+        ("<>(n = 9)".into(), false),
+    ] {
+        let source = module(" /\\ WF_n(Next)", &[("P", "<>(n = 7)"), ("Q", &right)]);
+        let verdict = validate(&source, &config, &silent);
+        if left_out {
+            assert!(matches!(verdict, Validation::Unsupported(_)), "{verdict:?}");
+        } else {
+            assert!(matches!(verdict, Validation::Invalid(_)), "{verdict:?}");
+        }
+    }
 }
 
 /// Every property that is false on the behavior is named.

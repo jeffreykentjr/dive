@@ -2850,10 +2850,17 @@ With one temporal property violated and another one that cannot be evaluated,
 TLC reports the error (exit 255), and dive does too with a trace to it, unless
 the behavior it finds gives the other property a value. Where no behavior needs the part that fails, as in
 `(n = 9) ~> ([f |-> n].g = 1)` when `n` is never 9, dive reports the violation
-(exit 13) if the violated property comes first in the configuration, with a note
-on the other one. Where a violated `<>[]P` or `~[]<>P` of a state predicate comes
-first and a later `<>[]P`, `<>[][A]_v` or `~[]<>P` has the error, TLC stops at the
-violation (exit 13) and dive reports the error.
+(exit 13), with a note on the other one. Where a violated `<>[]P` or `~[]<>P` of
+a state predicate comes first and a later `<>[]P`, `<>[][A]_v` or `~[]<>P` has the
+error, TLC stops at the violation (exit 13) and dive reports the error.
+
+A property can also be violated whatever the value of its own part that fails.
+`~(<>(n = 0) \/ []<>(1 \div n = 0))` is false on every behavior that starts with
+`n = 0`. When no property needs the value of the part, dive reports the
+violation with a note on the part. TLC reports the violation in some of these
+formulas and the error (exit 255) in others. In
+`[]<>(n = 0) \/ []<>(1 \div n = 0)`, neither reads the second part in a state
+where the first is true. `--compat=tlc` refuses the other forms by name.
 
 ## D-049: Inductive-safety proofs
 

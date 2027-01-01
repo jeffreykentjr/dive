@@ -689,8 +689,10 @@ fn atom(
     context: &mut StateContext<'_>,
 ) -> Result<bool, AnalysisError> {
     let pred = &plan.atoms[index];
-    pred.evaluate_detailed(model, st)
-        .map_err(|failure| state_failure(model, pred, failure, context))
+    pred.evaluate_detailed(model, st).or_else(|failure| {
+        plan.missing(model, index, st, failure.error())
+            .ok_or_else(|| state_failure(model, pred, failure, context))
+    })
 }
 
 fn state_failure(
@@ -1189,16 +1191,19 @@ fn labels_with_reuse<'a>(
                                 vertex: v,
                                 target: Some(edge.to),
                             });
-                            pred.evaluate_detailed(model, &St::action(before, after))
-                                .map_err(|failure| {
-                                    action_failure(
-                                        model,
-                                        pred,
-                                        failure,
-                                        &mut context,
-                                        active.1 == Some(index),
-                                    )
-                                })?
+                            let st = St::action(before, after);
+                            pred.evaluate_detailed(model, &st).or_else(|failure| {
+                                plan.missing(model, index, &st, failure.error())
+                                    .ok_or_else(|| {
+                                        action_failure(
+                                            model,
+                                            pred,
+                                            failure,
+                                            &mut context,
+                                            active.1 == Some(index),
+                                        )
+                                    })
+                            })?
                         };
                         evaluated.insert(key, value);
                         value
@@ -1705,31 +1710,36 @@ fn prepare(
         .map_err(|error| planning_failure(control, error))?;
     let plans = original_plans
         .into_iter()
-        .map(|plan| {
-            let formula::FactoredSolutions {
-                groups,
-                pairs: streett,
-            } = match formula::decompose(&plan.formula, limits.formula) {
-                Ok(groups) => formula::FactoredSolutions {
-                    groups,
-                    pairs: Vec::new(),
-                },
-                Err(formula::FormulaError::Limit("solution decomposition work")) => {
-                    formula::streett(&plan.formula, limits.formula)
-                        .map_err(AnalysisError::Tableau)?
-                }
-                Err(e) => return Err(AnalysisError::Tableau(e)),
-            };
-            let groups = prepare_groups(groups, limits.formula).map_err(AnalysisError::Tableau)?;
-            Ok(PreparedProperty {
-                plan,
-                groups,
-                streett,
-                frozen_prefix,
-            })
-        })
+        .map(|plan| prepare_plan(plan, frozen_prefix, limits))
         .collect::<Result<_, AnalysisError>>()?;
     Ok(plans)
+}
+
+fn prepare_plan(
+    plan: Plan,
+    frozen_prefix: Option<plan::FrozenPrefix>,
+    limits: Limits,
+) -> Result<PreparedProperty, AnalysisError> {
+    let formula::FactoredSolutions {
+        groups,
+        pairs: streett,
+    } = match formula::decompose(&plan.formula, limits.formula) {
+        Ok(groups) => formula::FactoredSolutions {
+            groups,
+            pairs: Vec::new(),
+        },
+        Err(formula::FormulaError::Limit("solution decomposition work")) => {
+            formula::streett(&plan.formula, limits.formula).map_err(AnalysisError::Tableau)?
+        }
+        Err(e) => return Err(AnalysisError::Tableau(e)),
+    };
+    let groups = prepare_groups(groups, limits.formula).map_err(AnalysisError::Tableau)?;
+    Ok(PreparedProperty {
+        plan,
+        groups,
+        streett,
+        frozen_prefix,
+    })
 }
 
 type CandidateWord = finish::NativeWord;

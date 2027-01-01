@@ -390,6 +390,39 @@ impl<'m> GraphCheck<'m> {
         })
     }
 
+    /// A check of the same graph that finds a word which violates a property
+    /// whatever the parts of the temporal formulas are that the specification
+    /// gives no value. [`Self::finish_native`] decides it for a complete graph
+    /// and [`Self::search_prefix`] for an unfinished one. Without such a word
+    /// nothing is known: a holding result of it means no more than that.
+    ///
+    /// # Errors
+    /// A construction limit of the formulas.
+    pub fn despite_missing_parts(&self) -> Result<Self, AnalysisError> {
+        let _budget = crate::budget::enter(&self.options.budget);
+        let plans = self
+            .plans
+            .iter()
+            .map(|property| {
+                let plan = property.plan.certain().map_err(AnalysisError::Tableau)?;
+                crate::analyze::prepare_plan(plan, None, self.limits)
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            model: self.model,
+            options: self.options.clone(),
+            watchdog: None,
+            control: std::sync::Arc::clone(&self.control),
+            plans,
+            limits: self.limits,
+            policy: self.policy,
+            graph_labels: self.graph_labels,
+            periodic: self.periodic,
+            view_shift: self.view_shift,
+            d: Decisions::new(self.d.checks),
+        })
+    }
+
     /// Records that the `VIEW` quotient was certified by shifting
     /// ([`crate::view::shift::certify_shift`]), so a violation's word is
     /// lifted by shifting each step of the representatives' word to the
