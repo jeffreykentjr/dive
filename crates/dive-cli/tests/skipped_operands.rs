@@ -1113,6 +1113,7 @@ Rare(s) == IF s \in Nat THEN (IF s = 70 THEN Fails(x) ELSE TRUE) ELSE TRUE";
     // The check and the replay each ask for the proof.
     for (test, exit) in [
         (r#"("b" \in SUBSET {1} /\ Rare("b"))"#, 3),
+        (r#"("a" = TRUE /\ (Rare("a") /\ "a" \in 0..2))"#, 3),
         // A violation of a run that prints is reported without the replay.
         (
             r#"((PrintT("p") \/ "a" = 0 \/ "a" \in 0..2) /\ (IF "a" # 1 THEN "a" = 1 ELSE "b" # 0))"#,
@@ -1123,6 +1124,18 @@ Rare(s) == IF s \in Nat THEN (IF s = 70 THEN Fails(x) ELSE TRUE) ELSE TRUE";
             let inv = format!(r"{sign}({test} /\ x > 5)");
             let exits = initial_replay("under-a-reading", declared, &inv)?;
             assert_eq!(exits[..2], [Some(exit), Some(3)], "{inv}");
+        }
+    }
+    // A failure stays one in every expression around it.
+    for test in [
+        r#"(\E k \in 1..2 : "b" = k /\ Fails(k))"#,
+        r#"(CASE ("b" = 1 /\ Fails(1)) -> TRUE [] OTHER -> TRUE)"#,
+        r#"((CHOOSE k \in {5} : "b" = 1 /\ Fails(1)) = 5)"#,
+    ] {
+        for sign in ["", "~"] {
+            let inv = format!(r"{sign}({test} \/ x = 0)");
+            let exits = initial_replay("under-a-reading", declared, &inv)?;
+            assert_eq!(exits[..2], [Some(75), Some(1)], "{inv}");
         }
     }
     Ok(())
@@ -1335,6 +1348,10 @@ fn a_possible_failure_in_a_guard_is_refused() -> TestResult {
             Some(3),
         ),
         (format!(r"(\A k \in 1..2 : {open} /\ k = 2)"), Some(3)),
+        (
+            format!(r"(\A k \in 1..2 : IF k = 1 THEN {open} ELSE x > 5)"),
+            Some(3),
+        ),
         (format!(r"(IF {open} THEN x < 5 ELSE TRUE)"), Some(3)),
         (format!(r"({open} => x < 5)"), Some(3)),
         (format!(r"({open} \/ x > 5)"), Some(75)),

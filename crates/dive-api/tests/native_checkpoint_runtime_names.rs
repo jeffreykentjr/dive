@@ -6,7 +6,7 @@ use crate::memory_observations;
 use crate::refused;
 
 use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
-use dive_api::{CheckRequest, Store, checkpoint};
+use dive_api::{CheckRequest, ExitConvention, Store, checkpoint};
 use std::path::{Path, PathBuf};
 
 fn directory() -> PathBuf {
@@ -117,17 +117,28 @@ fn run(name: &str, compat_tlc: bool, selected_store: Store, selected_workers: us
     .expect("full fingerprint reference");
     let fingerprint_reference = fingerprint_run.to_json();
     // Only the retired reference engine ran these cases (#791).
-    if name == "RuntimeSequence" || compat_tlc {
-        let feature = if name == "RuntimeSequence" {
-            refused::UNREPRODUCED_ERROR
-        } else {
-            refused::RUNTIME_NAME
-        };
-        refused::assert_refused(&fingerprint_reference, fingerprint_run.exit_code(), feature);
+    if compat_tlc {
+        refused::assert_refused(
+            &fingerprint_reference,
+            fingerprint_run.exit_code(),
+            refused::RUNTIME_NAME,
+        );
         std::fs::remove_dir_all(dir).expect("cleanup");
         return;
     }
     assert_eq!(fingerprint_reference["verdict"], "invariant-violation");
+    if name == "RuntimeSequence" {
+        // Pinned TLC tlc-2026.10.06.014338, one worker: exit 12, 4 states
+        // generated, 4 distinct, depth 4, and these strings in the trace.
+        let statistics = &fingerprint_reference["statistics"];
+        assert_eq!(fingerprint_run.exit_code_for(ExitConvention::Tlc), 12);
+        assert_eq!(statistics["generated"], 4);
+        assert_eq!(statistics["distinct"], 4);
+        assert_eq!(statistics["depth"], 4);
+        let trace = TraceDoc::from_json(&fingerprint_reference).expect("concrete trace");
+        let strings: Vec<_> = trace.states.iter().map(|state| &state["s"]).collect();
+        assert_eq!(strings, ["zero", "alue", "alue", "alue"]);
+    }
     metadata(&fingerprint_reference, Store::Fingerprint, compat_tlc);
     let mut semantic_reference = Some(cross_store(observable(fingerprint_reference.clone())));
     for store in [selected_store] {
@@ -220,22 +231,17 @@ fn run(name: &str, compat_tlc: bool, selected_store: Store, selected_workers: us
                     .to_json();
                     metadata(&resumed, store, compat_tlc);
                     assert_eq!(&(expected), &(observable(resumed.clone())));
-                    agreed::check_eq(
-                        AGREED,
-                        "run/1",
-                        &(if compat_tlc {
-                            1
-                        } else {
-                            recovery.workers.expect("width")
-                        }),
-                        &(resumed["options"]["workers"]["used"]),
-                    );
-                    agreed::check_eq(
-                        AGREED,
-                        "run/2",
-                        &(recovery.workers.expect("width")),
-                        &(resumed["options"]["workers"]["requested"]),
-                    );
+                    let width = recovery.workers.expect("width");
+                    let used = &resumed["options"]["workers"]["used"];
+                    let requested = &resumed["options"]["workers"]["requested"];
+                    if name == "RuntimeSequence" {
+                        // The reference engine and Core had no agreed result.
+                        assert_eq!(&width, used);
+                        assert_eq!(&width, requested);
+                    } else {
+                        agreed::check_eq(AGREED, "run/1", &width, used);
+                        agreed::check_eq(AGREED, "run/2", &width, requested);
+                    }
                     assert_eq!(
                         resumed["checkpoint"]["transient_storage_cleanup_completed"],
                         true
@@ -290,6 +296,35 @@ fn run(name: &str, compat_tlc: bool, selected_store: Store, selected_workers: us
     }
     std::fs::remove_dir_all(dir).expect("cleanup");
 }
+
+/// `Tail` cuts a character of two UTF-16 units in half. TLC keeps the half
+/// and exits with 12; dive refuses it with either store at every width. Under
+/// `--compat=tlc` it refuses the joined string before the cut.
+#[test]
+fn a_string_cut_inside_a_character_is_refused() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/native-checkpoint-runtime-names/RuntimeHalf/RuntimeHalf.tla");
+    for (compat_tlc, feature) in [
+        (false, dive_value::SPLIT_CHARACTER),
+        (true, refused::RUNTIME_NAME),
+    ] {
+        for store in [Store::Fingerprint, Store::Exact] {
+            for workers in [1, 4, 8] {
+                let run = dive_api::check_file(&CheckRequest {
+                    file: file.clone(),
+                    config: Some(file.with_extension("cfg")),
+                    compat_tlc,
+                    store,
+                    workers: Some(workers),
+                    ..CheckRequest::default()
+                })
+                .expect("report");
+                refused::assert_refused(&run.to_json(), run.exit_code(), feature);
+            }
+        }
+    }
+}
+
 // Partition independently by store/width; every original chaos/boundary and
 // report/replay assertion remains in run. CI timeout bounds are unchanged.
 macro_rules! controls {
