@@ -1849,8 +1849,12 @@ impl Machine {
                 for &x in args {
                     a.push(if prints {
                         self.eval(code, x)?
-                    } else if matches!(op, dive_ir::StdOp::TlcMakeFcn | dive_ir::StdOp::TlcTLCEval)
-                    {
+                    } else if matches!(
+                        op,
+                        dive_ir::StdOp::TlcMakeFcn
+                            | dive_ir::StdOp::TlcTLCEval
+                            | dive_ir::StdOp::FiniteSetsExtKSubset
+                    ) {
                         self.eval_component(code, x)?
                     } else {
                         let value = self.eval_component(code, x)?;

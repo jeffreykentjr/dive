@@ -303,7 +303,7 @@ std_ops! {
     CombinatoricsChoose = ("Combinatorics", "choose", 2, Value, Annotated, Extension, false, "tlc2.overrides.Combinatorics.chse");
     DyadicRationalsReduce = ("DyadicRationals", "Reduce", 1, Value, Annotated, Core, false, "tlc2.overrides.DyadicRationals.reduce");
     FiniteSetsExtQuantify = ("FiniteSetsExt", "Quantify", 2, Value, Annotated, Core, false, "tlc2.overrides.FiniteSetsExt.quantify");
-    FiniteSetsExtKSubset = ("FiniteSetsExt", "kSubset", 2, Value, Annotated, Extension, false, "tlc2.overrides.FiniteSetsExt.kSubset");
+    FiniteSetsExtKSubset = ("FiniteSetsExt", "kSubset", 2, Value, Annotated, Core, false, "tlc2.overrides.FiniteSetsExt.kSubset");
     FiniteSetsExtFoldSet = ("FiniteSetsExt", "FoldSet", 3, Value, Annotated, Core, false, "tlc2.overrides.FiniteSetsExt.foldSet");
     FunctionsIsInjective = ("Functions", "IsInjective", 1, Value, Annotated, Core, false, "tlc2.overrides.Functions.IsInjective");
     FunctionsAntiFunction = ("Functions", "AntiFunction", 1, Value, Annotated, Core, false, "tlc2.overrides.Functions.antiFunction");

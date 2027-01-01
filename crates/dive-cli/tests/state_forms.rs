@@ -399,3 +399,47 @@ G(d) == [<<b, c>> \in {<<0, 1>>, <<d, 5>>}, a, e \in 0..2, <<f>> \in {<<7>>} |->
         ],
     )
 }
+
+#[test]
+fn k_subset_gives_the_subsets_of_one_size() -> TestResult {
+    let extends = "FiniteSets, FiniteSetsExt";
+    hold(
+        "k-subset",
+        extends,
+        "",
+        &PROFILES,
+        &[
+            r"\A s \in kSubset(2, {x, 5, 6}) : Cardinality(s) = 2",
+            "kSubset(2, {x, 5, 6}) = {{x, 5}, {5, 6}, {6, x}}",
+            r"\A k \in -1..4 : kSubset(k, {x, 5, 6}) = {s \in SUBSET {x, 5, 6} : Cardinality(s) = k}",
+            r"Cardinality(kSubset(2, 0..x + 3)) = ((x + 4) * (x + 3)) \div 2",
+            r"x < 3 /\ Cardinality(kSubset(0, Nat)) = 1 /\ kSubset(-1, Nat) = {}",
+        ],
+    )?;
+    for profile in PROFILES {
+        for inv in [
+            "kSubset({x}, {1}) = {}",
+            "kSubset(1, x) = {}",
+            "kSubset(-1, x) = {}",
+        ] {
+            ends("k-subset-errors", extends, profile, inv, 75, "")?;
+        }
+        for inv in [
+            r"\A s \in kSubset(1, Nat) : x \in s",
+            "Cardinality(kSubset(20, 1..40)) = x",
+            // Few subsets, but each with almost all elements.
+            "Cardinality(kSubset(4999, 1..5000)) = x",
+        ] {
+            ends("k-subset-refused", extends, profile, inv, 3, "kSubset")?;
+        }
+    }
+    // D-092: TLC gives the text of a definition here.
+    hold(
+        "k-subset-text",
+        "Sequences, TLC, FiniteSets, FiniteSetsExt",
+        "",
+        &["dive"],
+        &[r#"SubSeq(ToString(kSubset(2, {2 * i : i \in 0..(x + 12)})), 1, 9) = "{{0, 2}, ""#],
+    )?;
+    Ok(())
+}

@@ -379,6 +379,7 @@ impl Core {
                     }
                     Ok(acc)
                 }
+                StdOp::FiniteSetsExtKSubset => self.k_subset(op, v(0)?, v(1)?),
                 StdOp::FiniteSetsExtQuantify => {
                     let set = v(0)?;
                     if !is_enumerable(set) {
@@ -631,6 +632,45 @@ impl Core {
     fn normalized_set_elements(&self, set: &dive_value::Set) -> Result<Arc<[Value]>> {
         self.enum_guard(set)?;
         Ok(set.elements(self.ctx)?)
+    }
+
+    /// `FiniteSetsExt.kSubset`: the subsets of `set` with `k` elements.
+    fn k_subset(&self, op: StdOp, k: &Value, set: &Value) -> Result<Value> {
+        let k = match k {
+            Value::Int(k) => *k,
+            Value::BigInt(_) => {
+                return Err(refuse_case(op, "a size outside dive's small integers"));
+            }
+            _ => return Err(self.arg_error("first", "kSubset", "natural number", k)),
+        };
+        let Value::Set(s) = set else {
+            return Err(self.arg_error("second", "kSubset", "set", set));
+        };
+        let Ok(k) = usize::try_from(k) else {
+            return Ok(Value::empty_set(self.ctx));
+        };
+        if k == 0 {
+            return self.filtered_set(vec![Value::empty_set(self.ctx)]);
+        }
+        if !self.is_finite_set(set)? {
+            return Err(refuse_case(op, "the subsets of an infinite set"));
+        }
+        let elements = self.normalized_set_elements(s)?;
+        let count = dive_value::sized_subset_count(elements.len(), k)
+            .ok_or_else(|| refuse_case(op, "subsets of more than 2^24 elements in all"))?;
+        if count == 0 {
+            return Ok(Value::empty_set(self.ctx));
+        }
+        let mut out = Vec::new();
+        let mut at: Vec<usize> = (0..k).collect();
+        loop {
+            self.loop_work()?;
+            let subset = at.iter().map(|&i| elements[i].clone()).collect();
+            out.push(self.filtered_set(subset)?);
+            if !dive_value::next_sized_subset(&mut at, elements.len()) {
+                return self.filtered_set(out);
+            }
+        }
     }
 
     /// `Value.toFcnRcd()`'s pairs, in the function's normalized order; `None`
@@ -1998,6 +2038,7 @@ fn implemented(op: StdOp) -> bool {
             | StdOp::FunctionsFoldFunction
             | StdOp::FunctionsFoldFunctionOnSet
             | StdOp::FiniteSetsExtFoldSet
+            | StdOp::FiniteSetsExtKSubset
             | StdOp::FiniteSetsExtQuantify
             | StdOp::BitsAnd
             | StdOp::BitwiseAnd
@@ -2125,6 +2166,9 @@ pub(crate) fn java_signature(op: StdOp) -> Option<&'static str> {
         }
         StdOp::FiniteSetsExtFoldSet => {
             "public static tlc2.value.impl.Value tlc2.overrides.FiniteSetsExt.foldSet(tlc2.value.impl.OpValue,tlc2.value.impl.Value,tlc2.value.impl.Enumerable)"
+        }
+        StdOp::FiniteSetsExtKSubset => {
+            "public static tlc2.value.impl.Value tlc2.overrides.FiniteSetsExt.kSubset(tlc2.value.impl.Value,tlc2.value.impl.Value)"
         }
         StdOp::FiniteSetsExtQuantify => {
             "public static tlc2.value.impl.Value tlc2.overrides.FiniteSetsExt.quantify(tlc2.value.impl.Value,tlc2.value.impl.OpValue)"

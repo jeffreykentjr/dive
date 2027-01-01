@@ -70,6 +70,7 @@ mod room;
 pub mod sortable;
 pub mod stop;
 mod stream;
+mod subsets;
 mod text;
 pub mod tlc;
 mod value;
@@ -87,6 +88,7 @@ pub use room::{
     memory_allows, memory_is_limited, refused_for_memory,
 };
 pub use stream::{ConcreteSubsetStream, SubsetCommit, SubsetScratch};
+pub use subsets::{MAX_SIZED_SUBSET_ELEMENTS, next_sized_subset, sized_subset_count};
 pub use text::{SPLIT_CHARACTER, utf16_substring};
 pub use value::{
     DeferredKind, DeferredSet, DomainLookup, Fcn, FcnKind, Set, SetKind, Value,
