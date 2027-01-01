@@ -206,6 +206,9 @@ pub(super) fn limits(budget: &Budget) -> Result<Watch, Error> {
     if let Some(states) = budget.initial_predicate_above {
         limits = limits.with_initial_predicate_above(states);
     }
+    if let Some(nodes) = budget.meeting_nodes {
+        limits = limits.with_meeting_nodes(nodes);
+    }
     let cancel = budget.cancel.clone();
     let deadline = budget
         .time_limit

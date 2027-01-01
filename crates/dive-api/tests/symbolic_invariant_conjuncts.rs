@@ -3,8 +3,8 @@
 
 use crate::symbolic_golden;
 
-use dive_api::symbolic::{Json, Row, Status, Strategy};
-use symbolic_golden::{Checked, check, golden, number};
+use dive_api::symbolic::{CheckRequest, Json, ProofKey, Row, Status, Strategy};
+use symbolic_golden::{Checked, answer, check, files, golden, number};
 
 const CORPUS: &str = "symbolic-invariant-conjuncts";
 
@@ -155,4 +155,73 @@ fn violated(row: &Row) -> Option<&str> {
     };
     let (_, name) = ending.iter().find(|(key, _)| *key == "name")?;
     name.as_str()
+}
+
+/// A permutation takes the conjuncts of one room to those of another.
+#[test]
+fn symmetry_keeps_the_conjuncts_apart() -> Checked {
+    let counts = golden(CORPUS, "Rooms/Rooms")?["counts"].clone();
+    let length = golden(CORPUS, "Rooms/RoomsCopy")?["trace"]["length"].as_u64();
+    assert!(length.is_some(), "no trace in the golden");
+    for workers in [1, 4] {
+        let (status, row) = check(CORPUS, "Rooms/Rooms", Strategy::compiled(workers), false)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        for (ours, theirs) in [("distinct", "distinct_states"), ("depth", "depth")] {
+            assert_eq!(number(&row, ours), counts[theirs].as_u64(), "{ours}");
+        }
+        let copy = Strategy::compiled(workers);
+        let (status, row) = check(CORPUS, "Rooms/RoomsCopy", copy, false)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(number(&row, "depth"), length, "{row:?}");
+        assert_eq!(violated(&row), Some("Distinct"), "{row:?}");
+        // One conjunct names a room, so no permutation keeps the invariant.
+        let uneven = Strategy::compiled(workers);
+        let (status, row) = check(CORPUS, "Rooms/RoomsUneven", uneven, false)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+    }
+    Ok(())
+}
+
+/// The renamed conjunct that names a room is no other conjunct, but others
+/// fail wherever it does, so a permutation keeps the invariant. Where none
+/// does, the permutation is refused. With no nodes to search, the conjunctions
+/// decide instead.
+#[test]
+fn a_conjunct_others_cover_keeps_the_symmetry() -> Checked {
+    for nodes in [None, Some(0)] {
+        let seats = |name: &str, workers| {
+            let (module, config) = files(CORPUS, name);
+            let mut request = CheckRequest::new(module, config, Strategy::compiled(workers));
+            request.proof_key = ProofKey::None;
+            request.budget.meeting_nodes = nodes;
+            answer(&request)
+        };
+        for (name, invariant) in [("Seats", "Covered"), ("SeatsEither", "Either")] {
+            let name = format!("Seats/{name}");
+            let counts = golden(CORPUS, &name)?["counts"].clone();
+            let copy = format!("{name}Copy");
+            let length = golden(CORPUS, &copy)?["trace"]["length"].as_u64();
+            assert!(length.is_some(), "no trace in the golden");
+            for workers in [1, 4] {
+                let (status, row) = seats(&name, workers)?;
+                assert_eq!(status, Status::Success, "{name} {nodes:?}: {row:?}");
+                for (ours, theirs) in [("distinct", "distinct_states"), ("depth", "depth")] {
+                    assert_eq!(number(&row, ours), counts[theirs].as_u64(), "{ours}");
+                }
+                let (status, row) = seats(&copy, workers)?;
+                assert_eq!(status, Status::Violation, "{copy} {nodes:?}: {row:?}");
+                assert_eq!(number(&row, "depth"), length, "{row:?}");
+                assert_eq!(violated(&row), Some(invariant), "{row:?}");
+            }
+        }
+        let (status, row) = seats("Seats/SeatsNamed", 1)?;
+        assert_eq!(status, Status::Unsupported, "{nodes:?}: {row:?}");
+        let reason = row.get("reason").and_then(Json::as_str);
+        assert!(
+            reason
+                .is_some_and(|reason| reason.contains("asymmetric Init, constraint or invariant")),
+            "{row:?}"
+        );
+    }
+    Ok(())
 }

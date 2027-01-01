@@ -1797,8 +1797,7 @@ pub(crate) fn bind_inferred(
         state_bits,
         conjuncts,
     } = trial;
-    // A proof about a renaming compares whole invariants.
-    let plan = (state_bits, conjuncts && renamings.is_none());
+    let plan = (state_bits, conjuncts);
     let sequences = Rc::new(RefCell::new(BTreeSet::new()));
     let layout = layout.map(Rc::new);
     let sparse = Rc::new(RefCell::new(BTreeSet::new()));

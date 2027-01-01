@@ -17,7 +17,7 @@ use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use dive_bdd::Var;
+use dive_bdd::{BddNode, Var};
 use num_bigint::BigUint;
 use num_traits::Zero;
 
@@ -263,7 +263,7 @@ fn orbit_counts(
 /// field types`, `asymmetric Init, constraint or invariant`, `asymmetric
 /// action witnesses`), a stop, or [`Error::Grow`] under refinement.
 pub fn bind(manager: &mut Manager, request: &Request<'_>, limits: &Limits) -> Result<Bound, Error> {
-    bind_capped(manager, request, limits, SEARCH_BIT_LIMIT)
+    bind_capped(manager, request, limits, (SEARCH_BIT_LIMIT, false))
 }
 
 /// As [`bind`], under a caller's layout width limit.
@@ -271,7 +271,7 @@ pub(crate) fn bind_capped(
     manager: &mut Manager,
     request: &Request<'_>,
     limits: &Limits,
-    state_bit_limit: u32,
+    (state_bit_limit, conjuncts): (u32, bool),
 ) -> Result<Bound, Error> {
     let Some(declaration) = &request.input.symmetry else {
         return Err(Error::Bug(
@@ -321,7 +321,7 @@ pub(crate) fn bind_capped(
         order_by_path: request.order_by_path,
         table_order: None,
         state_bit_limit,
-        conjuncts: false,
+        conjuncts,
     };
     let mut bound = bind::source_model(
         manager,
@@ -650,6 +650,140 @@ fn same_escapes(cx: &mut Cx<'_>, reverse: &Bits, legal: &Bdd) -> Result<bool, Er
     Ok(within(cx, &renamed, &terms)? && within(cx, &terms, &renamed)?)
 }
 
+/// Whether the renaming keeps the `legal` states each invariant fails in. One
+/// kept as its conjuncts fails where one of them does, and a renaming mostly
+/// takes a conjunct to another, so the rest of them are compared first. Equal
+/// rests are a proof. Different ones prove nothing, since another conjunct
+/// can fail wherever they differ: all the conjuncts are then compared.
+fn same_invariants(cx: &mut Cx<'_>, reverse: &Bits, legal: &Bdd) -> Result<bool, Error> {
+    let apart = cx.model.conjuncts.clone();
+    let whole = cx
+        .model
+        .properties
+        .iter()
+        .filter(|(name, _)| apart.iter().all(|(kept, _)| kept != name))
+        .map(|(_, holds)| vec![holds.clone()]);
+    let whole: Vec<_> = whole.collect();
+    for conjuncts in apart.into_iter().map(|(_, holds)| holds).chain(whole) {
+        let mut moved = Vec::with_capacity(conjuncts.len());
+        for holds in &conjuncts {
+            moved.push(back(cx, reverse, holds)?);
+        }
+        if !same_conjunction(cx, &conjuncts, &moved, legal)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether two lists of conjuncts hold in the same `legal` states. Their
+/// conjunctions can be far larger than any conjunct, so they are built only
+/// where no search for a state in one and not in the other comes to an end.
+fn same_conjunction(
+    cx: &mut Cx<'_>,
+    left: &[Bdd],
+    right: &[Bdd],
+    legal: &Bdd,
+) -> Result<bool, Error> {
+    let fails = failures(cx, left, legal)?;
+    let others = failures(cx, right, legal)?;
+    let lost = apart_from(cx, &fails, &others)?;
+    let gained = apart_from(cx, &others, &fails)?;
+    if lost == gained {
+        return Ok(true);
+    }
+    let lost = meets(cx, &lost, right)?;
+    if lost == Some(true) {
+        return Ok(false);
+    }
+    match (lost, meets(cx, &gained, left)?) {
+        (_, Some(true)) => Ok(false),
+        (Some(false), Some(false)) => Ok(true),
+        _ => Ok(cx.manager.any(&fails)? == cx.manager.any(&others)?),
+    }
+}
+
+/// The `legal` states each of `conjuncts` fails in.
+fn failures(cx: &mut Cx<'_>, conjuncts: &[Bdd], legal: &Bdd) -> Result<Vec<Bdd>, Error> {
+    let mut fails = Vec::with_capacity(conjuncts.len());
+    for holds in conjuncts {
+        let outside = cx.manager.not(holds)?;
+        fails.push(cx.manager.and(&outside, legal)?);
+    }
+    Ok(fails)
+}
+
+/// Whether every one of `conjuncts` holds in some state of `set`; `None` when
+/// the search for one reads more than
+/// [`Limits::meeting_nodes`](crate::Limits::meeting_nodes) nodes. It follows
+/// one state bit after another through all the diagrams at once, and goes on
+/// only where none is false.
+fn meets(cx: &mut Cx<'_>, set: &Bdd, conjuncts: &[Bdd]) -> Result<Option<bool>, Error> {
+    let mut all = vec![set.clone()];
+    all.extend_from_slice(conjuncts);
+    if all.iter().any(|one| cx.manager.is_false(one)) {
+        return Ok(Some(false));
+    }
+    all.retain(|one| !cx.manager.is_true(one));
+    let mut read = 0;
+    let mut seen: HashSet<Vec<Bdd>> = HashSet::new();
+    let mut open = vec![all];
+    while let Some(all) = open.pop() {
+        if all.is_empty() {
+            return Ok(Some(true));
+        }
+        if seen.contains(&all) {
+            continue;
+        }
+        cx.manager.check()?;
+        read += all.len();
+        if read > cx.limits.meeting_nodes {
+            return Ok(None);
+        }
+        let mut nodes = Vec::with_capacity(all.len());
+        for one in &all {
+            let BddNode::Inner { var, low, high } = cx.manager.node(one)? else {
+                return Err(Error::Bug("a constant diagram in a search".to_owned()));
+            };
+            nodes.push((var, low, high));
+        }
+        let Some(first) = nodes.iter().map(|(var, ..)| *var).min() else {
+            continue;
+        };
+        for side in [false, true] {
+            let mut next = Vec::with_capacity(all.len());
+            let mut known = HashSet::new();
+            let mut dead = false;
+            for (one, (var, low, high)) in all.iter().zip(&nodes) {
+                let taken = match (*var == first, side) {
+                    (false, _) => one,
+                    (true, false) => low,
+                    (true, true) => high,
+                };
+                if cx.manager.is_false(taken) {
+                    dead = true;
+                    break;
+                }
+                if !cx.manager.is_true(taken) && known.insert(taken.clone()) {
+                    next.push(taken.clone());
+                }
+            }
+            if !dead {
+                open.push(next);
+            }
+        }
+        seen.insert(all);
+    }
+    Ok(Some(false))
+}
+
+/// The union of the `sets` that are not among `others`.
+fn apart_from(cx: &mut Cx<'_>, sets: &[Bdd], others: &[Bdd]) -> Result<Bdd, Error> {
+    let others: HashSet<&Bdd> = others.iter().collect();
+    cx.manager
+        .any(sets.iter().filter(|set| !others.contains(set)))
+}
+
 /// Whether each of `parts` lies within the union of `whole`, which is not
 /// built. A pair stands for the states where both of it hold.
 fn within(cx: &mut Cx<'_>, parts: &[(Bdd, Bdd)], whole: &[(Bdd, Bdd)]) -> Result<bool, Error> {
@@ -728,14 +862,8 @@ fn verify_generator(cx: &mut Cx<'_>, forward: &Bits, reverse: &Bits) -> Result<(
         )?;
     }
     let legal = defined_states(cx, reverse, &legal)?;
-    let mut preserved = vec![cx.model.initial.clone(), cx.model.constraint.clone()];
-    preserved.extend(
-        cx.model
-            .properties
-            .iter()
-            .map(|(_, property)| property.clone()),
-    );
-    let mut symmetric = true;
+    let preserved = [cx.model.initial.clone(), cx.model.constraint.clone()];
+    let mut symmetric = same_invariants(cx, reverse, &legal)?;
     for predicate in &preserved {
         let renamed = back(cx, reverse, predicate)?;
         let renamed = cx.manager.and(&renamed, &legal)?;

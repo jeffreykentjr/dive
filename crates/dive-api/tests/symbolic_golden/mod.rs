@@ -40,8 +40,13 @@ pub(crate) fn run(module: PathBuf, config: PathBuf, strategy: Strategy, compat_t
     let mut request = CheckRequest::new(module, config, strategy);
     request.proof_key = ProofKey::None;
     request.compat_tlc = compat_tlc;
+    answer(&request)
+}
+
+/// The last row of `request` and its status.
+pub(crate) fn answer(request: &CheckRequest) -> Run {
     let mut rows = Vec::new();
-    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    let outcome = symbolic::check(request, &mut |row| rows.push(row.clone()))?;
     let Outcome::Done(status) = outcome else {
         return Err(format!("no row: {outcome:?}").into());
     };
@@ -49,13 +54,20 @@ pub(crate) fn run(module: PathBuf, config: PathBuf, strategy: Strategy, compat_t
 }
 
 pub(crate) fn check(corpus: &str, name: &str, strategy: Strategy, compat_tlc: bool) -> Run {
+    let (module, config) = files(corpus, name);
+    run(module, config, strategy, compat_tlc)
+}
+
+/// The module and the configuration file of a model.
+pub(crate) fn files(corpus: &str, name: &str) -> (PathBuf, PathBuf) {
     let (module, name) = parts(name);
     let folder = repository().join(format!(
         "conformance/corpus/{corpus}/specifications/{module}"
     ));
-    let module = folder.join(format!("{module}.tla"));
-    let config = folder.join(format!("{name}.cfg"));
-    run(module, config, strategy, compat_tlc)
+    (
+        folder.join(format!("{module}.tla")),
+        folder.join(format!("{name}.cfg")),
+    )
 }
 
 /// The path strategy with a bound past the depth of every model here.

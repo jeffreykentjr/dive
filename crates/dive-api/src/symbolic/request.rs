@@ -259,6 +259,11 @@ pub struct Budget {
     /// which changes cost, never a result.
     #[doc(hidden)]
     pub initial_predicate_above: Option<usize>,
+    /// A test seam: the engine's
+    /// [`meeting_nodes`](dive_symbolic::Limits::meeting_nodes), which changes
+    /// cost, never a result.
+    #[doc(hidden)]
+    pub meeting_nodes: Option<usize>,
     /// The validated finding to report if the budget stops the check while
     /// a search that could only replace it is still running.
     pub(super) fallback: Fallback,
