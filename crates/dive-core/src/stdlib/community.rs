@@ -28,6 +28,7 @@ pub(super) fn implements(op: StdOp) -> bool {
             | StdOp::SequencesExtLongestCommonPrefix
             | StdOp::SequencesExtReplaceFirstSubSeq
             | StdOp::SequencesExtReplaceAllSubSeqs
+            | StdOp::FiniteSetsExtKSubset
             | StdOp::FunctionsIsInjective
             | StdOp::FunctionsAntiFunction
             | StdOp::BitsAnd
@@ -100,6 +101,7 @@ pub(super) fn call(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle
         }
         StdOp::SequencesExtSetToSeqs => set_to_seqs(m, op, arg(args, 0)?),
         StdOp::SequencesExtIsPrefix => is_prefix(m, op, arg(args, 0)?, arg(args, 1)?),
+        StdOp::FiniteSetsExtKSubset => k_subset(m, op, arg(args, 0)?, arg(args, 1)?),
         StdOp::FunctionsIsInjective => is_injective(m, op, arg(args, 0)?),
         StdOp::FunctionsAntiFunction => anti_function(m, op, arg(args, 0)?),
         StdOp::BitsAnd => {
@@ -258,6 +260,49 @@ fn all_sub_seqs(m: &mut Machine, op: StdOp, s: Handle) -> Result<Handle, Error> 
         match crate::compare::check_identity(&m.heap, m.heap.view(set).data)? {
             Some(mut kept) => Ok(m.heap.set_from(&mut kept)),
             None => Ok(set),
+        }
+    }
+}
+
+/// `kSubset(k, S)` (`FiniteSetsExt.kSubset`): the subsets of `S` with `k`
+/// elements. Without elements or with a negative `k` there is nothing to
+/// list, also when `S` is infinite.
+fn k_subset(m: &mut Machine, op: StdOp, k: Handle, s: Handle) -> Result<Handle, Error> {
+    if m.heap.kind(k) == Some(Kind::BigInt) {
+        return Err(refuse(op, "a size outside the core's integers"));
+    }
+    let Some(k) = k.as_int() else {
+        return Err(arg_error("first", "kSubset", "natural number"));
+    };
+    if matches!(
+        m.heap.kind(s),
+        None | Some(Kind::IntFcn | Kind::Fcn | Kind::Lambda | Kind::BigInt)
+    ) {
+        return Err(arg_error("second", "kSubset", "set"));
+    }
+    let Ok(k) = usize::try_from(k) else {
+        return Ok(m.heap.empty_set());
+    };
+    if k == 0 {
+        let empty = m.heap.empty_set();
+        return Ok(m.heap.set_sorted(&[empty]));
+    }
+    let Some(elements) = enumerable(m, op, s)? else {
+        return Err(refuse(op, "the subsets of an infinite set"));
+    };
+    let count = dive_value::sized_subset_count(elements.len(), k)
+        .ok_or_else(|| refuse(op, "subsets of more than 2^24 elements in all"))?;
+    if count == 0 {
+        return Ok(m.heap.empty_set());
+    }
+    let mut out = Vec::new();
+    let mut at: Vec<usize> = (0..k).collect();
+    loop {
+        m.charge(k)?;
+        let subset: Vec<Handle> = at.iter().map(|&i| elements[i]).collect();
+        out.push(m.heap.set_sorted(&subset));
+        if !dive_value::next_sized_subset(&mut at, elements.len()) {
+            return Ok(m.heap.set_from(&mut out));
         }
     }
 }

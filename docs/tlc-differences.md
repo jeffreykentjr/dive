@@ -1253,7 +1253,7 @@ dive refuses by name where it cannot match TLC. These are the refusals.
     `dive analyze` does not re-translate (`dive translate` does), so it could accept
     such a module. No corpus module or mutant has shown this.
 - **Evaluation refusals.** The evaluator refuses, naming the feature, instead of guessing:
-  - a Java-overridden operator dive does not implement: Json file operations and representation-dependent Array/Object entry points, most of `TLCExt` (`AssertError`, `TLCCache`, `TLCFP`, ...), `Randomization!RandomSubsetSet`, and the CommunityModules operators `FiniteSetsExt!kSubset`, `Combinatorics`, `Statistics!ChiSquare`, `VectorClocks!CausalOrder`, `GraphViz`, SVG layout and element serialization. `SVG!PointOnLine` works on literal stored records, as described in [modules](user/modules.md); other SVG argument forms refuse. TLC never uses these operators' TLA+ definitions, so dive does not either;
+  - a Java-overridden operator dive does not implement: Json file operations and representation-dependent Array/Object entry points, most of `TLCExt` (`AssertError`, `TLCCache`, `TLCFP`, ...), `Randomization!RandomSubsetSet`, and the CommunityModules operators `Combinatorics`, `Statistics!ChiSquare`, `VectorClocks!CausalOrder`, `GraphViz`, SVG layout and element serialization. `SVG!PointOnLine` works on literal stored records, as described in [modules](user/modules.md); other SVG argument forms refuse. TLC never uses these operators' TLA+ definitions, so dive does not either;
   - cases of implemented overrides whose TLC result depends on something dive does not track: TLC-order `BagsExt!FoldBag` on a bag of two or more elements, `Bags!BagOfAll` with an operator that has side effects, and the error a few `Bags`, `Functions` and `IsInjective`/`AntiFunction` cases raise when values TLC cannot compare meet in an order dive does not know;
   - `TLCGet` keys that read TLC's internal description of the run (`"spec"`, `"action"`, `"revision"`) or its JVM (`"-D..."`), the live counters (`"generated"`, `"distinct"`, `"queue"`, `"diameter"`, `"stats"`, `"duration"`) while states are being checked (they are provided while assumptions are checked), and `TLCSet("pause", TRUE)`;
   - the random operators when the evaluator runs without a model checker providing a random stream (for example `ASSUME`s evaluated on their own);
@@ -2267,6 +2267,25 @@ non-string argument".
 
 A key that TLA+ does not decide, such as `1`, `TRUE` or `<<"a">>`, is an error
 or a refusal in both modes.
+
+---
+
+## D-092: Text of a large kSubset
+
+```tla
+ToString(kSubset(2, {2 * i : i \in 1..12}))
+```
+
+This set has 66 elements. TLC gives the string
+`"{s \\in SUBSET ({2, 4, ..., 24}) : Cardinality(s) = 2}"`, as it does for every
+`kSubset` with 64 or more elements, also in what `Print` writes. dive lists the
+elements, `"{{2, 4}, {2, 6}, ...}"`, in both profiles. Below 64 the two agree.
+The set itself is the same.
+
+TLC also compares a `kSubset` with a `SUBSET` that is too large to list, as in
+`kSubset(2, 1..64) # SUBSET (1..64)`. The default profile refuses that, and
+`--compat=tlc` stops with the error TLC gives when an ordinary set
+stands in place of the `kSubset`.
 
 ---
 

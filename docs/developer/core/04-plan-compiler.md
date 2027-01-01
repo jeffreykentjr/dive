@@ -1062,9 +1062,8 @@ Next (M1, stream 2), from the census:
      arguments (integers, booleans or strings), with bounded linear matching.
      ReplaceAll refuses overlapping occurrences after its early CASE arms;
      see `03-value-model.md` §12. Still to do: mixed, compound, lazy and
-     effectful sequence replacement arguments, overlapping All occurrences,
-     and `FiniteSetsExt`'s
-     `kSubset`, which the reference engine does not implement either.
+     effectful sequence replacement arguments and overlapping All
+     occurrences.
    - **Operator arguments (stream 1, `stdlib/higher.rs`, `Node::LibHo`):**
      `SelectSeq`, `SortSeq`, `BagOfAll`, `FoldBag`, `Quantify`,
      `FoldFunction`, `FoldSeq`, `FoldLeft`, `FoldRight` and their `Domain`
