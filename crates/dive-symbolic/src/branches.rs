@@ -60,6 +60,7 @@ use quantifier::exists;
 use quantifier::state_quantifier;
 use unchanged::unchanged;
 pub(crate) use unexpanded::Unexpanded;
+pub(crate) use unexpanded::size as choices;
 
 use std::rc::Rc;
 
@@ -449,8 +450,12 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         }
     }
     // What this refuses could count several witnesses, which `ENABLED` does
-    // not count.
-    if cx.model.query == 0 {
+    // not count. Once `Init` has assigned every variable, TLC reads the rest
+    // of it as one test, and so does this.
+    let complete = call.init
+        && assigned.len() == cx.model.names.len()
+        && matches!(node.level, Level::Constant | Level::State);
+    if cx.model.query == 0 && !complete {
         admit_guard(ir, node)?;
     }
     yield_guard(cx, call, emit)

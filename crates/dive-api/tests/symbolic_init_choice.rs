@@ -7,7 +7,7 @@
 
 use crate::symbolic_golden;
 
-use dive_api::symbolic::{Json, PathReceipt, Row, Status, Strategy};
+use dive_api::symbolic::{Json, PathReceipt, Status, Strategy};
 use symbolic_golden::{Checked, check, golden, number};
 
 const CORPUS: &str = "symbolic-init-choice";
@@ -38,10 +38,6 @@ fn matches_tlc(name: &str, strategy: Strategy, compat_tlc: bool) -> Checked {
         );
     }
     Ok(())
-}
-
-fn reason(row: &Row) -> Option<&str> {
-    row.get("reason").and_then(Json::as_str)
 }
 
 #[test]
@@ -76,21 +72,14 @@ fn the_violation_is_found_and_replayed() -> Checked {
     Ok(())
 }
 
-/// 262,144 initial states. The compiled search starts from a list of them,
-/// which its limit does not admit.
+/// 262,144 initial states. The compiled search starts from a list of them.
 #[test]
 fn a_set_past_the_enumeration_limit_is_counted() -> Checked {
     let name = "InitChoiceLarge";
     matches_tlc(name, Strategy::Symbolic, false)?;
     symbolic_golden::paths_match_tlc(CORPUS, &[name])?;
-    let (status, row) = check(CORPUS, name, Strategy::compiled(1), false)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(
-        reason(&row),
-        Some("Init exceeds 100000 expanded witnesses"),
-        "{row:?}"
-    );
-    Ok(())
+    matches_tlc(name, Strategy::compiled(1), false)?;
+    matches_tlc(name, Strategy::compiled(4), false)
 }
 
 /// A model with `init` and, when `bound` is given, that type invariant.

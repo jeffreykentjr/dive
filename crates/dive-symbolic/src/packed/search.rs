@@ -891,8 +891,11 @@ fn search_inner<W: Packed>(
         ..checks
     };
     let mut wave = Wave::new(program, checks, &seen, Vec::new());
-    for &row in &program.initials {
-        wave.emit(row, 1)?;
+    for rows in program.initials.chunks(1 << 16) {
+        limits.check()?;
+        for &row in rows {
+            wave.emit(row, 1)?;
+        }
     }
     if wave.rank_error {
         return Err(rank_missing().into());

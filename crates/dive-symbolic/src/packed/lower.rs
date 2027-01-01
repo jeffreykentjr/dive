@@ -18,12 +18,14 @@ use super::checked::{Checks, Failure};
 use super::permutation;
 use super::program::{Action, Dag, Edge, Node, Program, Property};
 use super::rank;
+use super::search::MEMORY_EXHAUSTED;
 use super::word::{Packed, Wide};
 use crate::allocate::{Plan, TableOrder};
 use crate::bdd::{Bdd, Bit, Manager};
 use crate::bind::{self, Request};
 use crate::dialect::Base;
-use crate::error::{Error, require};
+use crate::encode::{INIT_LIMIT, TOO_MANY_INITIAL};
+use crate::error::{Error, StopReason, require};
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
 use crate::model::{Bound, Cx, Effect};
@@ -516,6 +518,81 @@ fn word_of<W: Packed>(point: &[bool]) -> W {
         .fold(W::default(), |word, (position, _)| word | W::bit(position))
 }
 
+/// The rows of the states of `initial` over `bits`, each once. An `Init` built
+/// as a predicate can hold more of them than memory does, so they are counted
+/// first.
+///
+/// # Errors
+///
+/// The refusal [`TOO_MANY_INITIAL`] where the limits give nothing for larger
+/// values; a stop, also for more rows than [`Limits::initial_rows`].
+fn initial_rows<W: Packed>(
+    manager: &Manager,
+    initial: &Bdd,
+    bits: &[Bit],
+    limits: &Limits,
+) -> Result<Vec<W>, Error> {
+    let states = manager.sat_count(initial, bits)?;
+    if limits.large_values == 0 {
+        require(
+            states <= num_bigint::BigUint::from(INIT_LIMIT),
+            TOO_MANY_INITIAL,
+        )?;
+    }
+    let count = usize::try_from(&states)
+        .ok()
+        .filter(|count| *count <= limits.initial_rows(size_of::<W>()));
+    let mut rows = Vec::new();
+    if count.is_none_or(|count| rows.try_reserve_exact(count).is_err()) {
+        // A larger limit can answer the question.
+        return Err(Error::Stopped(StopReason::Budget(format!(
+            "{MEMORY_EXHAUSTED}: the compiled search lists the initial states, and {states} of \
+             them take more than the limit leaves"
+        ))));
+    }
+    let mut tests: Vec<(Bit, W)> = (0_u32..)
+        .zip(bits)
+        .map(|(position, bit)| (*bit, W::bit(position)))
+        .collect();
+    tests.sort_unstable_by_key(|(bit, _)| *bit);
+    list_rows(manager, initial, &tests, W::default(), limits, &mut rows)?;
+    Ok(rows)
+}
+
+/// Adds to `rows` the states of `set` over `tests`, which are in variable
+/// order, each joined with `row`.
+fn list_rows<W: Packed>(
+    manager: &Manager,
+    set: &Bdd,
+    tests: &[(Bit, W)],
+    row: W,
+    limits: &Limits,
+    rows: &mut Vec<W>,
+) -> Result<(), Error> {
+    if manager.is_false(set) {
+        return Ok(());
+    }
+    let Some(((bit, mark), rest)) = tests.split_first() else {
+        if !manager.is_true(set) {
+            return Err(Error::Bug("Init depends on more than the state".to_owned()));
+        }
+        if rows.len().is_multiple_of(ROWS_PER_POLL) {
+            limits.check()?;
+        }
+        rows.push(row);
+        return Ok(());
+    };
+    let (low, high) = match manager.node(set)? {
+        BddNode::Inner { var, low, high } if var == bit.current() => (low, high),
+        _ => (set.clone(), set.clone()),
+    };
+    list_rows(manager, &low, rest, row, limits, rows)?;
+    list_rows(manager, &high, rest, row | *mark, limits, rows)
+}
+
+/// How many initial states are listed between two looks at the limits.
+const ROWS_PER_POLL: usize = 1 << 12;
+
 /// A search program with exact action multiplicities, created by
 /// [`lower_weighted`] or converted from a flat [`Program`].
 #[derive(Debug)]
@@ -672,16 +749,7 @@ pub(super) fn lower_program<W: Packed>(
         model.roles.is_empty() || lane_widths.len() == 1,
         "unequal compiled symmetry lanes",
     )?;
-    // The rows are explicit; an `Init` built as a predicate
-    // (`encode::initial_predicate`) may hold more than enumeration admits.
-    require(
-        model.initial_generated <= num_bigint::BigUint::from(crate::encode::INIT_LIMIT),
-        "Init exceeds 100000 expanded witnesses",
-    )?;
-    let mut initials = Vec::new();
-    for point in manager.pick_iter(&model.initial, &bits)? {
-        initials.push(word_of(&point?));
-    }
+    let mut initials = initial_rows(manager, &model.initial, &bits, cx.limits)?;
     initials.sort_unstable();
     let (actions, weights) = lowering.actions(manager, &model.effects, weighted, action_limit)?;
     let properties = lowering.properties(manager, &model.properties)?;

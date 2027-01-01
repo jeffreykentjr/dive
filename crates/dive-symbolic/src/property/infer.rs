@@ -98,10 +98,22 @@ pub(crate) fn initial_layout_with_sequences(
         }
         return Ok(found);
     }
+    encode::witnesses(cx, init, |cx, counter| {
+        witness_layout(cx, init, sequences, counter)
+    })
+}
+
+/// The layout of the values that one walk of `Init` gives the variables.
+fn witness_layout(
+    cx: &mut Cx<'_>,
+    init: ExprId,
+    sequences: &std::collections::BTreeSet<String>,
+    counter: &mut encode::Counter,
+) -> Result<Types, Error> {
     let env = Env::default();
     let unassigned = Assigned::new();
     let call = Call {
-        expr: cx.model.doc.init,
+        expr: init,
         env: &env,
         init: true,
         guard: cx.manager.constant(true),
@@ -112,10 +124,8 @@ pub(crate) fn initial_layout_with_sequences(
     let mut found = Types::new();
     let mut disabled = None;
     let mut fixed = FixedSets::new(cx);
-    let mut index = 0_usize;
     dialect::branches(cx, &call, &mut |cx, guard, values| {
-        require(index < INIT_LIMIT, "Init exceeds 100000 expanded witnesses")?;
-        index += 1;
+        counter.next(cx)?;
         if cx.manager.is_false(&guard) {
             // A later test may have ruled out an otherwise complete
             // assignment. Retain one candidate for the empty case only.

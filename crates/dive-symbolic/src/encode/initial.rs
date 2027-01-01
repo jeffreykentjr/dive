@@ -15,8 +15,124 @@ use crate::value::{Enumeration, Value};
 use dive_ir::{BuiltinOp, Expr, ExprId, JunctionKind, VarId};
 use num_bigint::BigUint;
 
-/// The most `Init` witnesses [`build_initial`] expands.
+/// The most `Init` witnesses [`build_initial`] expands at no cost. More draw
+/// on [`Limits::large_values`](crate::Limits::large_values), where the dialect
+/// can leave a choice unexpanded; elsewhere they are refused.
 pub const INIT_LIMIT: usize = 100_000;
+
+/// The refusal past [`INIT_LIMIT`].
+pub(crate) const TOO_MANY_INITIAL: &str = "Init exceeds 100000 expanded witnesses";
+
+/// Walks the witnesses of `Init` with `read`, which starts over at each call.
+///
+/// An `Init` with more than [`INIT_LIMIT`] of them is walked again with every
+/// choice left unexpanded ([`Model::init_open`](crate::model::Model::init_open)),
+/// so that a product of sets is one witness. Where that is refused, the
+/// witnesses are expanded after all, at the cost of
+/// [`Limits::initial_witness`](crate::Limits). A product known to be that
+/// large is not expanded first.
+///
+/// # Errors
+///
+/// The refusal [`TOO_MANY_INITIAL`], `read`'s errors, or a stop.
+pub(crate) fn witnesses<T>(
+    cx: &mut Cx<'_>,
+    init: ExprId,
+    mut read: impl FnMut(&mut Cx<'_>, &mut Counter) -> Result<T, Error>,
+) -> Result<T, Error> {
+    if !cx.dialect.initial_predicate() || cx.model.refining || cx.limits.large_values == 0 {
+        return read(cx, &mut Counter::new(Past::Refuse));
+    }
+    if !past_limit(cx, init)? {
+        let mut counter = Counter::new(Past::Stop);
+        let result = read(cx, &mut counter);
+        if !counter.stopped {
+            return result;
+        }
+    }
+    cx.model.init_open = true;
+    let result = read(cx, &mut Counter::new(Past::Count));
+    cx.model.init_open = false;
+    match result {
+        Err(error) if error.is_unsupported() => {
+            match read(cx, &mut Counter::new(Past::Count)) {
+                // Neither reading has an answer. The first says why.
+                Err(Error::Refusal(_)) => Err(error),
+                other => other,
+            }
+        }
+        result => result,
+    }
+}
+
+/// What a walk of `Init` does past [`INIT_LIMIT`] witnesses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Past {
+    /// It is refused.
+    Refuse,
+    /// It stops, to start over.
+    Stop,
+    /// Each further witness has its cost.
+    Count,
+}
+
+/// Counts the witnesses of one walk of `Init`.
+#[derive(Debug)]
+pub(crate) struct Counter {
+    past: Past,
+    index: usize,
+    stopped: bool,
+}
+
+impl Counter {
+    fn new(past: Past) -> Self {
+        Self {
+            past,
+            index: 0,
+            stopped: false,
+        }
+    }
+
+    /// Counts one more witness. Call it before the witness is read.
+    ///
+    /// # Errors
+    ///
+    /// The refusal [`TOO_MANY_INITIAL`], or a stop.
+    pub(crate) fn next(&mut self, cx: &Cx<'_>) -> Result<(), Error> {
+        if self.past == Past::Count {
+            cx.limits.initial_witness(self.index)?;
+        } else if self.index >= INIT_LIMIT {
+            self.stopped = self.past == Past::Stop;
+            return Err(Error::refusal(TOO_MANY_INITIAL));
+        }
+        self.index += 1;
+        Ok(())
+    }
+}
+
+/// Whether the conjuncts `v \in S` that `Init` starts with already offer more
+/// than [`INIT_LIMIT`] combinations. What follows them may be any test.
+fn past_limit(cx: &mut Cx<'_>, init: ExprId) -> Result<bool, Error> {
+    // The walk meets a refusal again, unless it takes another path.
+    let known = |result: Result<(), Error>| match result {
+        Err(error) if !error.is_unsupported() => Err(error),
+        _ => Ok(()),
+    };
+    let mut choices: OrderedMap<VarId, Choice> = OrderedMap::new();
+    known(product_conjuncts(cx, init, &mut choices).map(|_| ()))?;
+    let mut product = BigUint::from(1_u8);
+    for choice in choices.values() {
+        let Choice::Member(set) = choice else {
+            continue;
+        };
+        known(crate::branches::choices(cx, set).map(|size| {
+            if let Some(size) = size {
+                product *= size;
+            }
+        }))?;
+    }
+    Ok(product > BigUint::from(INIT_LIMIT))
+}
 
 /// Builds the initial states from the witnesses of `Init`, each ground or
 /// standing for a whole set of values. Base body of the
@@ -30,9 +146,9 @@ pub const INIT_LIMIT: usize = 100_000;
 ///
 /// # Errors
 ///
-/// The refusals `Init exceeds 100000 expanded witnesses`, `nonconstant Init
-/// guard` and `nonground Init`, the walk's and the encoding's refusals, or
-/// a stop.
+/// The refusal `Init exceeds 100000 expanded witnesses`, alone or with the end
+/// that names the budget for larger values, `nonconstant Init guard` and
+/// `nonground Init`, the walk's and the encoding's refusals, or a stop.
 pub fn build_initial(cx: &mut Cx<'_>, init: ExprId) -> Result<(), Error> {
     if cx.dialect.initial_predicate()
         && !cx.model.refining
@@ -42,6 +158,15 @@ pub fn build_initial(cx: &mut Cx<'_>, init: ExprId) -> Result<(), Error> {
         cx.model.initial_generated = generated;
         return Ok(());
     }
+    let before = (cx.model.initial.clone(), cx.model.initial_generated.clone());
+    witnesses(cx, init, |cx, counter| {
+        (cx.model.initial, cx.model.initial_generated) = before.clone();
+        enumerate(cx, init, counter)
+    })
+}
+
+/// Adds the witnesses of one walk of `Init`, which `counter` counts.
+fn enumerate(cx: &mut Cx<'_>, init: ExprId, counter: &mut Counter) -> Result<(), Error> {
     let env = Env::default();
     let unassigned = Assigned::new();
     let call = Call {
@@ -52,10 +177,8 @@ pub fn build_initial(cx: &mut Cx<'_>, init: ExprId) -> Result<(), Error> {
         assigned: &unassigned,
         action_conjunct: false,
     };
-    let mut index = 0_usize;
     dialect::branches(cx, &call, &mut |cx, guard, assignments| {
-        require(index < INIT_LIMIT, "Init exceeds 100000 expanded witnesses")?;
-        index += 1;
+        counter.next(cx)?;
         if cx.manager.is_false(&guard) {
             return Ok(());
         }
