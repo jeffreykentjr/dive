@@ -3988,7 +3988,7 @@ impl Core {
                 .map(|i| t[i - 1].clone())
                 .ok_or_else(|| self.not_in_domain(&fv, arg));
         }
-        if f.is_record_literal() {
+        if f.is_record_literal() && !self.open_field(arg) {
             // RecordValue.apply
             let Value::Str(name) = arg else {
                 return Err(EvalError::general(format!(
@@ -4029,10 +4029,20 @@ impl Core {
                     };
                 }
                 // `arg` is no key where it certainly differs from every key.
+                // Where TLA+ leaves open whether it is one, the error says
+                // so, as in Core, and the value is taken in every reading.
+                // For a function on consecutive integers Core keeps TLC's
+                // error.
+                let indexed = consecutive(&keys);
                 for key in &keys {
                     match self.equals(key, arg) {
                         Ok(false) => {}
-                        Err(stop) if stop.interruption().is_some() => return Err(stop),
+                        Err(stop)
+                            if stop.interruption().is_some()
+                                || (crate::eq3::is_open(&stop) && !indexed) =>
+                        {
+                            return Err(stop);
+                        }
                         _ => return Err(error),
                     }
                 }
@@ -4040,6 +4050,13 @@ impl Core {
             }
             answer => answer,
         }
+    }
+
+    /// Whether `=` decides if `arg` is a field name of a record, and not its
+    /// kind as in TLC: a value that is neither a string nor a model value
+    /// (D-062).
+    fn open_field(&self, arg: &Value) -> bool {
+        self.opts.comparisons == Comparisons::Tla && !matches!(arg, Value::Str(_) | Value::Model(_))
     }
 
     /// Whether every two of these keys certainly differ. The only error is a
@@ -4181,7 +4198,7 @@ impl Core {
                 {
                     return Ok(None);
                 }
-                if fv.is_record_literal() {
+                if fv.is_record_literal() && !self.open_field(arg) {
                     // D-070 in both Core profiles. An untyped model value
                     // cannot name a field. Skip this update, including its RHS.
                     if matches!(arg, Value::Model(m) if m.mv_type().is_none()) {
@@ -5680,6 +5697,15 @@ pub(crate) fn odometer(columns: &[Arc<[Value]>]) -> Vec<Vec<Value>> {
             k += 1;
         }
     }
+}
+
+/// Whether `keys` are integers, each one more than the one before it.
+fn consecutive(keys: &[Value]) -> bool {
+    let index = |key: &Value| key.as_int().and_then(|i| i.to_i64());
+    keys.first().is_some_and(|key| index(key).is_some())
+        && keys
+            .windows(2)
+            .all(|pair| index(&pair[0]).and_then(|i| i.checked_add(1)) == index(&pair[1]))
 }
 
 /// An error of a run under one reading; runs compare by text.

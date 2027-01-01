@@ -67,12 +67,13 @@ fn integer_product_hits_misses_and_late_incompatible_components_preserve_errors(
         )
         .expect_err("first coordinate matches, second errors");
         assert_eq!(incompatible.class(), ErrorClass::Eval);
-        assert!(
-            incompatible
-                .message()
-                .contains("equality of integer 0 with non-integer"),
-            "{incompatible}"
-        );
+        // TLA+ does not say whether `0 = TRUE` (D-062).
+        let expected = if options.comparisons == Options::dive().comparisons {
+            "<<0, 0>> = <<0, TRUE>> is TRUE if 0 = TRUE"
+        } else {
+            "equality of integer 0 with non-integer"
+        };
+        assert!(incompatible.message().contains(expected), "{incompatible}");
         for n in [31, 32] {
             let error = run(
                 options,
@@ -136,11 +137,12 @@ fn general_updates_and_missing_keys_keep_original_value_and_error_order() {
             "Nested",
         )
         .expect_err("key error before nested nonfunction");
-        assert!(
-            error
-                .message()
-                .contains("equality of integer 0 with non-integer"),
-            "{error}"
-        );
+        // TLA+ does not say whether `0 = TRUE` (D-062).
+        let expected = if options.comparisons == Options::dive().comparisons {
+            "<<0, 0>> = <<0, TRUE>> is TRUE if 0 = TRUE"
+        } else {
+            "equality of integer 0 with non-integer"
+        };
+        assert!(error.message().contains(expected), "{error}");
     }
 }

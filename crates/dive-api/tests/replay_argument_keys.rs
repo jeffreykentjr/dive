@@ -1,6 +1,6 @@
 //! A violated claim about a function read or updated at an argument of another
 //! kind than its keys is reported with a confirmed counterexample, and the
-//! claim it negates passes (#2929, #2933).
+//! claim it negates passes (#2929, #2933, #3020).
 //!
 //! Each claim holds whether or not the two values are equal, which TLA+ leaves
 //! open (D-062). Pinned TLC tlc-2026.10.06.014338, jar SHA-256
@@ -61,6 +61,13 @@ fn a_violation_at_a_key_of_another_kind_is_confirmed() {
         r#"[[e \in {<<1, 2>>, <<"a", 3>>} |-> 1] EXCEPT ![<<1, 2>>] = 5][<<"a", 3>>] = 1"#,
         r#"[SetToBag({1, "a"}) EXCEPT !["a"] = 5] = [e \in {1, "a"} |-> IF e = "a" THEN 5 ELSE 1]"#,
         r#"[[e \in {[k |-> 1, m |-> 1], [k |-> "a", m |-> 2]} |-> 1] EXCEPT ![<<9, 9, 9>>] = 5] = [e \in {[k |-> 1, m |-> 1], [k |-> "a", m |-> 2]} |-> 1]"#,
+        r#"[("a" :> 4) EXCEPT ![1] = 4]["a"] = 4"#,
+        r#""a" \in DOMAIN [("a" :> 4) EXCEPT ![1] = 5]"#,
+        r#""a" \in DOMAIN [[z \in {"a"} |-> 4] EXCEPT ![1] = 5]"#,
+        r#"[SetToBag({"a"}) EXCEPT ![1] = 5]["a"] > 0"#,
+        r#"[(<<"a", 2>> :> 4) EXCEPT ![<<2, "a">>] = 4][<<"a", 2>>] = 4"#,
+        r#"[SetToBag({<<"a", 2>>, <<1, 1>>}) EXCEPT ![<<1, 2>>] = 5][<<1, 1>>] = 1"#,
+        "[[a |-> 4] EXCEPT ![1] = 4].a = 4",
     ]
     .into_iter()
     .enumerate()
