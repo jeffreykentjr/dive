@@ -26,11 +26,11 @@ use dive_trace::{
 mod native;
 #[cfg(test)]
 pub(crate) use native::core_analysis;
-pub use native::{ValidatedBadPrefix, ValidatedNativeCounterexample, ValidatedNativePrefix};
 pub(crate) use native::{
-    core_bad_prefix_report, core_capture_stop, core_native_report, core_source_row_failure,
+    Proved, core_bad_prefix_report, core_capture_stop, core_native_report, core_source_row_failure,
     core_startup_stop, core_startup_tautology, validate_bad_prefix,
 };
+pub use native::{ValidatedBadPrefix, ValidatedNativeCounterexample, ValidatedNativePrefix};
 
 /// The outcome of a bounded temporal run on Core, distinguishing real prefixes.
 #[derive(Clone, Debug)]
@@ -490,6 +490,17 @@ impl Failure {
             &validation.document,
             &validation.report,
         ))
+    }
+
+    /// The run behind [`Self::capture_row_error`], whose counterexample is
+    /// the validated behavior with its actions.
+    pub(crate) fn capture_row_result(&self) -> Option<&dive_runtime::CheckResult> {
+        self.capture_row_error()?;
+        let state = self.row_candidate()?;
+        state
+            .capture_row()
+            .map(dive_liveness::analyze::CaptureRowEvidence::result)
+            .or_else(|| Some(state.capture_source_row()?.result()))
     }
 
     fn row_candidate(&self) -> Option<&dive_liveness::analyze::StateEvaluation> {

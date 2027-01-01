@@ -44,7 +44,7 @@ use dive_ir::Ir;
 use dive_model::{BindError, ErrorKind, Message};
 
 pub use options::CheckOptions;
-pub use render::{format_trace_state, render_human};
+pub use render::{format_trace_state, render_behavior, render_human};
 pub use result::{
     CheckResult, Collision, Counterexample, DiagnosticWitness, ErrorSite, PartialState,
     PredecessorUsage, Stats, SymmetryUse, TlcClass, TraceState, Verdict, ViolatedInitially,

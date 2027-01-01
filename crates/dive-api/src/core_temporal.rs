@@ -504,14 +504,14 @@ fn check_configured_inner(
                             break;
                         }
                     };
-                if let Ok((document, validation)) = crate::temporal::validate_bad_prefix(
+                if let Ok(proved) = crate::temporal::validate_bad_prefix(
                     ir,
                     config,
                     options,
                     &word.property,
                     &word.states,
                 ) {
-                    let found = (word, document, validation);
+                    let found = (word, proved);
                     if prefix_level_expanded(&found.0.states, stats) {
                         level_prefix = Some(found);
                         return Ok(true);
@@ -758,7 +758,7 @@ fn check_configured_inner(
     {
         level_prefix = pending_prefix.take();
     }
-    if let Some((word, document, validation)) = level_prefix.take() {
+    if let Some((word, proved)) = level_prefix.take() {
         let stats = dive_runtime::Stats {
             generated: producer_stats.generated,
             distinct: producer_stats.distinct,
@@ -824,7 +824,7 @@ fn check_configured_inner(
                 stats,
                 checks,
                 started,
-                Some((document, validation)),
+                Some(proved),
             )
             .map(|report| report.with_notes(note)),
             options,
@@ -1900,11 +1900,10 @@ fn state_label_error(state: Option<&dive_liveness::analyze::StateEvaluation>) ->
     })
 }
 
-/// A validated D-055 bad prefix: its word, document and validation.
+/// A validated D-055 bad prefix: its word and what validated it.
 type BadPrefix = (
     dive_liveness::analyze::BadPrefixWord,
-    dive_trace::TraceDoc,
-    dive_trace::Report,
+    crate::temporal::Proved,
 );
 
 /// Whether the states at the depth of `prefix`'s last state have all been

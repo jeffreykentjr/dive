@@ -29,6 +29,18 @@ pub fn format_trace_state(r: &CheckResult, s: &TraceState, ctx: Ctx) -> String {
     })
 }
 
+/// The states of a behavior as TLC prints them, numbered from 1: each one's
+/// label, then its values as [`format_trace_state`] gives them.
+#[must_use]
+pub fn render_behavior(r: &CheckResult, states: &[TraceState], ctx: Ctx) -> String {
+    let mut out = String::new();
+    for (i, s) in states.iter().enumerate() {
+        let _ = writeln!(out, "State {}: {}", i + 1, s.label);
+        let _ = writeln!(out, "{}", format_trace_state(r, s, ctx));
+    }
+    out
+}
+
 /// TLC's error message for a verdict.
 fn headline(v: &Verdict) -> String {
     match v {
@@ -98,10 +110,7 @@ pub fn render_human(r: &CheckResult, ctx: Ctx) -> String {
             }
         } else {
             let _ = writeln!(out, "Error: The behavior up to this point is:");
-            for (i, s) in cx.states.iter().enumerate() {
-                let _ = writeln!(out, "State {}: {}", i + 1, s.label);
-                let _ = writeln!(out, "{}", format_trace_state(r, s, ctx));
-            }
+            out.push_str(&render_behavior(r, &cx.states, ctx));
         }
     }
     if r.verdict == Verdict::Success

@@ -41,6 +41,8 @@ mod liveness_native_results;
 mod liveness_nested_enabled;
 #[path = "../liveness_original_action_targets.rs"]
 mod liveness_original_action_targets;
+#[path = "../liveness_output.rs"]
+mod liveness_output;
 #[path = "../liveness_periodic.rs"]
 mod liveness_periodic;
 #[path = "../liveness_recursive_functions.rs"]

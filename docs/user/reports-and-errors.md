@@ -347,8 +347,8 @@ version-11 word, whose claim is that `VIEW` raises the error on a state that
 A temporal `evaluation-error` at `error_site: "temporal-state-row"` keeps the
 actual partial statistics and `capture_completed: false`. Its finite trace may
 end in an independently replayed error, with no violated property or lasso.
-Human output prints the same certified states as JSON. A diagnostic prefix that
-is not certified says nothing about the model's behavior.
+Human output prints the same certified states as JSON, each with the action that
+led to it. A diagnostic prefix that is not certified says nothing about the model's behavior.
 
 An error at `error_site: "temporal-source-row"` reports GENERAL (1000) and TLC
 exit 255 after the source row runs, the diagnostic is suppressed and the
