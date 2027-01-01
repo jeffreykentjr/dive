@@ -369,3 +369,33 @@ fn comparison_arguments_keep_their_direction_and_strictness() -> Checked {
     assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
     folder.replay()
 }
+
+/// The operator a step is passed to says what happens to the other variable.
+/// No `ENABLED` is needed for its argument to be read as an action.
+#[test]
+fn an_action_passed_to_an_operator_agrees_with_core() -> Checked {
+    let folder = Folder::new("action")?;
+    for invariant in [
+        "x < 3",
+        "x < 4",
+        "m = 0",
+        "m = 1 => x > 1",
+        "~(x = 3 /\\ m = 1)",
+        "x = 3 => m < 2",
+    ] {
+        let module = format!(
+            "---- MODULE Model ----\nEXTENDS Naturals\nVARIABLES x, m\n\
+             Keep(A) == A /\\ UNCHANGED m\n\
+             Mark(A, v) == IF m = 0 THEN A /\\ m' = v ELSE x = 2 /\\ A /\\ m' = m\n\
+             Even(A) == x % 2 = 0 /\\ A\n\
+             Step(k) == x < 3 /\\ x' = x + k\n\
+             Init == x = 0 /\\ m = 0\n\
+             Next == Keep(Step(1)) \\/ Mark(Even(Step(1)), 1)\n\
+             Inv == {invariant}\n====\n"
+        );
+        let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+        // Every behavior stops after three steps.
+        folder.agrees_with_core(&module, cfg, 3)?;
+    }
+    Ok(())
+}

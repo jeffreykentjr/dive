@@ -14,7 +14,7 @@ use dive_ir::{
 use crate::bdd::Bdd;
 use crate::dialect::{self, Binder};
 use crate::error::Error;
-use crate::eval::queries::{keeps_source, reads_successor};
+use crate::eval::queries::{depends_on_successor, keeps_source, reads_successor};
 use crate::eval::{self, core, records};
 use crate::model::{Assigned, Cx, Env, Lazy, PartialLog};
 use crate::ops;
@@ -84,8 +84,9 @@ impl Checkpoint {
 /// `body` read once, eagerly, for a binding TLC reads where it is used: a
 /// `LET` value or an operator argument. `None` when the reading met a
 /// partial operator, bound a Boolean in action position, named a variable
-/// `Init` has not assigned yet or, in a specification with `ENABLED`, read a
-/// primed variable not yet assigned, so the binding must be [`Lazy`].
+/// `Init` has not assigned yet or, in action position or a specification
+/// with `ENABLED`, read a primed variable not yet assigned, so the binding
+/// must be [`Lazy`].
 ///
 /// # Errors
 ///
@@ -132,14 +133,15 @@ pub fn read_or_defer(
     if checkpoint.rewind_if_partial(cx, &value) {
         return Ok(None);
     }
-    // The use may be inside an `ENABLED` that assigns the variable. The
+    // The use may be inside an `ENABLED` that assigns the variable, or be
+    // the action that does, as in `Mark(Step)` with `Mark(A) == A /\ m' = 1`. The
     // outermost reading ahead is the one deferred, so that a chain of calls
     // is not read twice at each link.
     if !ahead
         && let Err(error) = &value
         && error.is_unsupported()
         && unread_prime(cx, &error.to_string())
-        && reads_successor(cx, body, env)
+        && (reads_successor(cx, body, env) || action && depends_on_successor(cx, body, env))
     {
         return Ok(None);
     }
