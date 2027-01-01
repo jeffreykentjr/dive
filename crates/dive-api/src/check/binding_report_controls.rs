@@ -43,6 +43,7 @@ fn report(tlc: bool, capture: Option<bool>) -> CheckReport {
         initial_temporal_witness: None,
         view_liveness: None,
         replay: None,
+        temporal_error_position: None,
     }
 }
 

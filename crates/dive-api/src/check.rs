@@ -375,6 +375,8 @@ pub struct CheckReport {
     view_liveness: Option<String>,
     /// What independent replay of the reported finite counterexample found.
     replay: Option<replay::Replay>,
+    /// Where the expression is whose error ended temporal checking.
+    temporal_error_position: Option<String>,
 }
 
 /// Names the first coordinator option that distributed safety does not admit,
@@ -818,6 +820,7 @@ fn check_file_on_stack(
         initial_temporal_witness: None,
         view_liveness: None,
         replay: None,
+        temporal_error_position: None,
     };
     // TLC's Spec constructor parses ModelConfig before creating SpecProcessor
     // (tlaplus 94d0c50). Keep the file API's existing module-first order.
@@ -1191,6 +1194,14 @@ fn check_file_on_stack(
     }
     report.memory_samples = armed.budget.memory_samples();
     drop(watchdog);
+    match &mut report.phase {
+        Phase::Checked(result) => dive_runtime::locate_error(result, &ir),
+        Phase::TemporalError(failure) => {
+            report.temporal_error_position =
+                temporal_evaluation(failure).and_then(|error| dive_runtime::position(error, &ir));
+        }
+        _ => {}
+    }
     Ok(report)
 }
 
@@ -2083,7 +2094,7 @@ impl CheckReport {
     ///            | "internal-error",
     ///   "property": string | null, "message": string | null,
     ///   "error_site": string | null,
-    ///   "cause": { "code", "name" },   (only for an evaluation error)
+    ///   "cause": { "code", "name", "location": string | null },   (only for an evaluation error or a failed Assert)
     ///   "tlc": { "code", "name", "exit_status", "reported", "verified" } | null,
     ///   "statistics": { "generated", "distinct", "left_on_queue", "depth",
     ///                   "initial_generated", "reported_by_tlc" } | null,
@@ -2277,6 +2288,17 @@ impl CheckReport {
                         } else { error.ec() == dive_eval::Ec::ExpectedValue },
                     });
                 }
+                if temporal_failure_kind(e) == "evaluation-error" {
+                    let tautology = dive_model::Ec::TlcLiveFormulaTautology;
+                    let (code, name) = temporal_evaluation(e).map_or(
+                        (tautology.code(), tautology.name()),
+                        |error| {
+                            let code = error.ec().code();
+                            (code, dive_runtime::eval_code_name(code))
+                        },
+                    );
+                    doc["cause"] = json!({"code": code, "name": name, "location": self.temporal_error_position});
+                }
                 if temporal_action_evaluation(e).is_some() {
                     doc["error_site"] = json!("temporal-action");
                 }
@@ -2417,6 +2439,7 @@ impl CheckReport {
                     doc["cause"] = json!({
                         "code": cause.ec().code(),
                         "name": dive_runtime::eval_code_name(cause.ec().code()),
+                        "location": r.error_position,
                     });
                 }
                 if let Some(c) = v.tlc() {
@@ -2702,11 +2725,15 @@ impl CheckReport {
                 out.push_str(&temporal_human(r, &symmetry_warning, o.eval.ctx));
             }
             Phase::TemporalError(e) => {
-                let _ = writeln!(
-                    out,
-                    "{}: {e}; no verdict produced",
-                    temporal_failure_kind(e)
-                );
+                let kind = temporal_failure_kind(e);
+                let headline = format!("{kind}: {e}; no verdict produced");
+                let _ = writeln!(out, "{headline}");
+                if let Some(position) = &self.temporal_error_position
+                    && kind == "evaluation-error"
+                    && !headline.contains(position)
+                {
+                    let _ = writeln!(out, "The error occurred at {position}.");
+                }
                 let _ = writeln!(out, "Execution stage: {}", e.stage().name());
                 if let Some(explanation) = crate::diagnostics::explain(e.error().code()) {
                     let _ = writeln!(out, "Help: {}", explanation.remediation);

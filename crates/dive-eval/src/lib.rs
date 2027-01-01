@@ -842,7 +842,8 @@ impl Evaluator {
                 let error = EvalError::coded(
                     Ec::ExpectedValue,
                     format!("TLC expected a boolean value, but did not find one. {loc}"),
-                );
+                )
+                .at(def.body);
                 let message = format!("Evaluating assumption {loc} failed.\n{}", error.message());
                 AssumptionOutcome::Error {
                     def: a,

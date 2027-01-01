@@ -289,6 +289,9 @@ struct Inner {
     /// specification.
     tlc: Option<String>,
     origin: Option<ExprId>,
+    /// The node inside `origin` whose evaluation failed, where a library
+    /// operator wrapped the error of its argument.
+    innermost: Option<ExprId>,
     /// Whether TLC raises this as an `EvalException` (not wrapped by a Java
     /// override) rather than as a `TLCRuntimeException`.
     eval_exception: bool,
@@ -328,6 +331,7 @@ impl EvalError {
             message,
             tlc: None,
             origin: None,
+            innermost: None,
             eval_exception,
             exception_kind: None,
             refusal: Refusal::Other,
@@ -462,6 +466,13 @@ impl EvalError {
             ),
         )
         .with_tlc_text(tlc)
+        .inside(cause)
+    }
+
+    /// This error, raised where `cause` was.
+    fn inside(mut self, cause: &Self) -> Self {
+        self.0.innermost = cause.innermost();
+        self
     }
 
     /// This error, for which TLC says `text`.
@@ -681,6 +692,13 @@ impl EvalError {
     #[must_use]
     pub fn origin(&self) -> Option<ExprId> {
         self.0.origin
+    }
+
+    /// The innermost node known to have failed: [`Self::origin`], or a node
+    /// inside it when a library operator failed on an argument it evaluated.
+    #[must_use]
+    pub fn innermost(&self) -> Option<ExprId> {
+        self.0.innermost.or(self.0.origin)
     }
 
     /// Whether this is an evaluation error TLC also raises.
