@@ -130,7 +130,8 @@ license = "MIT"
 layout = "examples-manifest"
 
 # Symmetry over model values inside set keys, and the neighboring symbolic
-# symmetry and whole-value cases, graded against the pinned TLC.
+# symmetry and whole-value cases, and many steps with one effect, graded
+# against the pinned TLC.
 [[corpus]]
 id = "symbolic-symmetry"
 path = "conformance/corpus/symbolic-symmetry"

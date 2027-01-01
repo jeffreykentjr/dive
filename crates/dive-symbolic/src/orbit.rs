@@ -40,7 +40,7 @@ use crate::value::{Atom, Function, Members, Value};
 type Occurrences = HashMap<Bdd, BigUint>;
 
 #[derive(Default)]
-struct Orbit {
+pub(crate) struct Orbit {
     initial: RefCell<Occurrences>,
 }
 

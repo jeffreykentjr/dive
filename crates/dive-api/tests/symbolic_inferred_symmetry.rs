@@ -110,6 +110,57 @@ fn an_asymmetric_step_out_of_the_layout_is_refused() -> Checked {
     )
 }
 
+/// Every process can take the free slot, but one of them in more ways: TLC
+/// counts all these steps, so the number of steps generated is not
+/// symmetric.
+#[test]
+fn an_asymmetric_number_of_steps_is_refused() -> Checked {
+    let step = "x' = x /\\ owner = none /\\ owner' = One";
+    // Both sides of the disjunction hold: `\A` gives the step twice at once.
+    let repeated = format!(
+        "(\\A i \\in {{1}} : owner = none \\/ none = owner) /\\ {step}\n        \
+         \\/ \\E q \\in P : q # One /\\ x' = x /\\ owner = none /\\ owner' = q"
+    );
+    for (name, step) in [("twice", step), ("repeated", &repeated)] {
+        asymmetric(
+            name,
+            "x = 0 /\\ owner = none",
+            step,
+            "x = 0",
+            "asymmetric action witnesses",
+        )?;
+    }
+    Ok(())
+}
+
+/// The owner flips `x` through one step or the other, depending on who it is.
+/// A permutation takes neither guard to a guard of the model, but every
+/// state keeps its one step.
+#[test]
+fn a_step_split_between_processes_is_symmetric() -> Checked {
+    let module = "---- MODULE Model ----\nEXTENDS Integers, TLC\nCONSTANTS P, a, b, c, none\n\
+                  VARIABLES x, owner\nInit == x = 0 /\\ owner = none\n\
+                  Next == \\/ owner = none /\\ x' = x /\\ \\E p \\in P : owner' = p\n        \
+                  \\/ owner = a /\\ x' = 1 - x /\\ owner' = owner\n        \
+                  \\/ owner \\in {b, c} /\\ x' = 1 - x /\\ owner' = owner\n\
+                  Inv == x < 2\nSym == Permutations(P)\n====\n";
+    let cfg = "CONSTANTS\n a = a\n b = b\n c = c\n none = none\n P = {a, b, c}\nINIT Init\nNEXT Next\n\
+               INVARIANT Inv\nSYMMETRY Sym\nCHECK_DEADLOCK FALSE\n";
+    for (label, strategy) in [
+        ("symbolic", Strategy::Symbolic),
+        ("compiled", Strategy::compiled(1)),
+    ] {
+        let name = format!("split-{label}");
+        let (status, row) = symbolic_golden::strategy(&name, module, cfg, strategy)?;
+        assert_eq!(status, Status::Success, "{label}: {row:?}");
+        // The start, then an owner with either `x`. The first state has three
+        // steps, the others one.
+        assert_eq!(number(&row, "distinct"), Some(3), "{label}");
+        assert_eq!(number(&row, "generated"), Some(6), "{label}");
+    }
+    Ok(())
+}
+
 /// Only the invariant of one process has no value.
 #[test]
 fn an_asymmetric_failure_is_refused() -> Checked {

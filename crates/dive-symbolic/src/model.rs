@@ -834,6 +834,9 @@ pub struct Model {
     pub step_violations: Vec<crate::step_box::Violating>,
     /// The multiset of `action_effects`.
     pub effects: OrderedMap<(Bdd, Effect), u64>,
+    /// The action witnesses before they are merged, until the permutations of
+    /// a model that permutes values are proved.
+    pub(crate) witnesses: Option<Witnesses>,
     /// Ablation: one partition per effect.
     pub single_partition: bool,
     /// Under index symmetry, the bits of each permuted atom in a common
@@ -937,6 +940,7 @@ impl Model {
             init_properties: Vec::new(),
             step_violations: Vec::new(),
             effects: OrderedMap::new(),
+            witnesses: None,
             single_partition: false,
             roles: Vec::new(),
             effect_parts: None,
@@ -1286,6 +1290,10 @@ pub(crate) fn paired(
     }
     Ok(Some((manager.constant(true), both)))
 }
+
+/// The action witnesses of each effect: their guards, each with how many
+/// share it.
+pub(crate) type Witnesses = OrderedMap<Effect, OrderedMap<Bdd, u64>>;
 
 /// Refuses the first reason of `partials` whose states meet `states`.
 fn refuse_met(

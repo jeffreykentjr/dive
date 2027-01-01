@@ -29,7 +29,8 @@ use crate::dialect::{self, Dialect};
 use crate::error::{Coord, Error, require};
 use crate::input::Symmetry;
 use crate::limits::Limits;
-use crate::model::{Bits, Bound, Counts, Cx, Effect, Path};
+use crate::model::{Bits, Bound, Counts, Cx, Effect, Path, Witnesses};
+use crate::orbit::Orbit;
 use crate::ordered::OrderedMap;
 use crate::partition;
 use crate::path::InferredPathDialect;
@@ -89,6 +90,12 @@ impl Permuted {
                 .downcast_ref::<InferredPathDialect>()
                 .is_some_and(InferredPathDialect::permutes)
     }
+}
+
+/// Whether [`prove`] reads the bound model of `dialect`, which then keeps its
+/// action witnesses as they are.
+pub(crate) fn proves(dialect: &dyn Dialect) -> bool {
+    Permuted::permutes(dialect) || dialect.as_any().is::<Orbit>()
 }
 
 /// The configured group of a document, with the renaming of each element.
@@ -378,6 +385,7 @@ pub(crate) fn prove(
         };
         verify_generator(&mut cx, forward, reverse)?;
     }
+    cx.model.witnesses = None;
     Ok(permutations)
 }
 
@@ -746,15 +754,14 @@ fn verify_generator(cx: &mut Cx<'_>, forward: &Bits, reverse: &Bits) -> Result<(
         )?;
     }
 
-    let effects: Vec<((Bdd, Effect), u64)> = cx
-        .model
-        .effects
-        .iter()
-        .map(|(key, multiplicity)| (key.clone(), *multiplicity))
-        .collect();
+    let Some(witnesses) = cx.model.witnesses.clone() else {
+        return Err(Error::Bug(
+            "a permuted model without its action witnesses".to_owned(),
+        ));
+    };
     let variables: Vec<Bit> = cx.model.variables().collect();
-    let mut after: OrderedMap<Effect, Vec<(Bdd, u64)>> = OrderedMap::new();
-    for ((guard, update), multiplicity) in effects {
+    let mut after = Witnesses::new();
+    for (update, guards) in witnesses.iter() {
         let change: Bits = update.iter().cloned().collect();
         let changed: HashSet<Var> = change.keys().map(|bit| bit.current()).collect();
         let substitution: Vec<(Bit, Bdd)> = update.iter().cloned().collect();
@@ -779,27 +786,63 @@ fn verify_generator(cx: &mut Cx<'_>, forward: &Bits, reverse: &Bits) -> Result<(
                 conjugate.insert(name, value);
             }
         }
-        let guard = back(cx, reverse, &guard)?;
-        let guard = cx.manager.and(&guard, &legal)?;
-        if !cx.manager.is_false(&guard) {
-            let effect = legal_effect(cx, &legal, &conjugate)?;
-            let layers = after.get_or_insert_with(effect, Vec::new);
-            witness_layers(cx, layers, &guard, multiplicity)?;
+        let effect = legal_effect(cx, &legal, &conjugate)?;
+        for (guard, copies) in guards {
+            let guard = back(cx, reverse, guard)?;
+            let guard = cx.manager.and(&guard, &legal)?;
+            if !cx.manager.is_false(&guard) {
+                partition::add_witnesses(&mut after, &effect, guard, *copies);
+            }
         }
     }
     // The witnesses are compared on the legal states too: a guard such as
     // `f[x] < 2` reads `f` at a padding code of `x` outside them.
-    let mut before: OrderedMap<Effect, Vec<(Bdd, u64)>> = OrderedMap::new();
-    for ((guard, update), multiplicity) in cx.model.effects.clone().iter() {
-        let guard = cx.manager.and(guard, &legal)?;
-        if !cx.manager.is_false(&guard) {
-            let change: Bits = update.iter().cloned().collect();
-            let effect = legal_effect(cx, &legal, &change)?;
-            let layers = before.get_or_insert_with(effect, Vec::new);
-            witness_layers(cx, layers, &guard, *multiplicity)?;
+    let mut before = Witnesses::new();
+    for (update, guards) in witnesses.iter() {
+        let change: Bits = update.iter().cloned().collect();
+        let effect = legal_effect(cx, &legal, &change)?;
+        for (guard, copies) in guards {
+            let guard = cx.manager.and(guard, &legal)?;
+            if !cx.manager.is_false(&guard) {
+                partition::add_witnesses(&mut before, &effect, guard, *copies);
+            }
         }
     }
-    require(after == before, "asymmetric action witnesses")
+    require(
+        same_witnesses(cx, &after, &before)?,
+        "asymmetric action witnesses",
+    )
+}
+
+/// Whether each effect has the same number of enabled witnesses in every
+/// state on both sides. A renaming mostly takes one guard to another, so the
+/// guards both sides have are left out first. Only the rest are counted state
+/// by state, which can need a diagram far larger than the guards.
+fn same_witnesses(cx: &mut Cx<'_>, after: &Witnesses, before: &Witnesses) -> Result<bool, Error> {
+    let none = OrderedMap::new();
+    let lost = before.keys().filter(|effect| !after.contains_key(effect));
+    for effect in after.keys().chain(lost) {
+        let renamed = after.get(effect).unwrap_or(&none);
+        let own = before.get(effect).unwrap_or(&none);
+        if extra_layers(cx, renamed, own)? != extra_layers(cx, own, renamed)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The [`witness_layers`] of the witnesses `guards` has beyond `others`.
+fn extra_layers(
+    cx: &mut Cx<'_>,
+    guards: &OrderedMap<Bdd, u64>,
+    others: &OrderedMap<Bdd, u64>,
+) -> Result<Vec<(Bdd, u64)>, Error> {
+    let mut layers = Vec::new();
+    for (guard, copies) in guards {
+        let extra = copies.saturating_sub(others.get(guard).copied().unwrap_or(0));
+        witness_layers(cx, &mut layers, guard, extra)?;
+    }
+    Ok(layers)
 }
 
 /// The identity of `change` on the legal states: each bit keeps its value

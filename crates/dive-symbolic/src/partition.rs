@@ -21,8 +21,9 @@ use dive_bdd::Var;
 
 use crate::bdd::{Bdd, Bit};
 use crate::error::Error;
-use crate::model::{Bits, Cx, Effect, Parts};
+use crate::model::{Bits, Cx, Effect, Parts, Witnesses};
 use crate::ordered::OrderedMap;
+use crate::symmetry::permuted;
 
 /// The name of `bit` as the Python engine spells it.
 fn bit_name(bit: Bit) -> String {
@@ -75,7 +76,8 @@ pub struct Update {
 /// Merges the enumerated witnesses into the model's `action_effects` and
 /// `effects`: witnesses with the same change, keyed by its bits in the
 /// string order of their names, share a guard when their guards are
-/// disjoint, first fit first.
+/// disjoint, first fit first. A model whose permutations are to be proved also
+/// keeps them as they are.
 ///
 /// # Errors
 ///
@@ -84,6 +86,7 @@ pub fn merge(cx: &mut Cx<'_>, updates: Vec<Update>) -> Result<(), Error> {
     // Each group holds runs of equal guards, so that equal witnesses are
     // placed together, where one at a time would put them.
     let mut merged: OrderedMap<Effect, Vec<(Bdd, u64)>> = OrderedMap::new();
+    let mut witnesses = permuted::proves(cx.dialect).then(Witnesses::new);
     for Update {
         guard,
         change,
@@ -92,6 +95,9 @@ pub fn merge(cx: &mut Cx<'_>, updates: Vec<Update>) -> Result<(), Error> {
     {
         cx.manager.check()?;
         let key = effect(&change);
+        if let Some(witnesses) = &mut witnesses {
+            add_witnesses(witnesses, &key, guard.clone(), copies);
+        }
         let group = merged.get_or_insert_with(key, Vec::new);
         // A new guard is appended only when it overlaps every earlier
         // guard. Unions can only grow them, so any two entries still
@@ -145,7 +151,16 @@ pub fn merge(cx: &mut Cx<'_>, updates: Vec<Update>) -> Result<(), Error> {
     }
     cx.model.action_effects = action_effects;
     cx.model.effects = effects;
+    cx.model.witnesses = witnesses;
     Ok(())
+}
+
+/// Adds `copies` witnesses with this `guard` and `effect`.
+pub(crate) fn add_witnesses(witnesses: &mut Witnesses, effect: &Effect, guard: Bdd, copies: u64) {
+    let count = witnesses
+        .get_or_insert_with(Rc::clone(effect), OrderedMap::new)
+        .get_or_insert_with(guard, || 0);
+    *count = count.saturating_add(copies);
 }
 
 /// The partitions of one effect, in image order. Each groups the
