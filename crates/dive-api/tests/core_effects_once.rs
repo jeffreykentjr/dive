@@ -127,6 +127,26 @@ fn the_set_of_a_membership_test_is_evaluated_once() {
     }
 }
 
+/// An effect before an open comparison happens once whatever TLA+ leaves open.
+#[test]
+fn an_effect_before_an_open_operand_happens_once() {
+    let raise = "TLCSet(1, TLCGet(1) + 1)";
+    for claim in [
+        format!("(IF {raise} THEN 1 = TRUE ELSE FALSE) \\/ TRUE"),
+        format!("({raise} /\\ 1 = TRUE) \\/ TRUE"),
+    ] {
+        let (verdict, report) = check(&counted(&claim, 1));
+        assert_eq!(verdict, "success", "{claim}: {report}");
+        for wrong in [counted(&claim, 0), counted(&claim, 2)] {
+            let (verdict, report) = check(&wrong);
+            assert_eq!(verdict, "unsupported", "{wrong}: {report}");
+        }
+    }
+    // Here it depends on the reading whether the effect happens.
+    let (verdict, report) = check(&format!("(IF 1 = TRUE THEN {raise} ELSE FALSE) \\/ TRUE"));
+    assert_eq!(verdict, "unsupported", "{report}");
+}
+
 /// Wherever the set of an effect stands, no wrong count passes.
 #[test]
 fn an_effect_beside_an_open_equality_never_gives_a_wrong_count() {
@@ -191,18 +211,22 @@ fn an_effect_after_an_open_operand_is_refused_by_name() {
     assert_eq!(verdict, "success", "{report}");
 }
 
+const REPLACED: &str = "CONSTANTS K <- Acts\nF <- ActsOn\nOwn <- Acts\nToString <- ActsOn";
+
+/// Definitions with the body `body` that [`REPLACED`] gives to other names.
+fn replacing(body: &str) -> String {
+    format!(
+        "CONSTANTS K, F(_)\nOwn == {{}}\nActs == {body}\nActsOn(v) == {body}\n\
+         Through(v) == F(v)"
+    )
+}
+
 /// The configuration gives a constant, an operator of the module or a standard
 /// operator a definition with an effect. The module shows no effect where the
 /// name is used; the check and the replay see it all the same.
 #[test]
 fn an_effect_behind_a_replaced_name_is_seen() {
-    let definitions = |body: &str| {
-        format!(
-            "CONSTANTS K, F(_)\nOwn == {{}}\nActs == {body}\nActsOn(v) == {body}\n\
-             Through(v) == F(v)"
-        )
-    };
-    let lines = "CONSTANTS K <- Acts\nF <- ActsOn\nOwn <- Acts\nToString <- ActsOn";
+    let (definitions, lines) = (replacing, REPLACED);
 
     // `K` takes its value at start-up, where the register is not set yet.
     let raised = definitions(&raising("{}")).replace("K, ", "");
@@ -259,9 +283,13 @@ fn an_effect_behind_a_replaced_name_is_seen() {
             }
         }
     }
+}
 
-    // The effect happened beside an open equality, in an operand that the
-    // other operand would decide past.
+/// Before an open equality the effect of such a name happens once, and the
+/// other operand decides. After one, whether it happens is open.
+#[test]
+fn a_replaced_name_acts_once_before_an_open_equality() {
+    let (definitions, lines) = (replacing, REPLACED);
     for effect in ["TLCSet(1, 1)", "PrintT(1)", "RandomElement({TRUE})"] {
         let acting = definitions(effect);
         for name in [effect, "K", "F(x)", "Own", "ToString(x)", "Through(x)"] {
@@ -275,6 +303,24 @@ fn an_effect_behind_a_replaced_name_is_seen() {
                 format!("({name} => {{TRUE, 1}} # {{TRUE}}) \\/ x < 5"),
             ] {
                 let (verdict, report) = check_with(&acting, lines, &claim);
+                let validation = replay(&acting, lines, &claim);
+                // The search takes no draw in an invariant.
+                let answer = if effect.starts_with("Random") {
+                    "unsupported"
+                } else {
+                    "success"
+                };
+                assert_eq!(verdict, answer, "{effect}, {claim}: {report}");
+                assert!(
+                    matches!(validation, Validation::Invalid(_)),
+                    "{effect}, {claim}: {validation:?}"
+                );
+            }
+            for claim in [
+                format!("({{TRUE, 1}} = {{TRUE}} /\\ {name}) \\/ x < 5"),
+                format!("({{TRUE, 1}} = {{TRUE}} => {name}) \\/ x < 5"),
+            ] {
+                let (verdict, report) = check_with(&acting, lines, &claim);
                 assert_eq!(verdict, "unsupported", "{effect}, {claim}: {report}");
                 let validation = replay(&acting, lines, &claim);
                 assert!(
@@ -282,6 +328,18 @@ fn an_effect_behind_a_replaced_name_is_seen() {
                     "{effect}, {claim}: {validation:?}"
                 );
             }
+        }
+    }
+    // `K` takes its value at start-up, where the register is not set yet.
+    let raised = definitions("TLCSet(1, TLCGet(1) + 1)").replace("K, ", "");
+    let without_k = lines.replace("K <- Acts\n", "");
+    for name in ["F(x)", "Own", "ToString(x)", "Through(x)"] {
+        let claim = format!("({name} /\\ {{TRUE, 1}} = {{TRUE}}) \\/ TRUE");
+        let (verdict, report) = check_with(&raised, &without_k, &counted(&claim, 1));
+        assert_eq!(verdict, "success", "{claim}: {report}");
+        for wrong in [counted(&claim, 0), counted(&claim, 2)] {
+            let (verdict, report) = check_with(&raised, &without_k, &wrong);
+            assert_eq!(verdict, "unsupported", "{wrong}: {report}");
         }
     }
 }

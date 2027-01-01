@@ -1189,7 +1189,7 @@ impl Machine {
     /// Evaluation errors, or a non-boolean result.
     pub fn eval_bool(&mut self, code: &Code, p: P) -> Result<bool, Error> {
         let v = self.eval(code, p).map_err(Error::must_be_boolean)?;
-        bool_of(v)
+        bool_of(v).or_else(|e| crate::eq3::reading_boolean(&self.heap, v).ok_or(e))
     }
 
     /// Evaluates a node and normalizes the result.
@@ -2775,7 +2775,7 @@ impl Machine {
                 .settle_jointly(e, member, |_, b| {
                     if b { "TRUE" } else { "FALSE" }.to_owned()
                 })
-                .map_err(Error::failing),
+                .map_err(Error::unproven),
             r => r,
         }
     }
@@ -4900,15 +4900,32 @@ impl Machine {
         let proven = error.is_boolean() && passes_on(code, p);
         let mut compound = false;
         let mut boolean = true;
-        let (verdict, met) = self.under_readings(
+        // Whether a reading makes another value a Boolean.
+        let mut identified = false;
+        let (mut verdict, mut met) = self.under_readings(
             |m| {
                 let h = m.eval_scalar(code, p)?;
-                boolean &= h.tag() == crate::handle::Tag::Bool;
+                let b = crate::eq3::reading_boolean(&m.heap, h);
+                boolean &= b.is_some();
+                identified |= b.is_some() && h.as_bool().is_none();
                 compound |= h.is_empty();
                 Ok(h)
             },
             shown_scalar,
         )?;
+        if boolean && identified {
+            let asked = self.under_readings(
+                |m| {
+                    let h = m.eval_scalar(code, p)?;
+                    Ok(crate::eq3::reading_boolean(&m.heap, h).map_or(h, Handle::bool))
+                },
+                shown_scalar,
+            )?;
+            // Where a reading fails, the two values found stay two.
+            if asked.1.fails == Fails::No && !asked.1.refused {
+                (verdict, met) = asked;
+            }
+        }
         let settled = match verdict {
             dive_value::readings::Verdict::Error(Failure(e)) => Err(e),
             _ if compound => Err(error),
@@ -6108,10 +6125,10 @@ struct Met {
 /// Whether a node gives a Boolean under every reading if the error of its open
 /// result says so ([`Error::boolean`]). The forms it was compiled from decide
 /// ([`dive_ir::certain::passes_on`]), and the node must evaluate its operands
-/// as they do. A node with an effect does not: it may have been left out.
+/// as they do. An effect that an open operand may leave out is refused, and so
+/// the operand with it says nothing.
 fn passes_on(code: &Code, p: P) -> bool {
     code.certain.passes_on(p)
-        && !code.certain.impure(p)
         && matches!(
             code.nodes.get(p as usize),
             Some(
@@ -6149,18 +6166,18 @@ fn shown_scalar(m: &Machine, h: Handle) -> String {
     crate::eq3::show(&m.heap, h)
 }
 
-/// The error `e` of the node `p`. An effect of an open node may have happened
-/// never or twice, which stops the evaluation around it too.
+/// The error `e` of the node `p`. An open node that gives a Boolean under every
+/// reading had its effects once. Another one may be evaluated again, as the set
+/// of a membership test is, so nothing around it decides past its effect.
 fn after_effect(code: &Code, p: P, e: Error) -> Error {
-    if !crate::eq3::is_open(&e) || !code.acts(p) {
+    if !crate::eq3::is_open(&e) || e.is_boolean() || !code.acts(p) {
         return e;
     }
-    // A call was not settled either.
     match code.nodes.get(p as usize) {
-        Some(Node::Lib { op, .. }) if op.impure() => crate::eq3::undecided_after(&e),
-        _ => e,
+        // A call was not settled.
+        Some(Node::Lib { op, .. }) if op.impure() => crate::eq3::undecided_after(&e).failing(),
+        _ => e.unproven(),
     }
-    .failing()
 }
 
 /// The open operands of a strong-Kleene connective or quantifier

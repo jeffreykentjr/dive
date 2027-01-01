@@ -54,6 +54,14 @@ fn gives_boolean(operand: &Result<Ev>) -> bool {
     }
 }
 
+/// `ev` where a Boolean is asked for ([`crate::eq3::as_boolean`]).
+fn as_boolean(ev: Ev) -> Ev {
+    match ev {
+        Ev::V(v) => Ev::V(crate::eq3::as_boolean(v)),
+        ev @ Ev::F(_) => ev,
+    }
+}
+
 /// Whether readings compare `value` ([`Core::settle_node`]).
 fn is_scalar(value: &Value) -> bool {
     matches!(
@@ -218,12 +226,19 @@ impl Core {
     pub(crate) fn eval(self: &Arc<Self>, env: &mut Env, st: &St, e: ExprId) -> Result<Ev> {
         self.eval_settled(env, st, e).map_err(|error| {
             if !crate::eq3::is_open(&error)
+                || error.is_boolean()
                 || !self.ir.node(e).effects.intersects(dive_ir::Effects::ACTS)
             {
                 return error;
             }
-            // Its effect may have happened never or twice.
-            error.failing()
+            // One that gives a Boolean under every reading had its effects
+            // once. Another one may be evaluated again, so nothing around it
+            // decides past its effect.
+            if self.acting_call(e) {
+                error.failing()
+            } else {
+                error.unproven()
+            }
         })
     }
 
@@ -256,20 +271,26 @@ impl Core {
         }
     }
 
-    /// Whether `e` applies a library operator with an effect.
-    fn impure_call(&self, e: ExprId) -> bool {
+    /// The library operator that `e` applies.
+    fn called(&self, e: ExprId) -> Option<dive_ir::StdOp> {
         let Expr::Apply { callee, .. } = self.ir.expr(e) else {
-            return false;
+            return None;
         };
         match callee {
-            OpRef::Std(op) => op.impure(),
-            OpRef::Def(d) => self
-                .ir
-                .def(self.redirect(*d))
-                .std
-                .is_some_and(dive_ir::StdOp::impure),
-            _ => false,
+            OpRef::Std(op) => Some(*op),
+            OpRef::Def(d) => self.ir.def(self.redirect(*d)).std,
+            _ => None,
         }
+    }
+
+    /// Whether `e` applies a library operator with an effect.
+    fn impure_call(&self, e: ExprId) -> bool {
+        self.called(e).is_some_and(dive_ir::StdOp::impure)
+    }
+
+    /// Whether `e` applies one that does more than read a register.
+    fn acting_call(&self, e: ExprId) -> bool {
+        self.called(e).is_some_and(dive_ir::StdOp::acts)
     }
 
     /// A node whose value depends on an equality TLA+ leaves open, settled
@@ -295,12 +316,28 @@ impl Core {
         let proven = error.is_boolean() && self.passes_on(env, e);
         let mut compound = false;
         let mut boolean = true;
-        let (verdict, met) = self.under_readings(|| {
+        // Whether a reading makes another value a Boolean.
+        let mut identified = false;
+        let (mut verdict, mut met) = self.under_readings(|| {
             let value = self.eval_scalar(&mut env.clone(), st, e)?;
-            boolean &= matches!(value, Value::Bool(_));
+            if !matches!(value, Value::Bool(_)) {
+                let same = matches!(crate::eq3::as_boolean(value.clone()), Value::Bool(_));
+                boolean &= same;
+                identified |= same;
+            }
             compound |= !is_scalar(&value);
             Ok(value)
         })?;
+        if boolean && identified {
+            let asked = self.under_readings(|| {
+                let value = self.eval_scalar(&mut env.clone(), st, e)?;
+                Ok(crate::eq3::as_boolean(value))
+            })?;
+            // Where a reading fails, the two values found stay two.
+            if asked.1.fails == Fails::No && !asked.1.refused {
+                (verdict, met) = asked;
+            }
+        }
         let settled = match verdict {
             dive_value::readings::Verdict::Error(Failure(e)) => Err(e),
             _ if compound => Err(error),
@@ -328,12 +365,10 @@ impl Core {
     }
 
     /// Whether `e` gives a Boolean under every reading if the error of its
-    /// open result says so ([`EvalError::boolean`]). An expression with an
-    /// effect does not: the effect may have been left out.
+    /// open result says so ([`EvalError::boolean`]). An effect that an open
+    /// operand may leave out is refused, and so the operand with it says
+    /// nothing.
     fn passes_on(&self, env: &Env, e: ExprId) -> bool {
-        if self.ir.node(e).effects.intersects(dive_ir::Effects::IMPURE) {
-            return false;
-        }
         match dive_ir::certain::passes_on(&self.ir, self, e) {
             PassesOn::No => false,
             PassesOn::Yes => true,
@@ -671,7 +706,8 @@ impl Core {
         e: ExprId,
         msg: impl FnOnce(&Self, &'static str) -> EvalError,
     ) -> Result<bool> {
-        match self.eval(env, st, e).map_err(EvalError::must_be_boolean)? {
+        let value = self.eval(env, st, e).map_err(EvalError::must_be_boolean)?;
+        match as_boolean(value) {
             Ev::V(Value::Bool(b)) => Ok(b),
             other => Err(msg(self, self.kind_of(&other))),
         }
@@ -911,7 +947,7 @@ impl Core {
             Expr::Not(a) => {
                 // OPCODE_lnot
                 let v = self.eval(env, st, *a)?;
-                match v {
+                match as_boolean(v) {
                     Ev::V(Value::Bool(b)) => Ok(Ev::V(Value::Bool(!b))),
                     other => Err(EvalError::general(format!(
                         "Attempted to apply the operator ~ to a non-boolean\n({})\n{}",
@@ -971,14 +1007,13 @@ impl Core {
                     // The other side may still fail.
                     Err(error) if error.is_boolean() => {
                         // An effect there would depend on what TLA+ leaves open.
-                        let pure = !ir.node(*b).effects.intersects(dive_ir::Effects::IMPURE);
-                        let boolean = pure && gives_boolean(&self.eval(env, st, *b));
-                        return Err(error.boolean(boolean));
+                        let other = crate::eq3::in_open_branch(|| self.eval(env, st, *b));
+                        return Err(error.boolean(gives_boolean(&other)));
                     }
                     p => p?,
                 };
                 let q = self.eval(env, st, *b)?;
-                match (p, q) {
+                match (as_boolean(p), as_boolean(q)) {
                     (Ev::V(Value::Bool(p)), Ev::V(Value::Bool(q))) => {
                         Ok(Ev::V(Value::Bool(p == q)))
                     }
@@ -2628,17 +2663,17 @@ impl Core {
         let cond = open
             .error()
             .unwrap_or_else(|| EvalError::bug("an open condition without an error"));
+        let (x, y) = crate::eq3::in_open_branch(|| (self.eval(env, st, a), self.eval(env, st, b)));
         // An effect in a branch would depend on which branch TLA+ leaves
-        // open: refuse before either runs. Core refuses the same.
-        if [a, b]
-            .iter()
-            .any(|&x| self.ir.node(x).effects.intersects(dive_ir::Effects::IMPURE))
-        {
-            return Err(EvalError::unsupported(
-                "effect-in-unspecified-branch: an operator with an effect in a branch of an IF whose condition TLA+ leaves unspecified",
-            ));
+        // open: the refusal stands, before any effect ran. Core refuses the
+        // same.
+        for r in [&x, &y] {
+            if let Err(error) = r
+                && crate::eq3::is_effect_in_open_branch(error)
+            {
+                return Err(error.clone());
+            }
         }
-        let (x, y) = (self.eval(env, st, a), self.eval(env, st, b));
         let boolean = cond.is_boolean() && gives_boolean(&x) && gives_boolean(&y);
         let cond = cond.boolean(boolean);
         let value = |ev: Result<Ev>| self.force_fcn(ev?);
