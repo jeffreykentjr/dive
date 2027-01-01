@@ -126,6 +126,67 @@ fn a_key_of_another_kind_refutes_no_violation_and_shows_none() -> TestResult {
     Ok(())
 }
 
+/// An `EXCEPT` of a computed function at a key that may be one of its keys,
+/// where the value is the same in every reading (#3020). The comparison with
+/// the key is the first one that is open.
+#[test]
+fn an_update_that_no_reading_sees_is_confirmed() -> TestResult {
+    let mut claims = Vec::new();
+    for (k, l) in [
+        (r#""a""#, "1"),
+        ("{}", "1"),
+        ("TRUE", "1"),
+        (r#"<<"a", 2>>"#, "<<2, \"a\">>"),
+        (r#"{"a"}"#, "{1}"),
+    ] {
+        for function in [
+            format!("({k} :> 4)"),
+            format!("SetToBag({{{k}}})"),
+            format!("(({k} :> 4) @@ ({k} :> 5))"),
+        ] {
+            claims.extend([
+                format!("[{function} EXCEPT ![{l}] = 5][{k}] > 0"),
+                format!("[{function} EXCEPT ![{l}] = @ + 1][{k}] > 0"),
+                format!("[{function} EXCEPT ![{l}] = {function}[{k}]] = {function}"),
+                format!(r"{k} \in DOMAIN [{function} EXCEPT ![{l}] = 5]"),
+                format!("[{function} EXCEPT ![{l}] = 5, ![{k}] = 7][{k}] = 7"),
+            ]);
+        }
+    }
+    for l in ["1", "{}", "TRUE", "<<1>>"] {
+        claims.extend([
+            format!("[[a |-> 4] EXCEPT ![{l}] = 4].a = 4"),
+            format!("[[a |-> 4, b |-> 6] EXCEPT ![{l}] = 5].b > 1"),
+            format!("[[a |-> [b |-> 4]] EXCEPT !.a[{l}] = 5].a.b > 1"),
+        ]);
+    }
+    let mut wrong = Vec::new();
+    for claim in claims {
+        let fails = violates(&format!("~({claim})"), false)?;
+        // A function joined from two that share a key may be undecided.
+        let joined = claim.contains("@@") && matches!(fails, Validation::Unsupported(_));
+        if fails != Validation::Valid && !joined {
+            wrong.push(format!("~({claim}): {fails:?}"));
+        }
+        let holds = violates(&claim, false)?;
+        if !matches!(holds, Validation::Invalid(_)) && !joined {
+            wrong.push(format!("{claim}: {holds:?}"));
+        }
+        if holds == Validation::Valid {
+            wrong.push(format!("{claim} is shown violated"));
+        }
+        // TLC stops at the comparison.
+        for claim in [claim.clone(), format!("~({claim})")] {
+            let tlc = violates(&claim, true)?;
+            if tlc == Validation::Valid {
+                wrong.push(format!("{claim}: valid with TLC's comparisons"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
 /// Without the premise the result depends on the comparison: nothing is
 /// confirmed, neither the claim nor its opposite.
 #[test]
@@ -136,11 +197,39 @@ fn an_answer_that_depends_on_the_comparison_is_not_confirmed() -> TestResult {
         r#"[(1 :> 4) EXCEPT !["a"] = 5][1] = 5"#,
         r#"LET f[z \in {1}] == 4 IN [f EXCEPT !["a"] = 5][1] = 5"#,
         r#"[SetToBag({1, "a"}) EXCEPT !["a"] = 5][1] = 5"#,
+        r#"[("a" :> 4) EXCEPT ![1] = 5]["a"] = 5"#,
+        r#"[("a" :> 4) EXCEPT ![1] = 5]["a"] = 4"#,
+        r#"[SetToBag({"a"}) EXCEPT ![1] = 5]["a"] = 5"#,
+        "[[a |-> 4] EXCEPT ![1] = 5].a = 5",
+        r#"("a" :> 4)[1] = 4"#,
+        "[a |-> 4][1] = 4",
     ] {
         for tlc in [false, true] {
             for claim in [claim.to_owned(), format!("~({claim})")] {
                 let read = violates(&claim, tlc)?;
                 assert_ne!(read, Validation::Valid, "{claim}, tlc {tlc}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A function read where TLA+ does not say whether it has a value: the
+/// replay names the open comparison and does not refute the violation with
+/// TLC's error.
+#[test]
+fn a_read_at_an_open_key_names_the_open_comparison() -> TestResult {
+    for function in [r#"("a" :> 4)"#, r#"SetToBag({"a"})"#, "[a |-> 4]"] {
+        for key in ["1", "{}", "TRUE", "<<1>>"] {
+            let claim = format!("({function}[{key}] = 4) => x = 0");
+            for claim in [claim.clone(), format!("~({claim})")] {
+                let read = violates(&claim, false)?;
+                let open = match &read {
+                    Validation::Unsupported(why) => why.contains("unspecified"),
+                    Validation::Invalid(failure) => failure.detail.contains("unspecified"),
+                    _ => false,
+                };
+                assert!(open, "{claim}: {read:?}");
             }
         }
     }
