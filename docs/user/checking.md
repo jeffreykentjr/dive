@@ -445,7 +445,9 @@ below holds in both profiles.
   no call reaches a nested `ENABLED` or composition.
 - In the default profile, a single closed `ENABLED` action may use renamed
   variables if each maps directly and consistently to a distinct root
-  variable. Primed arguments and local definitions see the current candidate
+  variable. The instance can also give constants a value, as in
+  `INSTANCE Y WITH x <- n, L <- 2`, also from a parameter of the instance.
+  Primed arguments and local definitions see the current candidate
   ([D-027](../tlc-differences.md#d-027-hidden-successors-in-enabled)).
   `--compat=tlc` still refuses these renamed queries.
 - Core refuses other hidden variable mappings, instance queries inside

@@ -78,6 +78,8 @@ mod symbolic_domain;
 mod symbolic_empty_products;
 #[path = "../symbolic_enabled_arguments.rs"]
 mod symbolic_enabled_arguments;
+#[path = "../symbolic_enabled_constants.rs"]
+mod symbolic_enabled_constants;
 #[path = "../symbolic_enabled_init.rs"]
 mod symbolic_enabled_init;
 #[path = "../symbolic_enabled_prime.rs"]
