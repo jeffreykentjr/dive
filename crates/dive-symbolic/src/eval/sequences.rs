@@ -6,14 +6,14 @@
 //! A partial operator refuses by name when an alternative it cannot apply
 //! to is live, whatever guards the expression: `Head` and `Tail` of the
 //! empty sequence, and `SubSeq` outside the sequence. `SequencesExt`'s
-//! `IsPrefix` reads as its definition. `Seq(S)` is an
+//! `IsPrefix` gives what its definition gives. `Seq(S)` is an
 //! unbounded set: membership in it is decided element by element
 //! ([`membership`]), and any other use of it is refused.
 //!
 //! Ported in step with `scripts/symbolic/engine.py` (`sequence` and the
 //! `SelectSeq` arm of `eval`).
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::rc::Rc;
 
 use dive_ir::{Arg, OpRef, StdOp};
@@ -577,7 +577,8 @@ pub(super) fn contains(cx: &mut Cx<'_>, name: &str, args: &[Value]) -> Result<Va
 /// `Len(s) <= Len(t) /\ SubSeq(s, 1, Len(s)) = SubSeq(t, 1, Len(s))`.
 /// `SubSeq(s, 1, Len(s))` is `s`, and the prefix of `t` is read only where
 /// it fits, as the conjunction reads its right side only where the left
-/// holds. The elements are compared by the evaluator's `=`.
+/// holds. The elements are compared by the evaluator's `=`. Operands that
+/// list their tuples take `prefix_tree`, with the same result.
 ///
 /// # Errors
 ///
@@ -587,6 +588,9 @@ pub fn is_prefix(cx: &mut Cx<'_>, name: &str, args: &[Value]) -> Result<Value, E
     let [s, t] = args else {
         return Err(Error::refusal(format!("standard operator arity: {name}")));
     };
+    if let Some(holds) = prefix_tree(cx, s, t)? {
+        return Ok(Value::Bool(holds));
+    }
     let short = apply(cx, StdOp::SequencesLen, name, std::slice::from_ref(s))?;
     let long = apply(cx, StdOp::SequencesLen, name, std::slice::from_ref(t))?;
     let Value::Bool(fits) =
@@ -607,6 +611,80 @@ pub fn is_prefix(cx: &mut Cx<'_>, name: &str, args: &[Value]) -> Result<Value, E
     })?;
     let equal = crate::dialect::same(cx, s, &prefix)?;
     Ok(Value::Bool(cx.manager.and(&fits, &equal)?))
+}
+
+/// [`is_prefix`] of two values that list their tuples: where `s` is a tuple
+/// that `t` starts with. The conditions of the alternatives of `t` are joined
+/// from the longest tuple down to its prefixes, each once, so the work grows
+/// with the number of alternatives and not with the pairs of them. `None` for
+/// any other operands, and for tuples that `=` may not compare.
+///
+/// # Errors
+///
+/// The size refusal; a stop.
+fn prefix_tree(cx: &mut Cx<'_>, s: &Value, t: &Value) -> Result<Option<Bdd>, Error> {
+    let s = super::records::tuple_of(cx, s.clone())?;
+    let t = super::records::tuple_of(cx, t.clone())?;
+    let (Value::Atom(short), Value::Atom(long)) = (&s, &t) else {
+        return Ok(None);
+    };
+    let tuples = |atom: &Atom| {
+        atom.0
+            .keys()
+            .all(|key| key.is_padding() || matches!(key, Key::Tuple(_)))
+    };
+    if !tuples(short) || !tuples(long) {
+        return Ok(None);
+    }
+    cx.limits.reading(&short.0)?;
+    cx.limits.reading(&long.0)?;
+    let mut wanted: BTreeMap<usize, Vec<(&[Key], &Bdd)>> = BTreeMap::new();
+    for (key, guard) in live(cx, short) {
+        if let Key::Tuple(items) = key {
+            wanted.entry(items.len()).or_default().push((items, guard));
+        }
+    }
+    let mut levels: BTreeMap<usize, OrderedMap<&[Key], Vec<Bdd>>> = BTreeMap::new();
+    for (key, guard) in live(cx, long) {
+        if let Key::Tuple(items) = key {
+            let level = levels.entry(items.len()).or_default();
+            level.insert(items.as_slice(), vec![guard.clone()]);
+        }
+    }
+    let Some(&least) = wanted.keys().next() else {
+        return Ok(Some(cx.manager.constant(false)));
+    };
+    let mut seen = ops::Comparison::default();
+    if seen.admit(short.0.keys()).is_err() {
+        return Ok(None);
+    }
+    let mut terms = Vec::new();
+    while let Some((length, level)) = levels.pop_last() {
+        if length < least {
+            break;
+        }
+        let mut starts: HashMap<&[Key], Bdd> = HashMap::new();
+        for (&items, guards) in level.iter() {
+            cx.manager.check()?;
+            if wanted.contains_key(&length) && seen.admit([&Key::Tuple(items.to_vec())]).is_err() {
+                return Ok(None);
+            }
+            let guard = cx.manager.any(guards)?;
+            if let Some((_, parent)) = items.split_last() {
+                let above = levels.entry(length - 1).or_default();
+                above
+                    .get_or_insert_with(parent, Vec::new)
+                    .push(guard.clone());
+            }
+            starts.insert(items, guard);
+        }
+        for (items, guard) in wanted.get(&length).into_iter().flatten() {
+            if let Some(start) = starts.get(items) {
+                terms.push(cx.manager.and(guard, start)?);
+            }
+        }
+    }
+    Ok(Some(cx.manager.any(&terms)?))
 }
 
 /// [`apply`] with a structural sequence operand: `Len`, `Head`, `Tail` and
