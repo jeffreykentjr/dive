@@ -64,7 +64,7 @@ pub(crate) use unexpanded::size as choices;
 
 use std::rc::Rc;
 
-use dive_ir::{Arg, BuiltinOp, Expr, ExprId, Level, OpRef, QuantKind};
+use dive_ir::{Arg, BuiltinOp, Expr, ExprId, JunctionKind, Level, OpRef, QuantKind};
 
 use crate::bdd::Bdd;
 use crate::dialect::{self, EmitBranch};
@@ -290,6 +290,26 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
     {
         return yield_guard(cx, call, emit);
     }
+    // So is one that reads the next state: TLC evaluates the conjuncts that
+    // are left, whatever their form. Only the forms that would branch are
+    // read here; the others are one witness in the walk below.
+    let complete = call.action_conjunct && assigned.len() == cx.model.names.len();
+    if !call.init
+        && complete
+        && cx.model.query == 0
+        && matches!(
+            node.expr,
+            Expr::Junction {
+                kind: JunctionKind::Or,
+                ..
+            } | Expr::Quant {
+                kind: QuantKind::Forall | QuantKind::Exists,
+                ..
+            }
+        )
+    {
+        return yield_guard(cx, call, emit);
+    }
     // A configuration replacement supplies its definition to the walk in
     // both Init and Next. Once the state is complete it is just one test.
     if let Some(def) = ir.walked(call.expr)
@@ -450,11 +470,14 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         }
     }
     // What this refuses could count several witnesses, which `ENABLED` does
-    // not count. Once `Init` has assigned every variable, TLC reads the rest
-    // of it as one test, and so does this.
-    let complete = call.init
-        && assigned.len() == cx.model.names.len()
-        && matches!(node.level, Level::Constant | Level::State);
+    // not count. Once every variable has a value, TLC reads the rest as one
+    // test, and so does this.
+    let complete = if call.init {
+        assigned.len() == cx.model.names.len()
+            && matches!(node.level, Level::Constant | Level::State)
+    } else {
+        complete
+    };
     if cx.model.query == 0 && !complete {
         admit_guard(ir, node)?;
     }
