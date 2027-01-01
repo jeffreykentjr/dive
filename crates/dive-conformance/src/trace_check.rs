@@ -495,20 +495,64 @@ fn validated(
         }
         _ => doc.ending.is_some() && doc.ending == reported,
     };
-    if !matching {
-        return TraceCheck::refuted(format!(
+    let mismatch = || {
+        format!(
             "the counterexample claims {:?}, but the result reports {reported:?}",
             doc.ending
-        ));
+        )
+    };
+    if !matching {
+        if !claims_printed_error(&doc, result) {
+            return TraceCheck::refuted(mismatch());
+        }
+        // Only the validated word shows that the claim is the printed error.
+        let check = word_check(spec, &doc, golden, simulated, attributed);
+        return if check.validated {
+            check
+        } else {
+            TraceCheck::refuted(format!("{}; {}", mismatch(), check.detail))
+        };
     }
+    word_check(spec, &doc, golden, simulated, attributed)
+}
+
+/// Whether `doc` claims the error that TLC prints first, where the report
+/// names the class TLC ends with and says that this class is not proved.
+///
+/// TLC prints a general error (1000), evaluates it again, and ends with 2103.
+/// The two codes describe one error. A proved report claims both, and is
+/// compared above.
+fn claims_printed_error(doc: &TraceDoc, result: &OracleResult) -> bool {
+    let ec = match &doc.ending {
+        Some(Ending::NextStateError { ec, endpoint }) if endpoint.deciding_code().is_none() => ec,
+        Some(Ending::EvaluationError { ec, .. }) => ec,
+        _ => return false,
+    };
+    result.verdict_code == Some(2103)
+        && result
+            .native_unverified_class
+            .as_ref()
+            .and_then(|class| class.reported)
+            .and_then(crate::tlc::codes::ec_name)
+            == Some(ec.as_str())
+}
+
+/// The independent validation of a document whose claim is the result's.
+fn word_check(
+    spec: &SpecModel,
+    doc: &TraceDoc,
+    golden: &OracleResult,
+    simulated: bool,
+    attributed: Option<String>,
+) -> TraceCheck {
     // A simulation's deadlock is the simulator's: no successor of the last
     // state that every constraint admits.
     let read = if simulated && doc.ending == Some(Ending::Deadlock) {
-        spec.try_validate_sample(&doc)
+        spec.try_validate_sample(doc)
             .map(|report| (report, None))
             .map_err(|error| error.to_string())
     } else {
-        spec.try_read(&doc).map_err(|error| error.to_string())
+        spec.try_read(doc).map_err(|error| error.to_string())
     };
     let (report, trace) = match read {
         Ok(read) => read,
@@ -869,3 +913,7 @@ mod control_mode_tests {
 #[cfg(test)]
 #[path = "trace_check_search_tests.rs"]
 mod search_tests;
+
+#[cfg(test)]
+#[path = "trace_check_printed_tests.rs"]
+mod printed_tests;

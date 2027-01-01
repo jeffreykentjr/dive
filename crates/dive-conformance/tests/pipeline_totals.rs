@@ -15,7 +15,7 @@ use dive_conformance::implementation::{ImplOption, ImplResult, Implementation, M
 use dive_conformance::oracle::{Capabilities, Java, JavaSource, OracleProvenance};
 use dive_conformance::pipeline::{self, Limits, RunOptions, Selection};
 use dive_conformance::sany::SanyResult;
-use dive_conformance::tlc::result::{Counts, OracleResult, Verdict};
+use dive_conformance::tlc::result::{Counts, OracleResult, UnverifiedClass, Verdict};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -951,7 +951,10 @@ fn an_unproved_class_is_compared_and_excused_only_by_a_pinned_class_pair() -> Te
     let core = |class: &str, exit: i32| {
         let mut result = initial_invariant_error(class, 2103, 1);
         result.exit_code = Some(exit);
-        result.native_unverified_class = Some("class not reproduced yet".to_owned());
+        result.native_unverified_class = Some(UnverifiedClass {
+            refusal: "class not reproduced yet".to_owned(),
+            reported: None,
+        });
         result
     };
     let run = |profile: Profile, result: &OracleResult| -> Result<_, Box<dyn std::error::Error>> {

@@ -278,7 +278,7 @@ pub struct OracleResult {
     /// the golden like any other; only an exact `error_class_pair` excuses a
     /// different class. Never persisted.
     #[serde(skip)]
-    pub native_unverified_class: Option<String>,
+    pub native_unverified_class: Option<UnverifiedClass>,
     /// The `dive check` engine that produced the result, and its fallback
     /// under `--engine auto`. A producer observation like the field above:
     /// never a golden field, never compared.
@@ -311,6 +311,16 @@ pub struct OracleResult {
     pub unresolved_modules: Vec<String>,
     /// Why the result is an oracle error or unclassified, or other caveats.
     pub note: Option<String>,
+}
+
+/// What a native report says of a TLC class it has not proved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnverifiedClass {
+    /// The reader's refusal.
+    pub refusal: String,
+    /// The code of the error TLC prints first (`tlc.reported`). The class of
+    /// the result is the one TLC ends with, after it evaluates the error again.
+    pub reported: Option<i32>,
 }
 
 /// Inputs to [`classify`] besides the transcript.

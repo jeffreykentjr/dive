@@ -1361,8 +1361,8 @@ fn run_model(
                     // Only an exact pair excuses a class that dive does not
                     // claim to be TLC's (D-061).
                     detail = Some(match detail {
-                        Some(d) => format!("{d}; {why}"),
-                        None => why.clone(),
+                        Some(d) => format!("{d}; {}", why.refusal),
+                        None => why.refusal.clone(),
                     });
                     report.runs.push(record_from(
                         workers,
