@@ -55,7 +55,8 @@ use crate::process::{ProcessOutcome, run_with_timeout};
 use crate::sany::{ParseVerdict, SanyResult, SanyVerdict};
 use crate::tlc::codes::{ec_name, exit_status_name, verdict_for_code};
 use crate::tlc::result::{
-    CollisionProbability, Counts, OracleResult, Trace, TraceEnding, TraceStep, Verdict,
+    CollisionProbability, Counts, OracleResult, Trace, TraceEnding, TraceStep, UnverifiedClass,
+    Verdict,
 };
 use crate::util::{TempDir, capture, redact};
 use serde::{Deserialize, Serialize};
@@ -991,7 +992,7 @@ pub fn check_result_with_model_and_exit_convention(
 fn refuse_unproved(mapping: CheckMapping) -> CheckMapping {
     match mapping {
         CheckMapping::Result(result) => match result.native_unverified_class {
-            Some(why) => CheckMapping::Refused(why),
+            Some(why) => CheckMapping::Refused(why.refusal),
             None => CheckMapping::Result(result),
         },
         refused @ CheckMapping::Refused(_) => refused,
@@ -1033,7 +1034,7 @@ fn check_result_with_policy(
     clippy::too_many_lines,
     reason = "strict report/profile and optional source qualification"
 )]
-fn check_result_with_source(
+pub(crate) fn check_result_with_source(
     outcome: &ProcessOutcome,
     tlc_profile: bool,
     time_limit: Option<Duration>,
@@ -1345,7 +1346,10 @@ fn map_check_document(
         );
         // The pipeline compares the result with the golden like any other.
         // The public readers keep this refusal.
-        Some(refusal)
+        Some(UnverifiedClass {
+            refusal,
+            reported: tlc.get("reported").and_then(as_i32),
+        })
     };
     if let Err(reason) = initial_invariant::read(v, code, outcome.exit_code, source) {
         return CheckMapping::Refused(reason);
@@ -2195,8 +2199,9 @@ mod tests {
             assert_eq!(r.counts.states_generated, Some(1));
             assert!(
                 r.native_unverified_class
-                    .as_deref()
-                    .is_some_and(|why| why.contains("not reproduced yet (WP-C4)")),
+                    .as_ref()
+                    .is_some_and(|why| why.refusal.contains("not reproduced yet (WP-C4)")
+                        && why.reported.is_some()),
                 "{r:?}"
             );
         }
