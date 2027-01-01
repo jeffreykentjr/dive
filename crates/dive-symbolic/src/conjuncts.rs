@@ -43,6 +43,16 @@ pub(crate) struct Step {
     pub holds: Bdd,
 }
 
+/// An invariant as its conjuncts.
+#[derive(Clone, Default)]
+pub(crate) struct Parts {
+    /// The conjuncts, neighbors joined, in the order TLC reads them.
+    pub steps: Vec<Step>,
+    /// Where each conjunct holds, before any are joined. A permutation of
+    /// model values takes one conjunct to another, not one join to another.
+    pub conjuncts: Vec<Bdd>,
+}
+
 /// The parts of the invariant `expr` in the order TLC reads them: one unless
 /// its diagram would have more than [`JOINED_NODES`] nodes. The invariant
 /// holds where every part does. `None` when a conjunct is refused on its own;
@@ -57,28 +67,28 @@ pub(crate) fn read(
     expr: ExprId,
     env: &Env,
     assigned: &Assigned,
-) -> Result<Option<Vec<Step>>, Error> {
-    let mut steps = Vec::new();
+) -> Result<Option<Parts>, Error> {
+    let mut parts = Parts::default();
     let everywhere = cx.manager.constant(true);
     // Each part takes what its reading recorded.
     let recorded = std::mem::take(&mut cx.model.invariant_partials);
     let checkpoint = comprehension::Checkpoint::new(cx);
     let walked = checkpoint.read(cx, |cx| {
-        walk(cx, expr, env, assigned, &everywhere, &mut steps)?;
-        add(cx, everywhere.clone(), &mut steps)
+        walk(cx, expr, env, assigned, &everywhere, &mut parts)?;
+        add(cx, everywhere.clone(), &mut parts)
     });
     cx.model.invariant_partials = recorded;
     match walked {
         Err(error) if error.is_unsupported() => return Ok(None),
         walked => walked?,
     }
-    if steps.is_empty() {
-        steps.push(Step {
+    if parts.steps.is_empty() {
+        parts.steps.push(Step {
             fails: OrderedMap::new(),
             holds: everywhere,
         });
     }
-    Ok(Some(steps))
+    Ok(Some(parts))
 }
 
 /// Adds the conjuncts of `expr` where `guard` holds. The evaluation context is
@@ -89,7 +99,7 @@ fn walk(
     env: &Env,
     assigned: &Assigned,
     guard: &Bdd,
-    steps: &mut Vec<Step>,
+    parts: &mut Parts,
 ) -> Result<(), Error> {
     let ir = cx.ir;
     match &eval::node(ir, expr)?.expr {
@@ -99,7 +109,7 @@ fn walk(
             ..
         } => {
             for &item in items {
-                cx.nested(|cx| walk(cx, item, env, assigned, guard, steps))?;
+                cx.nested(|cx| walk(cx, item, env, assigned, guard, parts))?;
             }
             Ok(())
         }
@@ -113,16 +123,16 @@ fn walk(
                 multiple: true,
                 known_domains: None,
             };
-            every(cx, &binder, *body, env, assigned, guard, steps)
+            every(cx, &binder, *body, env, assigned, guard, parts)
         }
         Expr::Let { defs, body } => {
             let scope = comprehension::let_scope(cx, defs, env, assigned)?;
-            cx.nested(|cx| walk(cx, *body, &scope, assigned, guard, steps))
+            cx.nested(|cx| walk(cx, *body, &scope, assigned, guard, parts))
         }
         Expr::Implies(premise, conclusion) => {
             let premise = eval::eval(cx, *premise, env, assigned)?;
             let premise = dialect::boolean(cx, &premise)?;
-            under(cx, *conclusion, env, assigned, (guard, &premise), steps)
+            under(cx, *conclusion, env, assigned, (guard, &premise), parts)
         }
         Expr::Def(def)
         | Expr::Apply {
@@ -134,11 +144,11 @@ fn walk(
                 _ => &[],
             };
             let (body, scope) = core::call(cx, *def, args, env, assigned)?;
-            cx.nested(|cx| walk(cx, body, &scope, assigned, guard, steps))
+            cx.nested(|cx| walk(cx, body, &scope, assigned, guard, parts))
         }
         _ => {
             let term = whole(cx, expr, env, assigned, guard)?;
-            add(cx, term, steps)
+            add(cx, term, parts)
         }
     }
 }
@@ -153,18 +163,18 @@ fn every(
     env: &Env,
     assigned: &Assigned,
     guard: &Bdd,
-    steps: &mut Vec<Step>,
+    parts: &mut Parts,
 ) -> Result<(), Error> {
     let (all, ordered) = core::ordered_bindings(cx, binder, env, assigned)?;
     let met = cx.model.partials_met;
-    let before = (!ordered).then(|| (steps.clone(), cx.model.invariant_partials.clone()));
+    let before = (!ordered).then(|| (parts.clone(), cx.model.invariant_partials.clone()));
     for (bound, scope) in &all {
-        under(cx, body, scope, assigned, (guard, bound), steps)?;
+        under(cx, body, scope, assigned, (guard, bound), parts)?;
     }
     if let Some((earlier, recorded)) = before
         && cx.model.partials_met != met
     {
-        *steps = earlier;
+        *parts = earlier;
         cx.model.invariant_partials = recorded;
         let mut terms = Vec::new();
         for (bound, scope) in &all {
@@ -176,7 +186,7 @@ fn every(
             }
         }
         for term in terms {
-            add(cx, term, steps)?;
+            add(cx, term, parts)?;
         }
     }
     Ok(())
@@ -203,14 +213,14 @@ fn under(
     env: &Env,
     assigned: &Assigned,
     (guard, condition): (&Bdd, &Bdd),
-    steps: &mut Vec<Step>,
+    parts: &mut Parts,
 ) -> Result<(), Error> {
     let guard = cx.manager.and(guard, condition)?;
     if cx.manager.is_false(&guard) {
         return Ok(());
     }
     ops::narrowed(cx, condition, |cx| {
-        cx.nested(|cx| walk(cx, expr, env, assigned, &guard, steps))
+        cx.nested(|cx| walk(cx, expr, env, assigned, &guard, parts))
     })
 }
 
@@ -223,18 +233,19 @@ fn named(cx: &Cx<'_>, def: DefId) -> bool {
 
 /// Adds the part `holds`, which fails where the readings since the part before
 /// recorded a failure, to the last part while that stays small.
-fn add(cx: &mut Cx<'_>, holds: Bdd, steps: &mut Vec<Step>) -> Result<(), Error> {
+fn add(cx: &mut Cx<'_>, holds: Bdd, parts: &mut Parts) -> Result<(), Error> {
     let fails = std::mem::take(&mut cx.model.invariant_partials);
     if cx.manager.is_true(&holds) && fails.is_empty() {
         return Ok(());
     }
-    if let Some(last) = steps.last_mut()
+    parts.conjuncts.push(holds.clone());
+    if let Some(last) = parts.steps.last_mut()
         && let Some(both) = join(cx, last, &fails, &holds)?
     {
         *last = both;
         return Ok(());
     }
-    steps.push(Step { fails, holds });
+    parts.steps.push(Step { fails, holds });
     Ok(())
 }
 

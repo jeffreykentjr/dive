@@ -41,7 +41,7 @@ use crate::partition::{self, Update};
 use crate::refine;
 use crate::spec;
 use crate::step_box;
-use crate::symmetry;
+use crate::symmetry::{self, permuted::Permuted};
 use crate::whole;
 use dive_ir::ExprId;
 
@@ -339,9 +339,17 @@ fn invariants(
             cx.model.unviewed_partials = Some(cx.model.invariant_partials.clone());
         } else if apart
             && doc.symmetry.is_none()
-            && let Some(conjuncts) = conjuncts::read(cx, invariant.expr, env, unassigned)?
+            && let Some(parts) = conjuncts::read(cx, invariant.expr, env, unassigned)?
+            // A renaming can take a conjunct to a later one, and so a state
+            // where the first fails to one where TLC never reads it.
+            && (!Permuted::permutes(cx.dialect)
+                || parts.steps.iter().all(|step| step.fails.is_empty()))
         {
-            for step in conjuncts {
+            if parts.steps.len() > 1 && Permuted::permutes(cx.dialect) {
+                let name = invariant.name.clone();
+                cx.model.conjuncts.push((name, parts.conjuncts));
+            }
+            for step in parts.steps {
                 for (reason, bad) in step.fails {
                     cx.model.ordered_partials.push(OrderedPartial {
                         after: cx.model.properties.len(),

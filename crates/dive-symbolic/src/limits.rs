@@ -210,6 +210,11 @@ pub struct Limits {
     /// are built as the predicate. Both forms give the same states and
     /// counts; zero always takes the predicate, which A/B tests use.
     pub initial_predicate_above: usize,
+    /// The most diagram nodes the proof of a `SYMMETRY` permutation reads in a
+    /// search for a state that tells two lists of conjuncts apart, before it
+    /// builds their conjunctions. Both give the same answer; with zero the
+    /// conjunctions decide, which tests use.
+    pub meeting_nodes: usize,
     /// What values with more than [`ALTERNATIVES`] alternatives may cost, all
     /// together, in one check: a unit for each combination tried and for each
     /// component of an alternative kept. Binders with more than
@@ -233,6 +238,7 @@ impl Default for Limits {
             cancel: None,
             depth_limit: EVAL_DEPTH_LIMIT,
             initial_predicate_above: crate::encode::INIT_LIMIT,
+            meeting_nodes: 1 << 24,
             large_values: LARGE_VALUES,
             large_used: Arc::default(),
             search_progress: None,
@@ -312,6 +318,14 @@ impl Limits {
     #[must_use]
     pub fn with_initial_predicate_above(mut self, states: usize) -> Self {
         self.initial_predicate_above = states;
+        self
+    }
+
+    /// Read at most `nodes` diagram nodes in a search for a state that tells
+    /// two lists of conjuncts apart.
+    #[must_use]
+    pub fn with_meeting_nodes(mut self, nodes: usize) -> Self {
+        self.meeting_nodes = nodes;
         self
     }
 
@@ -555,6 +569,7 @@ impl fmt::Debug for Limits {
             .field("path_progress", &self.path_progress.is_some())
             .field("depth_limit", &self.depth_limit)
             .field("initial_predicate_above", &self.initial_predicate_above)
+            .field("meeting_nodes", &self.meeting_nodes)
             .field("large_values", &self.large_values)
             .field("large_used", &self.large_used)
             .finish()

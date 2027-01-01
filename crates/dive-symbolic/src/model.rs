@@ -790,6 +790,10 @@ pub struct Model {
     /// model has one to check: TLC evaluates it only on the states it
     /// fingerprints, so not on one a constraint excludes.
     pub unviewed_partials: Option<OrderedMap<String, Bdd>>,
+    /// Where each conjunct holds of an invariant with several entries in
+    /// [`Model::properties`], by name, for the proof of a permutation of
+    /// model values.
+    pub(crate) conjuncts: Vec<(String, Vec<Bdd>)>,
     /// The failing states of the invariants kept as their conjuncts
     /// ([`Plan::conjuncts`](crate::allocate::Plan::conjuncts)), in the order
     /// of [`Model::properties`]. Only a packed search reads them.
@@ -922,6 +926,7 @@ impl Model {
             deferring: None,
             action_partials: OrderedMap::new(),
             invariant_partials: OrderedMap::new(),
+            conjuncts: Vec::new(),
             ordered_partials: Vec::new(),
             constraint_partials: OrderedMap::new(),
             unviewed_partials: None,

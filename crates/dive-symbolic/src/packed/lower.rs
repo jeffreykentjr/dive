@@ -136,7 +136,7 @@ fn bind_program(
     };
     match bind::source_model(manager, &request, Box::new(Base), &plan, limits) {
         Err(Error::NeedsValuePermutation(_)) if checked => {
-            permuted::bind_capped(manager, &request, limits, state_bit_limit)
+            permuted::bind_capped(manager, &request, limits, (state_bit_limit, checked))
         }
         result => result,
     }
