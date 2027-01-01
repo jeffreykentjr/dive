@@ -310,6 +310,8 @@ mod symbolic_step_guard;
 mod symbolic_subset_binders;
 #[path = "../symbolic_substitution.rs"]
 mod symbolic_substitution;
+#[path = "../symbolic_symmetric_steps.rs"]
+mod symbolic_symmetric_steps;
 #[path = "../symbolic_temporal.rs"]
 mod symbolic_temporal;
 #[path = "../symbolic_tlc_module.rs"]
