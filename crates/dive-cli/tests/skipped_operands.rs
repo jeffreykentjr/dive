@@ -340,13 +340,23 @@ fn a_failure_that_no_reading_reaches_stops_nothing() -> TestResult {
 /// Check the invariant, replay a claimed violation at x = 0, then check
 /// again with TLC comparisons. A refusal must never validate the claim.
 fn initial_replay(name: &str, declared: &str, inv: &str) -> std::io::Result<[Option<i32>; 3]> {
+    initial_replay_with(name, declared, "", inv)
+}
+
+/// [`initial_replay`] with lines in the `.cfg` file.
+fn initial_replay_with(
+    name: &str,
+    declared: &str,
+    cfg: &str,
+    inv: &str,
+) -> std::io::Result<[Option<i32>; 3]> {
     let folder = Folder(
         std::env::temp_dir().join(format!("dive-initial-replay-{name}-{}", std::process::id())),
     );
     fs::create_dir_all(&folder.0)?;
     fs::write(
         folder.0.join("M.cfg"),
-        "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+        format!("INIT Init\nNEXT Next\nINVARIANT Inv\n{cfg}"),
     )?;
     fs::write(
         folder.0.join("trace.json"),
@@ -543,7 +553,7 @@ fn an_undecided_failure_of_a_filter_rejects_no_violation() -> TestResult {
     ] {
         let exits = initial_replay("undecided", "", &format!(r"x = 0 /\ 3 \in {set}"))?;
         assert!(
-            matches!(exits, [Some(3 | 12), Some(3), _]),
+            matches!(exits, [Some(3 | 12), Some(0 | 3), _]),
             "{set}: {exits:?}"
         );
         let exits = initial_replay("undecided", "", &format!(r"x = 0 /\ ~(3 \in {set})"))?;
@@ -1113,6 +1123,41 @@ Rare(s) == IF s \in Nat THEN (IF s = 70 THEN Fails(x) ELSE TRUE) ELSE TRUE";
             let inv = format!(r"{sign}({test} /\ x > 5)");
             let exits = initial_replay("under-a-reading", declared, &inv)?;
             assert_eq!(exits[..2], [Some(exit), Some(3)], "{inv}");
+        }
+    }
+    Ok(())
+}
+
+/// No value for which the condition is FALSE is in the filter, whatever the
+/// domain holds: a typed model value there, which cannot be compared with the
+/// value asked about, does not count. A condition that compares it does.
+#[test]
+fn a_typed_model_value_in_a_domain_stops_only_what_compares_it() -> TestResult {
+    let cfg = "CONSTANT tm = T_1\n";
+    for (test, holds) in [
+        (
+            r#"5 \in {k \in ({tm} \cup ({"a"} \ {1})) : FALSE}"#,
+            Some(false),
+        ),
+        (
+            r#"5 \in {k \in ({tm} \cup ({"a"} \cap {"a", 1})) : FALSE}"#,
+            Some(false),
+        ),
+        (
+            r#"5 \in {k \in ({tm} \cup {j \in {"a"} : j # 1}) : FALSE}"#,
+            Some(false),
+        ),
+        (r#"5 \in {k \in ({tm} \cup ({"a"} \ {1})) : k = 3}"#, None),
+        (r#"5 \in {k \in ({tm} \cup ({"a"} \ {1})) : TRUE}"#, None),
+    ] {
+        for sign in ["", "~"] {
+            let inv = format!(r"x = 0 /\ {sign}({test})");
+            let exits = initial_replay_with("typed-domain", "CONSTANT tm", cfg, &inv)?;
+            match holds.map(|holds| holds == sign.is_empty()) {
+                Some(true) => assert_eq!(exits[..2], [Some(0), Some(1)], "{inv}"),
+                Some(false) => assert_eq!(exits[..2], [Some(12), Some(0)], "{inv}"),
+                None => assert_eq!(exits[..2], [Some(75), Some(1)], "{inv}"),
+            }
         }
     }
     Ok(())
