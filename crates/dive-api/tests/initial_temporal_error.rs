@@ -267,6 +267,62 @@ fn an_earlier_invariant_violation_still_wins() -> TestResult {
     Ok(())
 }
 
+/// `validate-trace` reads the whole report and confirms the error that it is
+/// about, also where a counterexample shows the state that violates an
+/// invariant. A witness with another state or error class is refuted.
+#[test]
+fn validate_trace_confirms_the_report_of_an_initial_error() -> TestResult {
+    use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
+    let record = r"EXTENDS Integers
+VARIABLES x, r
+vars == <<x, r>>
+Init == x \in {0, 1} /\ r = [n |-> 0]
+Next == x < 3 /\ x' = x + 1 /\ r' = r
+Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
+Q == <>(x = 1 => r.nn = 3)";
+    let number = r"EXTENDS Integers
+VARIABLE x
+Init == x \in {0, 1}
+Next == x < 3 /\ x' = x + 1
+Spec == Init /\ [][Next]_x /\ WF_x(Next)
+Inv == x # 1
+Q == <>(x = 0 => 1 \div x = 3)";
+    for (module, lines, invariant, other) in [
+        (record, "PROPERTY Q\n", false, 0),
+        (number, "PROPERTY Q\n", false, 1),
+        (number, "INVARIANT Inv\nPROPERTY Q\n", true, 1),
+    ] {
+        let config = format!("SPECIFICATION Spec\nCHECK_DEADLOCK FALSE\n{lines}");
+        for (k, actual) in reports(module, &config)?.into_iter().enumerate() {
+            let at = format!("{config}{actual}");
+            assert_eq!(actual["exit_code"], 255, "{at}");
+            assert_eq!(actual["error_site"], "temporal-initial-state", "{at}");
+            assert_eq!(actual["counterexample"].is_object(), invariant, "{at}");
+            let options = TraceOptions {
+                compat_tlc: k >= 2,
+                run: Some((0, 0)),
+                ..TraceOptions::default()
+            };
+            let source = format!("---- MODULE M ----\n{module}\n====\n");
+            let model = SpecModel::from_source("M.tla", &source, &config, &options)?;
+            let read = |report: &Value| -> Result<Validation, Box<dyn std::error::Error>> {
+                let doc = TraceDoc::from_json(report)?;
+                Ok(model.try_validate(&doc)?.validation)
+            };
+            assert_eq!(read(&actual)?, Validation::Valid, "{at}");
+            for (path, value) in [
+                ("/error_witness/states/0/values/x", Value::from(other)),
+                ("/error_witness/ending/ec", "NO_SUCH_CLASS".into()),
+            ] {
+                let mut wrong = actual.clone();
+                *wrong.pointer_mut(path).ok_or("no such field")? = value;
+                assert!(matches!(read(&wrong)?, Validation::Invalid(_)), "{at}");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The report on `module` with `config`, under both profiles at 1 and 4 workers.
 fn reports(module: &str, config: &str) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

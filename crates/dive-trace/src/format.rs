@@ -976,19 +976,20 @@ impl TraceDoc {
         if let Some(witness) = j.get("error_witness")
             && witness.get("format").and_then(J::as_str) == Some(FORMAT)
         {
-            if j.get("counterexample")
-                .is_some_and(|value| !value.is_null())
-            {
-                return Err(
+            let doc = Self::from_dive(witness)?;
+            let counterexample = j
+                .get("counterexample")
+                .is_some_and(|value| !value.is_null());
+            return match doc.ending {
+                Some(Ending::PartialInit { .. }) if counterexample => Err(
                     "a report cannot carry both a formal counterexample and an Init error witness"
                         .into(),
-                );
-            }
-            let doc = Self::from_dive(witness)?;
-            if !matches!(doc.ending, Some(Ending::PartialInit { .. })) {
-                return Err("error_witness requires an Init partial terminal".into());
-            }
-            return Ok(doc);
+                ),
+                // The report is about this error. A counterexample beside an
+                // `InitialTemporalError` is the state that ended the search.
+                Some(Ending::PartialInit { .. } | Ending::InitialTemporalError { .. }) => Ok(doc),
+                _ => Err("error_witness requires an error on an initial state".into()),
+            };
         }
         // `dive check --output json`'s counterexample object carries the
         // document as `trace`; accept the object or the whole report. A
