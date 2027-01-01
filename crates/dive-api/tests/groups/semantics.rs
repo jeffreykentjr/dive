@@ -152,6 +152,8 @@ mod symmetry_orbit_census;
 mod symmetry_startup;
 #[path = "../temporal_error_claim.rs"]
 mod temporal_error_claim;
+#[path = "../temporal_instance_error.rs"]
+mod temporal_instance_error;
 #[path = "../temporal_state_strings.rs"]
 mod temporal_state_strings;
 #[path = "../tlc_coverage.rs"]

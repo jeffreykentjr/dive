@@ -143,7 +143,7 @@ pub(super) fn find(
     };
     let reduced = model.view.is_some()
         || (model.symmetry.is_some() && !model.symmetry_liveness().unreduced());
-    if error.class() != ErrorClass::Eval || reduced {
+    if !error.is_of_specification() || reduced {
         return Ok(Found::Nothing);
     }
     let input = graph.input();
@@ -180,6 +180,14 @@ pub(super) fn find(
         ))),
         None => Ok(Found::Nothing),
     }
+}
+
+/// The error of the label the analysis stopped at, when it is one of dive's
+/// own evaluation.
+pub(super) fn own(failure: &DetailedFailure) -> Option<&EvalError> {
+    failed_label(failure)
+        .map(|(error, _)| error)
+        .filter(|error| error.class() == ErrorClass::Eval && !error.is_of_specification())
 }
 
 struct Search<'a, 'v> {
@@ -267,11 +275,11 @@ impl Search<'_, '_> {
                 atom.evaluate(self.model, here)
             };
             let error = match value {
-                Err(error) if error.class() == ErrorClass::Eval => error,
+                Err(error) if error.is_of_specification() => error,
                 Err(error)
                     if !matches!(
                         error.class(),
-                        ErrorClass::Unsupported | ErrorClass::ResourceLimit
+                        ErrorClass::Eval | ErrorClass::Unsupported | ErrorClass::ResourceLimit
                     ) =>
                 {
                     return self.stopped(&error);

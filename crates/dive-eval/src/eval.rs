@@ -1262,15 +1262,7 @@ impl Core {
     }
 
     pub(crate) fn undefined(&self, name: &str, e: ExprId) -> EvalError {
-        let location = self.undefined_location(e);
-        EvalError::coded(
-            Ec::UndefinedOrNoOperator,
-            format!(
-                "{}{name}{}{location}",
-                crate::error::UNDEFINED_PREFIX,
-                crate::error::UNDEFINED_SUFFIX
-            ),
-        )
+        EvalError::unassigned(name, &self.undefined_location(e))
     }
 
     fn undefined_location(&self, e: ExprId) -> String {
@@ -2308,6 +2300,31 @@ impl Core {
             Err(error) if error.undefined_identifier().is_some() => Err(self.mixed_primes(e)),
             found => found,
         }
+    }
+
+    /// [`Self::settle_levels`] for what the specification writes as `ENABLED`.
+    /// Where a primed variable of an instance stands for no variable of its
+    /// own in the root module, as with `v <- 0`, TLC reads the instance's
+    /// expression for it and dive searches its values (D-081). An error of
+    /// that search may be dive's alone, so it is a refusal.
+    pub(crate) fn settle_enabled(
+        &self,
+        scope: Option<&Arc<EnabledScope>>,
+        found: Result<bool>,
+        step: Option<&crate::NamedState>,
+        e: ExprId,
+    ) -> Result<bool> {
+        let found = self.settle_levels(scope, found, step, e);
+        if scope.is_none_or(|scope| scope.stands_for_root(|_| true)) {
+            return found;
+        }
+        found.map_err(|error| {
+            if error.is_of_specification() && !crate::eq3::is_open(&error) {
+                error
+            } else {
+                error.refused_at(&self.loc(e))
+            }
+        })
     }
 
     fn mixed_primes(&self, e: ExprId) -> EvalError {

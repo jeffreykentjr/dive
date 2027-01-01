@@ -17,6 +17,8 @@
 
 use std::fmt;
 
+mod own;
+
 use dive_ir::ExprId;
 use dive_value::{ErrorKind, ValueError};
 
@@ -303,6 +305,8 @@ struct Inner {
     eval_exception: bool,
     exception_kind: Option<ExceptionKind>,
     refusal: Refusal,
+    /// See [`EvalError::is_of_specification`].
+    owner: own::Owner,
     /// Only the evaluation stack guard sets this. As its error unwinds,
     /// retain which lazy arguments actually demanded the stack.
     depth_path: Option<Vec<(dive_ir::DefId, ExprId)>>,
@@ -341,6 +345,7 @@ impl EvalError {
             eval_exception,
             exception_kind: None,
             refusal: Refusal::Other,
+            owner: own::Owner::default(),
             depth_path: None,
             interruption: None,
             override_cause: None,
@@ -527,6 +532,7 @@ impl EvalError {
     /// This error, raised where `cause` was.
     fn inside(mut self, cause: &Self) -> Self {
         self.0.innermost = cause.innermost();
+        self.0.owner = cause.0.owner.clone();
         self
     }
 
@@ -862,15 +868,6 @@ impl EvalError {
         ))
     }
 
-    /// The identifier a `TLC_CONFIG_UNDEFINED_OR_NO_OPERATOR` error names.
-    pub(crate) fn undefined_identifier(&self) -> Option<&str> {
-        if self.0.ec != Ec::UndefinedOrNoOperator {
-            return None;
-        }
-        let rest = self.0.message.strip_prefix(UNDEFINED_PREFIX)?;
-        rest.find(UNDEFINED_SUFFIX).map(|end| &rest[..end])
-    }
-
     /// Whether this is the refusal at dive's own enumeration cap (#1684): an
     /// implementation limit, which a caller that re-evaluates later (as the
     /// binder does for a failed start-up evaluation) may treat like an
@@ -936,6 +933,7 @@ impl EvalError {
             )
         };
         let mut error = Self::general(say(&self.0.message));
+        error.0.owner = self.0.owner.clone();
         error.0.tlc = self.0.tlc.as_deref().map(say);
         match self.0.origin {
             Some(origin) => error.at(origin),
@@ -1070,8 +1068,8 @@ const PAST_SET_LIMIT: &str =
     "a filter of more than 1000000 elements whose predicate fails on a later one: ";
 
 /// The text around the name in `TLC_CONFIG_UNDEFINED_OR_NO_OPERATOR`.
-pub(crate) const UNDEFINED_PREFIX: &str = "In evaluation, the identifier ";
-pub(crate) const UNDEFINED_SUFFIX: &str = " is either undefined or not an operator.\n";
+const UNDEFINED_PREFIX: &str = "In evaluation, the identifier ";
+const UNDEFINED_SUFFIX: &str = " is either undefined or not an operator.\n";
 
 const RENAMED_ENABLED: &str = "INSTANCE that renames variables";
 const FREE_PRIMES: &str =

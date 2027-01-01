@@ -1265,6 +1265,22 @@ fn check_configured_inner(
     {
         return refused(format!("{} (core)", state.cause().message()), options, ir);
     }
+    // An error that only the evaluation of an `ENABLED` has is a refusal that
+    // names what it read.
+    if let Err(failure) = &analysis
+        && !model.evaluator.options().is_tlc()
+        && let Some(error) = label_error::own(&failure.failure)
+    {
+        let place = error.origin().map_or_else(
+            || "an unknown position".to_owned(),
+            |origin| model.evaluator.location(origin),
+        );
+        return refused(
+            format!("{} (core)", error.refused_at(&place).message()),
+            options,
+            ir,
+        );
+    }
     if let Err(failure) = &analysis
         && !bug
         && !report_analysis_error(
@@ -1901,7 +1917,7 @@ fn constant_error(error: &dive_liveness::analyze::AnalysisError) -> bool {
     matches!(
         error,
         AnalysisError::Planning(PlanningError::Evaluation { error, .. })
-            if error.class() == dive_eval::ErrorClass::Eval
+            if error.is_of_specification()
     )
 }
 

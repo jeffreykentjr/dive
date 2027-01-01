@@ -3348,8 +3348,14 @@ impl Evaluator {
             }
             Err(error) => Err(error),
         };
-        self.core
-            .settle_levels(en.scope.as_ref(), found, step.as_deref(), action)
+        let scope = en.scope.as_ref();
+        if root {
+            self.core
+                .settle_levels(scope, found, step.as_deref(), action)
+        } else {
+            self.core
+                .settle_enabled(scope, found, step.as_deref(), action)
+        }
     }
 }
 
@@ -3378,7 +3384,7 @@ impl Core {
             Ok(step) => (Ok(step.is_some()), step),
             Err(error) => (Err(error), None),
         };
-        let found = self.settle_levels(en.scope.as_ref(), found, step.as_deref(), a)?;
+        let found = self.settle_enabled(en.scope.as_ref(), found, step.as_deref(), a)?;
         Ok(Ev::V(Value::Bool(found)))
     }
 }
@@ -3468,8 +3474,34 @@ impl Enab {
         }
     }
 
+    /// Whose `error` is, met when the next state was `s1` so far and, with
+    /// `tried`, a value for that variable was sought.
+    ///
+    /// It is the specification's if the variables with a value stand for
+    /// different root variables. TLC then tries the same values for them.
+    /// For any other primed variable it takes what the instance puts for it,
+    /// which is one of the values dive tries. So where no earlier alternative
+    /// gave dive a next state, none gave TLC one, and TLC comes to the same
+    /// error.
+    fn owned(&self, error: EvalError, s1: &EnabledState, tried: Option<&str>) -> EvalError {
+        let proven = self.scope.as_ref().is_none_or(|scope| {
+            scope.stands_for_root(|name| tried == Some(name) || s1.get(name).is_some())
+        });
+        error.met_in_search(proven)
+    }
+
     /// `enabled(acts, s0, s1)`.
     fn cont(&self, acts: &Acts, s1: EnabledState) -> Result<Option<EnabledState>> {
+        // Without a renaming instance every error is proven, and the search
+        // changes its only copy of `s1` in place.
+        if self.scope.is_none() {
+            return self.cont_inner(acts, s1);
+        }
+        self.cont_inner(acts, s1.clone())
+            .map_err(|error| self.owned(error, &s1, None))
+    }
+
+    fn cont_inner(&self, acts: &Acts, s1: EnabledState) -> Result<Option<EnabledState>> {
         let Some(item) = acts else {
             return Ok(Some(s1));
         };
@@ -3655,8 +3687,13 @@ impl Enab {
         env: &Env,
         s1: EnabledState,
     ) -> Result<Option<EnabledState>> {
-        self.enabled_inner(e, acts, env, s1)
-            .map_err(|error| error.at(e))
+        if self.scope.is_none() {
+            return self
+                .enabled_inner(e, acts, env, s1)
+                .map_err(|error| error.at(e));
+        }
+        self.enabled_inner(e, acts, env, s1.clone())
+            .map_err(|error| self.owned(error.at(e), &s1, None))
     }
 
     fn enabled_inner(
@@ -3994,6 +4031,65 @@ impl Enab {
         Ok(None)
     }
 
+    /// Gives `var` each member of `rval` in turn, for `var' \in rval` at `e`.
+    fn try_members(
+        &self,
+        var: dive_ir::DeclId,
+        rval: Value,
+        e: ExprId,
+        acts: &Acts,
+        s1: &EnabledState,
+    ) -> Result<Option<EnabledState>> {
+        let core = &self.core;
+        let elems = match &rval {
+            Value::Set(set) if is_enumerable(&rval) => {
+                if let Some((lo, hi)) = set.as_interval() {
+                    return self.bind_interval(var, lo, hi, acts, s1);
+                }
+                if let Some(elements) = core.in_element_stream(set)? {
+                    for value in elements.with_owner(rval) {
+                        if let Some(found) = self.bind_value(var, value?, acts, s1)? {
+                            return Ok(Some(found));
+                        }
+                    }
+                    return Ok(None);
+                }
+                core.in_elements(set)?
+            }
+            _ => {
+                return Err(EvalError::unenumerable(format!(
+                    "The right side of \\IN is not enumerable.\n{}",
+                    self.loc(e)
+                )));
+            }
+        };
+        for x in elems.iter() {
+            if let Some(s) = self.bind_value(var, x.clone(), acts, s1)? {
+                return Ok(Some(s));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Gives `var` each element of the set of subsets `rval` in turn.
+    fn try_subsets(
+        &self,
+        var: dive_ir::DeclId,
+        rval: &Value,
+        acts: &Acts,
+        s1: &EnabledState,
+    ) -> Result<Option<EnabledState>> {
+        let Value::Set(s) = rval else {
+            return Err(EvalError::bug("SUBSET is not a set"));
+        };
+        for x in self.core.explore(s)?.iter() {
+            if let Some(s) = self.cont(acts, self.with(s1, var, x.clone()))? {
+                return Ok(Some(s));
+            }
+        }
+        Ok(None)
+    }
+
     fn assign(
         &self,
         op: BuiltinOp,
@@ -4046,39 +4142,9 @@ impl Enab {
             BuiltinOp::In => {
                 let rval = core.force_fcn(self.eval(env, &s1, rhs)?)?;
                 match lval {
-                    None => {
-                        let elems = match &rval {
-                            Value::Set(set) if is_enumerable(&rval) => {
-                                if let Some((lo, hi)) = set.as_interval() {
-                                    return self.bind_interval(var, lo, hi, acts, &s1);
-                                }
-                                if let Some(elements) = core.in_element_stream(set)? {
-                                    for value in elements.with_owner(rval) {
-                                        let value = value?;
-                                        if let Some(found) =
-                                            self.bind_value(var, value, acts, &s1)?
-                                        {
-                                            return Ok(Some(found));
-                                        }
-                                    }
-                                    return Ok(None);
-                                }
-                                core.in_elements(set)?
-                            }
-                            _ => {
-                                return Err(EvalError::unenumerable(format!(
-                                    "The right side of \\IN is not enumerable.\n{}",
-                                    self.loc(e)
-                                )));
-                            }
-                        };
-                        for x in elems.iter() {
-                            if let Some(s) = self.bind_value(var, x.clone(), acts, &s1)? {
-                                return Ok(Some(s));
-                            }
-                        }
-                        Ok(None)
-                    }
+                    None => self
+                        .try_members(var, rval, e, acts, &s1)
+                        .map_err(|error| self.owned(error, &s1, Some(&core.ir.decl(var).name))),
                     Some(l) => {
                         if core.member(&l, &rval)? {
                             self.cont(acts, s1)
@@ -4098,18 +4164,9 @@ impl Enab {
                 }
                 let rval = Value::subset(rset, core.ctx);
                 match lval {
-                    None => {
-                        let Value::Set(s) = &rval else {
-                            return Err(EvalError::bug("SUBSET is not a set"));
-                        };
-                        for x in core.explore(s)?.iter() {
-                            let s2 = self.with(&s1, var, x.clone());
-                            if let Some(s) = self.cont(acts, s2)? {
-                                return Ok(Some(s));
-                            }
-                        }
-                        Ok(None)
-                    }
+                    None => self
+                        .try_subsets(var, &rval, acts, &s1)
+                        .map_err(|error| self.owned(error, &s1, Some(&core.ir.decl(var).name))),
                     Some(l) => {
                         if core.member(&l, &rval)? {
                             self.cont(acts, s1)
