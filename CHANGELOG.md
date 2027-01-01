@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies have no fixed limit of 100,000 initial states. Past that number they leave each choice `x \in S` in `Init` unexpanded, also beside a test such as `a # b` or under `\E`, and `--strategy compiled` lists as many initial states as `--max-memory` has room for. They refused such models with `Init exceeds 100000 expanded witnesses`. Alternatives that have to be listed share the budget for larger values. See the [limits](docs/user/symbolic.md#limits).
+- The symbolic strategies accept any test in `Init` after every variable has a value, such as `\A p \in S : x[p] # y[p]`, and count it once, as TLC does. Some were refused as `unsupported action guard`.
 - `dive simulate --generate` chooses among all members of `S` in `x' \in S`, and `--constructive-init` among those of `x \in S` in `Init`. They always took the first member, so a violation behind another one was never found. The traces of a given seed change with these two options.
 - `dive simulate --generate` can leave `v` unchanged in a conjunct `[A]_v` of `Next` also where `A` is enabled, as in `[x' = 5]_x /\ y' = 1`. It always took `A`, so it missed the states in which `v` keeps its value.
 - `dive simulate` reports an evaluation error in `Init`, an invariant or a safety property with exit 13, the name of the check, the number of the state and a validated trace to it, as in `Inv == n < 2 \/ n + "1" = 2`. It refused most of these errors with exit 3.

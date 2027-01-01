@@ -65,16 +65,21 @@ pub(super) fn choose(
         return Ok(false);
     }
     let nested = nested(set);
-    if !nested
-        && !matches!(
-            set,
-            Value::FunctionSpace(_) | Value::RecordSpace(_) | Value::PowerSet(_)
-        )
-    {
+    let many = match set {
+        Value::FunctionSpace(_) | Value::RecordSpace(_) | Value::PowerSet(_) => true,
+        Value::Members(_) => cx.model.init_open,
+        _ => false,
+    };
+    if !nested && !many {
         return Ok(false);
     }
     let size = size(cx, set)?;
-    let limit = BigUint::from(cx.limits.initial_predicate_above);
+    let limit = if cx.model.init_open {
+        1
+    } else {
+        cx.limits.initial_predicate_above
+    };
+    let limit = BigUint::from(limit);
     if !nested && size.as_ref().is_none_or(|size| *size <= limit) {
         return Ok(false);
     }
@@ -123,7 +128,7 @@ fn nested(set: &Value) -> bool {
 /// The number of members of `set`, or none when it depends on another
 /// choice. Refuses a set TLC might enumerate with duplicates or fail to
 /// compare, as the enumeration does, and one no layout can hold.
-fn size(cx: &mut Cx<'_>, set: &Value) -> Result<Option<BigUint>, Error> {
+pub(crate) fn size(cx: &mut Cx<'_>, set: &Value) -> Result<Option<BigUint>, Error> {
     cx.nested(|cx| match set {
         Value::Members(members) => {
             require(

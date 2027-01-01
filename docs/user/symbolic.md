@@ -567,10 +567,11 @@ record's field. Init may choose from
 finite sets, from sets of functions, and from sets of records whose fields are
 sets of functions, such as `c \in [alive : {TRUE}, req : [P -> {FALSE}]]`: every
 record, the product of what each field offers, use bounded `\E` and have several branches; each enabled branch
-must assign every variable. The checker expands at most 100,000 initial
-choices, except for an `Init` that gives each variable its own `x \in S` or
-`x = e` over values of the layout: that one is built directly, whatever the
-number of initial states. `Next` may use bounded choices, disjunction,
+must assign every variable. There can be far more initial states than could be
+listed: past 100,000 the checker leaves each choice `x \in S` unexpanded.
+Alternatives it has to list, such as those of `\E i, j \in S : x = f[i + j]`,
+then share a [budget](#limits). `--strategy compiled` lists the initial states,
+as many as `--max-memory` has room for. `Next` may use bounded choices, disjunction,
 `UNCHANGED` of variables and of tuples and definitions of them at any depth,
 such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions or as a value
 (without `OTHER`, a reached state with no true guard is refused), labels,
@@ -1944,7 +1945,7 @@ the search up to that depth to rebuild the trace.
 | `SUBSET` binders | 12 possible members |
 | Property proofs | 12 members per `SUBSET` choice |
 | `Init` functions in property proofs | 65,536 functions per choice, up to 16 domain elements or 1,024 for a codomain of size 0 or 1 |
-| Initial states | 100,000 Init witnesses expanded explicitly |
+| Initial states | no fixed number; more than 100,000 `Init` alternatives that have to be listed share the budget below, and `compiled` lists the states in an eighth of `--max-memory` |
 
 Record, tuple and sequence values with more than 16,384 alternatives share a
 budget of 33,554,432 units per check: one for each combination of components
@@ -1955,7 +1956,8 @@ components at every level of its alternatives. This applies whatever the number
 of alternatives. An inferred field with more than 256 alternatives takes 32,768
 units for each of them from the same budget, every time it grows. A quantifier
 with more than 100,000 bindings takes 32 units for each of them, every time it is
-evaluated. The budget counts work and
+evaluated, and so does each alternative of `Init` past the first 100,000 that
+have to be listed. The budget counts work and
 not time, so a slower machine refuses the same models. `--strategy auto` leaves
 a model that needs the budget to Core.
 
@@ -2009,7 +2011,8 @@ feature:
   per function. `T` can be a set of scalars, records, functions or subsets, as
   in `[S -> [a : A, f : [K -> V], s : SUBSET K]]`. The choice stays symbolic, so
   the set can have far more members than could be listed; `--strategy compiled`
-  still lists its initial states and refuses more than 100,000. A `T` of
+  lists its initial states and stops when they do not fit its share of
+  `--max-memory`. A `T` of
   another kind is refused (`Init choice over a function set with a non-atomic
   codomain`), as are `\E f \in [S -> T]` and, in an action,
   `x' \in [S -> T]` with a `T` that is not a set of scalars;

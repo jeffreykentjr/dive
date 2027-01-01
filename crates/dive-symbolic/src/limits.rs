@@ -52,6 +52,13 @@ pub const LARGE_VALUES: u64 = 1 << 25;
 /// its guard and the reading of its body.
 const BINDING_UNITS: u64 = 32;
 
+/// The bytes one node of [`Limits::node_budget`] stands for.
+const NODE_BYTES: usize = 24;
+
+/// The units one witness of `Init` costs past
+/// [`INIT_LIMIT`](crate::encode::INIT_LIMIT): its walk and its encoding.
+const WITNESS_UNITS: u64 = 32;
+
 /// The units one alternative of a layout field with too many of them costs
 /// each time the layout grows, since the check starts again over it. A check
 /// can pay for 1024 of them, over all its growths.
@@ -209,7 +216,8 @@ pub struct Limits {
     /// [`BINDING_LIMIT`](crate::eval::core::BINDING_LIMIT) bindings and inferred
     /// layout fields with more than
     /// [`FIELD_LIMIT`](crate::property::infer::FIELD_LIMIT) alternatives draw on
-    /// it too. With zero there are none.
+    /// it too, and so do the witnesses of `Init` past
+    /// [`INIT_LIMIT`](crate::encode::INIT_LIMIT). With zero there are none.
     pub large_values: u64,
     /// The units used, shared by clones.
     large_used: Arc<AtomicU64>,
@@ -352,6 +360,31 @@ impl Limits {
             total.saturating_mul(BINDING_UNITS),
             "quantifier exceeds 100000 bindings",
         )
+    }
+
+    /// Counts the witness of `Init` that `index` others came before, which
+    /// costs nothing up to [`INIT_LIMIT`](crate::encode::INIT_LIMIT).
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Limits::large_value`].
+    pub(crate) fn initial_witness(&self, index: usize) -> Result<(), Error> {
+        if index < crate::encode::INIT_LIMIT {
+            return Ok(());
+        }
+        self.spend(WITNESS_UNITS, crate::encode::TOO_MANY_INITIAL)
+    }
+
+    /// The most initial states a search that lists them in rows of `bytes`
+    /// each may hold. With a node budget they may take a quarter of its
+    /// memory: the search copies them to its first layer and to its set of
+    /// states.
+    pub(crate) fn initial_rows(&self, bytes: usize) -> usize {
+        let Some(nodes) = self.node_budget else {
+            return usize::MAX;
+        };
+        let memory = nodes.saturating_mul(NODE_BYTES);
+        memory / 4 / bytes.max(1)
     }
 
     /// Counts the growth of an inferred layout field to `alternatives`, which

@@ -821,7 +821,8 @@ Next == UNCHANGED <<p, q, r, s, t>>
 /// Declared difference `large-product-init`: Python refuses every `Init`
 /// with more than 100000 witnesses; a product `Init` past the cap binds as
 /// a predicate with the product as its generated count. Within the cap,
-/// and with the predicate turned off, `Init` is enumerated.
+/// `Init` is enumerated. With the predicate turned off it is enumerated past
+/// the cap too, at a cost: without a budget for that it is refused.
 #[test]
 fn a_large_product_init_binds_as_a_predicate() -> Outcome<()> {
     assert!(DECLARED.contains("id = \"large-product-init\""));
@@ -836,8 +837,9 @@ fn a_large_product_init_binds_as_a_predicate() -> Outcome<()> {
     assert_eq!(initial(11, &default)?, "161051");
     assert_eq!(initial(10, &default)?, "100000");
     let enumerated = Limits::default().with_initial_predicate_above(usize::MAX);
+    assert_eq!(initial(11, &enumerated)?, "161051");
     assert_eq!(
-        initial(11, &enumerated)?,
+        initial(11, &enumerated.clone().with_large_values(0))?,
         "Refusal(\"Init exceeds 100000 expanded witnesses\")"
     );
     let predicate = Limits::default().with_initial_predicate_above(0);

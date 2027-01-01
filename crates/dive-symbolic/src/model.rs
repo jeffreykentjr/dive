@@ -805,6 +805,8 @@ pub struct Model {
     /// The choices of the `Init` branch being walked that stand for a whole
     /// set of values.
     pub(crate) unexpanded: Unexpanded,
+    /// Whether `Init` is walked with every choice left unexpanded.
+    pub(crate) init_open: bool,
     /// One log per [`Lazy`] reading in progress, innermost last: the
     /// partial operator states recorded inside it, joined by reason, which a
     /// repeat of the reading replays.
@@ -922,6 +924,7 @@ impl Model {
             record_layout: false,
             repeated_init: false,
             unexpanded: Unexpanded::default(),
+            init_open: false,
             partial_logs: Vec::new(),
             initial: manager.constant(false),
             initial_generated: BigUint::default(),

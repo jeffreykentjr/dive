@@ -4,7 +4,9 @@
 //! predicate over the layout once its product passes the enumeration cap,
 //! with the generated count TLC gives it: the product of the set sizes.
 //! The symbolic routes then agree with Core on verdict, counts and depth
-//! in both profiles. Other shapes keep enumeration and its named refusal.
+//! in both profiles. In other shapes the walk of `Init` leaves each choice
+//! unexpanded. What it has to list draws on a budget, and the compiled
+//! search lists the states its memory limit has room for.
 
 use std::path::{Path, PathBuf};
 
@@ -74,9 +76,8 @@ const PRODUCTS: &[&str] = &[
     "a \\in V /\\ b \\in V /\\ c \\in V /\\ d \\in 1..10 /\\ s \\in Tags /\\ k \\in {0}",
 ];
 
-/// Shapes the predicate does not read, each over the cap: they keep the
-/// enumeration and its refusal.
-const ENUMERATED: &[&str] = &[
+/// Other shapes over the cap. The walk leaves their choices unexpanded.
+const OPEN: &[&str] = &[
     "a \\in V /\\ b \\in V /\\ c \\in V /\\ d \\in V /\\ s \\in Tags /\\ k = 0 /\\ a # b",
     "\\E m \\in V : a = m /\\ b \\in V /\\ c \\in V /\\ d \\in V /\\ s \\in Tags /\\ k = 0",
     "a \\in V /\\ b \\in V /\\ c \\in V /\\ d \\in V /\\ (s = \"x\" \\/ s = \"y\") /\\ k = 0",
@@ -207,44 +208,119 @@ fn symbolic_paths_start_from_a_large_product_init() -> Checked {
     Ok(())
 }
 
-/// The compiled strategy runs explicit initial rows, so it keeps the cap;
-/// `auto` still answers with Core's counts.
-#[test]
-fn compiled_keeps_the_cap_and_auto_agrees_with_core() -> Checked {
-    let dir = folder("compiled")?;
-    write(&dir.0, &module(PRODUCTS[0]), CONFIG)?;
-    let (status, row) = symbolic(&dir.0, Strategy::compiled(1), false)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(
-        field(&row, "reason")?,
-        &Json::from("Init exceeds 100000 expanded witnesses")
-    );
-    let core = core(&dir.0, false)?;
-    let (status, row) = symbolic(&dir.0, Strategy::auto(1), false)?;
-    assert_eq!(status, Status::Success, "{row:?}");
-    for key in ["distinct", "generated", "depth"] {
-        let value = row
-            .get(key)
-            .cloned()
-            .or_else(|| row.get("statistics").and_then(|s| s.get(key)).cloned());
-        assert_eq!(value, Some(number(&core, key)?), "auto: {key} in {row:?}");
+/// Each strategy's verdict and counts on the model are Core's.
+fn agrees_with_core(dir: &Path, strategies: &[Strategy], about: &str) -> Checked {
+    let core = core(dir, false)?;
+    assert_eq!(core["verdict"], "success", "{about}: {core}");
+    for strategy in strategies {
+        let (status, row) = symbolic(dir, strategy.clone(), false)?;
+        assert_eq!(status, Status::Success, "{about}: {row:?}");
+        for key in ["distinct", "generated", "depth"] {
+            let value = row
+                .get(key)
+                .or_else(|| row.get("statistics").and_then(|s| s.get(key)));
+            assert_eq!(
+                value,
+                Some(&number(&core, key)?),
+                "{about}: {key} in {row:?}"
+            );
+        }
     }
     Ok(())
 }
 
+/// The compiled search lists the initial states, here 480,000.
 #[test]
-fn other_large_init_shapes_keep_the_enumeration_refusal() -> Checked {
-    let dir = folder("enumerated")?;
-    for init in ENUMERATED {
+fn compiled_and_auto_agree_with_core() -> Checked {
+    let dir = folder("compiled")?;
+    write(&dir.0, &module(PRODUCTS[0]), CONFIG)?;
+    agrees_with_core(
+        &dir.0,
+        &[
+            Strategy::compiled(1),
+            Strategy::compiled(4),
+            Strategy::auto(1),
+        ],
+        "product",
+    )
+}
+
+#[test]
+fn other_large_init_shapes_agree_with_core() -> Checked {
+    let dir = folder("open")?;
+    for init in OPEN {
         write(&dir.0, &module(init), CONFIG)?;
-        let (status, row) = symbolic(&dir.0, Strategy::Symbolic, false)?;
-        assert_eq!(status, Status::Unsupported, "{init}: {row:?}");
-        assert_eq!(
-            field(&row, "reason")?,
-            &Json::from("Init exceeds 100000 expanded witnesses"),
-            "{init}"
+        agrees_with_core(&dir.0, &[Strategy::Symbolic, Strategy::compiled(1)], init)?;
+    }
+    Ok(())
+}
+
+/// A violation in one of the initial states behind a test that follows the
+/// choices.
+#[test]
+fn a_violation_behind_a_late_test_is_found() -> Checked {
+    let dir = folder("late-test")?;
+    let config = format!("{CONFIG}INVARIANT Early\n");
+    write(&dir.0, &module(OPEN[0]), &config)?;
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        let (status, row) = symbolic(&dir.0, strategy, false)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
+        assert_eq!(field(&row, "depth")?, &Json::from(1_u64));
+    }
+    Ok(())
+}
+
+/// Values computed from a quantifier's names are listed one by one. Each
+/// past the free ones has its cost.
+#[test]
+fn listed_witnesses_share_the_budget_for_larger_values() -> Checked {
+    let dir = folder("listed")?;
+    let init = |last: u32| {
+        module(&format!(
+            r#"\E i, j \in 0..{last} : a = (i + j) % 20 /\ b = 0 /\ c = 0 /\ d = 0 /\ s = "x" /\ k = 0"#
+        ))
+    };
+    let strategies = [Strategy::Symbolic, Strategy::compiled(1)];
+    write(&dir.0, &init(349), CONFIG)?;
+    agrees_with_core(&dir.0, &strategies, "122,500 witnesses")?;
+    write(&dir.0, &init(1999), CONFIG)?;
+    for strategy in strategies {
+        let (status, row) = symbolic(&dir.0, strategy, false)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        let reason = field(&row, "reason")?.as_str().unwrap_or_default();
+        assert!(
+            reason.ends_with("and the budget for larger values"),
+            "{row:?}"
         );
     }
+    Ok(())
+}
+
+/// The compiled search counts the initial states before it lists them, and
+/// stops at the memory limit, which a larger one may pass.
+#[test]
+fn more_initial_states_than_memory_holds_stop_compiled() -> Checked {
+    let dir = folder("memory")?;
+    let source = module(PRODUCTS[0]);
+    write(&dir.0, &source, CONFIG)?;
+    let mut request = CheckRequest::new(
+        dir.0.join("Grid.tla"),
+        dir.0.join("Grid.cfg"),
+        Strategy::compiled(1),
+    );
+    request.proof_key = ProofKey::None;
+    request.type_invariant = Some("TypeOK".to_owned());
+    // A quarter of its half holds fewer than 480,000 rows.
+    request.budget.max_memory = Some(24 << 20);
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()));
+    let said = format!("{outcome:?} {rows:?}");
+    assert!(
+        said.contains("the compiled search lists the initial states, and 480000 of them"),
+        "{said}"
+    );
+    assert!(!matches!(outcome, Ok(Outcome::Done(Status::Success))));
     Ok(())
 }
 
