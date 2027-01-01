@@ -37,6 +37,7 @@ fn replay(definitions: &str, lines: &str, inv: &str) -> Validation {
 }
 
 /// Whether the bound model marks `Inv` as acting ([`Effects::ACTS`]).
+/// Whatever acts is impure too ([`Effects::IMPURE`]).
 fn acts(definitions: &str, lines: &str, inv: &str) -> bool {
     let (module, cfg) = model(definitions, lines, inv);
     let analysis = dive_sema::analyze_source("M.tla", &module, &dive_sema::Options::default());
@@ -44,8 +45,20 @@ fn acts(definitions: &str, lines: &str, inv: &str) -> bool {
     let cfg = dive_config::parse(&cfg).into_config().expect("config");
     let bound = dive_model::bind(ir, &cfg, &dive_model::BindOptions::default())
         .unwrap_or_else(|f| panic!("{f:?}"));
-    let inv = bound.ir.root_def("Inv").expect("Inv");
-    bound.ir.def(inv).effects.contains(Effects::ACTS)
+    let defs = bound.ir.defs().iter().map(|def| (&def.name, def.effects));
+    let acting: Vec<_> = defs
+        .filter(|(_, effects)| effects.contains(Effects::ACTS))
+        .collect();
+    for (name, effects) in &acting {
+        assert!(effects.contains(Effects::IMPURE), "{name}: {effects:?}");
+    }
+    for node in bound.ir.nodes() {
+        assert!(
+            !node.effects.contains(Effects::ACTS) || node.effects.contains(Effects::IMPURE),
+            "{node:?}"
+        );
+    }
+    acting.iter().any(|(name, _)| name.as_str() == "Inv")
 }
 
 /// The verdict on the invariant `inv`, and its message. `a` is a typed model
