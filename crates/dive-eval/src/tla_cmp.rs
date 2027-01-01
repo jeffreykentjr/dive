@@ -669,6 +669,11 @@ pub(crate) fn holds_unbuilt(v: &Value) -> bool {
     matches!(v, Value::Set(s) if unbuilt_elements(s).is_none() && involves_unbuilt(s))
 }
 
+/// Whether `v` is an unbuilt literal ([`Unbuilt`]) or a set over one.
+pub(crate) fn stays_unbuilt(v: &Value) -> bool {
+    matches!(v, Value::Set(s) if involves_unbuilt(s))
+}
+
 fn involves_unbuilt(set: &dive_value::Set) -> bool {
     if unbuilt_elements(set).is_some() {
         return true;

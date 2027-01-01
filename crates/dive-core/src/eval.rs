@@ -1849,7 +1849,8 @@ impl Machine {
                 for &x in args {
                     a.push(if prints {
                         self.eval(code, x)?
-                    } else if *op == dive_ir::StdOp::TlcMakeFcn {
+                    } else if matches!(op, dive_ir::StdOp::TlcMakeFcn | dive_ir::StdOp::TlcTLCEval)
+                    {
                         self.eval_component(code, x)?
                     } else {
                         let value = self.eval_component(code, x)?;
@@ -6255,7 +6256,7 @@ const fn decide(yes: bool, no: bool) -> Option<bool> {
 
 /// Whether a product, record set, function set or powerset has an unbuilt
 /// literal ([`Kind::SetEnum`]) among its axes, at some depth.
-fn axes_unbuilt(heap: &Heap, h: Handle, depth: u8) -> bool {
+pub(crate) fn axes_unbuilt(heap: &Heap, h: Handle, depth: u8) -> bool {
     if depth == 64 || !h.is_compound() {
         return false;
     }
