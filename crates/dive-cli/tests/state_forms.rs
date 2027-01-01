@@ -211,3 +211,44 @@ fn a_string_is_not_a_tuple() -> TestResult {
         "ends inside a character",
     )
 }
+
+#[test]
+fn tlc_eval_gives_its_argument() -> TestResult {
+    hold(
+        "tlc-eval",
+        "Sequences, FiniteSets, TLC",
+        "Ev(v) == TLCEval({v})",
+        &PROFILES,
+        &[
+            r"LET s == TLCEval([i \in 1..3 |-> i + x]) IN s[2] = x + 2",
+            "TLCEval({x, 5}) = {5, x}",
+            r"TLCEval({i \in 0..9 : i % 2 = x % 2}) = {i \in 0..9 : (i + x) % 2 = 0}",
+            "Cardinality(TLCEval(SUBSET (0..x))) = 2^(x + 1)",
+            r"\A f \in TLCEval([0..x -> 0..1]) : f[x] < 2",
+            r"x \in TLCEval(Nat) /\ -1 \notin TLCEval(Nat)",
+            "Ev(x) = {x}",
+        ],
+    )?;
+    // The parts of a set that TLA+ does not compare need no comparison here.
+    hold(
+        "tlc-eval-mixed",
+        "TLC",
+        "",
+        &["dive"],
+        &[
+            r#"TLCEval({x, "a"}) = {"a", x}"#,
+            r#"x \in TLCEval({x, "a"})"#,
+            r#"TLCEval(x = "a") \/ x < 3"#,
+        ],
+    )?;
+    for profile in PROFILES {
+        for inv in [
+            r"TLCEval(1 \div x) = 1",
+            r"TLCEval([i \in 0..2 |-> 6 \div i])[x + 1] > 0",
+            r"{x} \in TLCEval(SUBSET Nat)",
+        ] {
+            ends("tlc-eval-errors", "TLC", profile, inv, 75, "")?;
+        }
+    }
+    Ok(())
+}

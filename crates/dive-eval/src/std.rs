@@ -360,9 +360,11 @@ impl Core {
     /// `EvaluatingValue.eval`: every exception, an `EvalException` too, and
     /// including one raised while evaluating the arguments or the TLA+
     /// definition it falls back to, becomes
-    /// `TLC_MODULE_VALUE_JAVA_METHOD_OVERRIDE` (fixtures `ErCmTlcGet*`).
+    /// `TLC_MODULE_VALUE_JAVA_METHOD_OVERRIDE` (fixtures `ErCmTlcGet*`). An
+    /// answer that TLA+ leaves open stays one, which an operand around it may
+    /// still decide.
     pub(crate) fn wrap_evaluating(&self, op: StdOp, err: EvalError) -> EvalError {
-        if !err.is_eval() {
+        if !err.is_eval() || crate::eq3::is_open(&err) {
             return err;
         }
         let Some(method) = evaluating_method(op) else {
@@ -990,8 +992,13 @@ impl Core {
                 let Some(Arg::Expr { expr, .. }) = args.first() else {
                     return Err(EvalError::bug("TLCEval arity"));
                 };
-                let v = self.eval_v(env, st, *expr)?;
-                Ok(Ev::V(self.tlc_eval_convert(v)?))
+                let ev = self.eval(env, st, *expr)?;
+                if matches!(&ev, Ev::V(v) if crate::tla_cmp::stays_unbuilt(v)) {
+                    // A set of values TLA+ does not compare is still that set.
+                    return Ok(ev);
+                }
+                let v = self.force_fcn(ev)?;
+                self.tlc_eval_convert(v).map(Ev::V)
             }
             StdOp::TlcTLCGet => self.tlc_get(env, st, args, e),
             StdOp::SequencesExtReplaceFirstSubSeq | StdOp::SequencesExtReplaceAllSubSeqs => {

@@ -3,7 +3,7 @@
 //! the effects `Print` and `PrintT`, whose output the machine keeps in
 //! order (`Machine::printed`), and `RandomElement`, which draws from the
 //! machine's stream (`crate::random`), and `TLCGet`/`TLCSet`, against the
-//! run's registers. `Randomization!RandomSubset` and `RandomSetOfSubsets`
+//! run's registers. `TLCEval` lists the elements of a lazy set. `Randomization!RandomSubset` and `RandomSetOfSubsets`
 //! draw from the same stream. The reference is `dive-eval`'s `std` module
 //! (`TlcMakeFcn`, `combine_fcn`, `TlcAssert`, `permutations`).
 
@@ -29,6 +29,7 @@ pub(super) fn implements(op: StdOp) -> bool {
             | StdOp::TlcRandomElement
             | StdOp::TlcTLCGet
             | StdOp::TlcTLCSet
+            | StdOp::TlcTLCEval
             | StdOp::RandomizationRandomSubset
             | StdOp::RandomizationRandomSetOfSubsets
     )
@@ -83,12 +84,35 @@ pub(super) fn call(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle
             draw(m, op, args)
         }
         StdOp::TlcTLCGet | StdOp::TlcTLCSet => register(m, op, args),
+        StdOp::TlcTLCEval => listed(m, arg(args, 0)?),
         StdOp::TlcToString => {
             let text = crate::print::tlc_string(&mut m.heap, arg(args, 0)?)?;
             m.heap.string(&text)
         }
         _ => Err(Error::internal("not a TLC operator")),
     }
+}
+
+/// `TLCEval(v)`: the value `v`, a set by its elements. `Nat`, `Int` and
+/// `Seq(S)` stay as they are; any other infinite set is an error, as in TLC.
+fn listed(m: &mut Machine, v: Handle) -> Result<Handle, Error> {
+    if matches!(
+        m.heap.kind(v),
+        None | Some(Kind::Nat | Kind::Int | Kind::SeqSet)
+    ) || crate::eval::axes_unbuilt(&m.heap, v, 0)
+    {
+        // A set of values TLA+ does not compare is still that set.
+        return Ok(v);
+    }
+    let set = m.work_norm(v)?;
+    if m.heap
+        .kind(set)
+        .is_some_and(|kind| kind.is_symbolic() || kind == Kind::SetPred)
+    {
+        let mut elements = m.work_elements(set)?;
+        return Ok(m.heap.set_from(&mut elements));
+    }
+    Ok(set)
 }
 
 /// `TLCGet(key)` or `TLCSet(key, value)`: `TLCGet("level")` from the
