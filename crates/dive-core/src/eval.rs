@@ -1903,7 +1903,12 @@ impl Machine {
                 arg,
                 initial,
             } => self.beta(code, *chain, *fc, *arg, *initial),
-            Node::DomCheck { slot, domain, body } => {
+            Node::DomCheck {
+                slot,
+                binds,
+                domain,
+                body,
+            } => {
                 let d = self.eval(code, *domain).map_err(speculative)?;
                 let x = self.slot(*slot);
                 if !self.member(x, d)? {
@@ -1911,6 +1916,7 @@ impl Machine {
                         "In applying the function\na recursive function, the argument is not in its domain",
                     ));
                 }
+                self.bind_argument(binds, x)?;
                 self.eval(code, *body)
             }
             Node::InLazy { elem, set, neg } => {
@@ -4097,6 +4103,39 @@ impl Machine {
         Ok(())
     }
 
+    /// Binds the variables of `f[a \in S, <<b, c>> \in T]` to the parts of
+    /// its argument, which is in the function's domain. Such an argument is
+    /// the tuple of one value per variable or pattern, or the value itself
+    /// when there is one pattern alone.
+    fn bind_argument(&mut self, binds: &[Bind], x: Handle) -> Result<(), Error> {
+        if let [bind] = binds
+            && bind.tuple
+        {
+            return self.bind_one(bind, x);
+        }
+        if binds.is_empty() {
+            return Ok(());
+        }
+        let mut parts = self.seq_vals(x)?.into_iter();
+        let mut part = || {
+            parts
+                .next()
+                .ok_or_else(|| Error::internal("an argument with too few parts"))
+        };
+        for bind in binds {
+            if bind.tuple {
+                let value = part()?;
+                self.bind_one(bind, value)?;
+            } else {
+                for &slot in &bind.slots {
+                    let value = part()?;
+                    self.set_slot(slot, value);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The binding units of bound groups: one per variable of a plain group,
     /// one per tuple-pattern group; each with its domain's elements.
     /// The axes of a product, record set or function set whose value is
@@ -5208,13 +5247,8 @@ impl Machine {
             }
             return Ok(self.heap.fcn_sorted(&keys, &vals));
         }
-        if units.iter().any(|(u, _)| u.var.is_none()) {
-            return Err(Error::unsupported(
-                "a function constructor mixing tuple patterns and several bounds",
-            ));
-        }
         // Keys are tuples of the units' values, in canonical order (last
-        // component fastest).
+        // component fastest). A tuple pattern's value is its tuple.
         let mut keys = Vec::new();
         let mut vals = Vec::new();
         if units.iter().any(|(_, e)| e.is_empty()) {
