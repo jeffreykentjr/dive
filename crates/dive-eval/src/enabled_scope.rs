@@ -248,6 +248,17 @@ impl EnabledScope {
         primed.mixed
     }
 
+    /// Whether each primed variable this `ENABLED` has met and `of` selects
+    /// stands for a variable of the root module, and no two for the same one.
+    /// TLC gives any other the value its instance puts for it.
+    pub(crate) fn stands_for_root(&self, of: impl Fn(&str) -> bool) -> bool {
+        let primed = self.primed.lock().unwrap_or_else(PoisonError::into_inner);
+        let met: Vec<_> = primed.names.iter().filter(|met| of(&met.name)).collect();
+        met.iter().enumerate().all(|(at, name)| {
+            name.root.is_some() && met[..at].iter().all(|other| other.root != name.root)
+        })
+    }
+
     /// Whether a step that gives each primed variable the value `value` has
     /// for it is still one when those that stand for the same root variable
     /// are one. A variable without a value is free in the step, so another

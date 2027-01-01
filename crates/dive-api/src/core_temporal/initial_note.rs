@@ -120,8 +120,10 @@ pub(super) fn find(
                 continue;
             }
             let error = match atom.evaluate(model, &here) {
-                Err(error) if error.class() == ErrorClass::Eval => error,
-                Err(error) if error.class() != ErrorClass::Unsupported => {
+                Err(error) if error.is_of_specification() => error,
+                Err(error)
+                    if !matches!(error.class(), ErrorClass::Eval | ErrorClass::Unsupported) =>
+                {
                     return Err(failed(&error));
                 }
                 _ => continue,
