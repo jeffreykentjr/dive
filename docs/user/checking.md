@@ -555,13 +555,13 @@ reports the unbounded-CHOOSE refusal. [Compatibility details](../tlc-differences
 
 ### Higher-order operators
 
-- `SelectSeq(sequence, Test)'` works when `Test` is pure and depends only on
-  its element parameter and constants; the sequence reads the successor state.
-  This also works through `INSTANCE` refinement substitutions, for example
-  counting messages selected by `msg.type = "pl"`. A callback that
-  reads state, captures an enclosing local, reaches an effect or makes an
-  unproved recursive call refuses under a prime, as do other higher-order
-  operators under a prime.
+- An operator of a standard module that takes an operator, such as `SelectSeq`,
+  `FoldSet`, `SumSet`, `FoldFunction` or `SetToSortSeq`, is evaluated in the
+  next state under a prime, as in `Total' < 9` with `Total == SumSet({x, 5})`.
+  The operator it takes reads the next state too, as in
+  `SelectSeq(q, LAMBDA a : a > x)'`, also through `INSTANCE` refinement
+  substitutions. An operator that prints or calls `TLCSet`, or that reads
+  `TLCGet("level")`, is refused under a prime.
 - A value-only standard operator passed to a higher-order operator, such as
   `FoldFunctionOnSet(+, 0, f, S)` or `FoldSeq(\o, <<>>, s)`, is applied as a
   `LAMBDA` of its arity. An error raised inside it refuses, because TLC reports

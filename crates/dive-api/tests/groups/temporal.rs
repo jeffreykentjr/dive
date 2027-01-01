@@ -53,6 +53,8 @@ mod liveness_selectseq_captures;
 mod liveness_solutions;
 #[path = "../nested_enabled.rs"]
 mod nested_enabled;
+#[path = "../operator_arguments_everywhere.rs"]
+mod operator_arguments_everywhere;
 #[path = "../product_vertex_limits.rs"]
 mod product_vertex_limits;
 #[path = "../quantified_properties.rs"]

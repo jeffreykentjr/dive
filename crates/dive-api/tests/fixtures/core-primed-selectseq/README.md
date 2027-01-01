@@ -32,9 +32,9 @@ are specifically selected controls, not a new whole-corpus agreement total.
 | `PureBad` | Correct priming violates `Prop` on the first edge, 2112 / exit 13 / 2 distinct / 2 generated / depth 2. Its word validates independently; a forged successor is invalid. |
 | `EmptyDemand`, `ShortCircuit` | An empty sequence never applies a failing callback; an earlier true disjunct never demands division by zero. |
 | `SequenceErrorFirst`, `PredicateError` | Next-predicate evaluation reports the sequence's argument error 2169 before a failing callback, or the demanded callback's division-by-zero 2179, respectively. Both exit 255, with 1 distinct / 1 generated / depth 1. |
-| `GlobalState`, `CapturedLocal`, `ConfiguredState`, `InstanceState`, `InstanceOpState` | Actual state reads and lexical captures remain refused after direct/configured/operator/INSTANCE resolution. Auto preserves reference results. |
+| `GlobalState`, `CapturedLocal`, `ConfiguredState`, `InstanceState`, `InstanceOpState` | The callback reads the next state, directly or through a configured operator or an instance, or reads a name bound around it. |
 | `EffectPrint`, `ConfiguredEffect` | Direct and configured callback printing remains refused; Auto retains reference output. |
-| `OtherHigherOrder` | Primed `SortSeq` remains refused. |
+| `OtherHigherOrder` | Primed `SortSeq` is evaluated in the next state. |
 | `FreePrime`, `DoublePrime` | Both frontends reject action-level prime arguments (SANY 4205, deciding 3002, exit 150). These are frontend controls, not evidence that the compiler's double-prime branch was reached. |
 | `ConfiguredPrime` | A configured callback reaches a real primed state read in compilation and remains refused. The existing harness cannot classify TLC's action-property stream 2113/2121/2103 with exit 255, so it writes no golden. Only refusal and Auto/reference preservation are checked; no oracle agreement is claimed. |
 
@@ -45,7 +45,6 @@ Initial action-property forms exposing the existing unclassified oracle stream
 were retained externally, without changing the harness's classification rules.
 
 Independent source mutations are required to fail these tests: compiling the
-sequence in plain mode, ignoring callback state reads, ignoring primed reads,
-or allowing an unrelated free local. Runtime callback order and demand are
+sequence or the callback in plain mode, or admitting a callback with an effect. Runtime callback order and demand are
 unchanged by this compiler-only admission. There are no new options or changed
 TLC semantics.
