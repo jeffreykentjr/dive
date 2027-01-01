@@ -252,3 +252,150 @@ fn tlc_eval_gives_its_argument() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn a_recursive_function_takes_several_arguments() -> TestResult {
+    hold(
+        "recursive-functions",
+        "Sequences",
+        r"P[i \in 0..4, j \in 0..4] ==
+  IF j = 0 \/ i = j THEN 1 ELSE IF j > i THEN 0 ELSE P[i - 1, j - 1] + P[i - 1, j]
+Grid[a, b \in 0..2] == IF a = 0 THEN b ELSE Grid[a - 1, b] + 1
+Pat[<<a, b>> \in (0..3) \X (0..3)] == IF a = 0 THEN b ELSE Pat[<<a - 1, b>>] + 1
+Mix[k \in 0..3, <<a, b>> \in (0..3) \X (0..3)] == IF k = 0 THEN a - b ELSE Mix[k - 1, <<b, a>>]
+Gcd[a \in Nat, b \in Nat] == IF b = 0 THEN a ELSE Gcd[b, a % b]",
+        &PROFILES,
+        &[
+            "P[4, x] = (<<1, 4, 6>>)[x + 1]",
+            "Grid[x, 1] = x + 1",
+            "LET t == <<x, 1>> IN Grid[t] = x + 1",
+            "Pat[<<x, 1>>] = x + 1",
+            "Mix[x, <<3, 1>>] = (IF x = 1 THEN -2 ELSE 2)",
+            "Gcd[2 * x + 2, 2] = 2",
+            r"LET g[a \in 0..2, b \in 0..2] == IF a = 0 THEN b ELSE g[a - 1, b] + 1 IN g[x, 1] = x + 1",
+            r"\A y \in 0..2 :
+                LET h[a \in 0..2, b \in 0..2] == IF a = 0 THEN b + y ELSE h[a - 1, b] + x
+                IN h[2, 1] = 1 + y + 2 * x",
+        ],
+    )?;
+    // The replay prints no domain of such a function, so it refuses what it
+    // cannot confirm. TLA+ leaves open whether a number is a pair.
+    for (arg, dive, tlc) in [
+        (
+            "x + 3, 1",
+            (3, "outside its domain"),
+            (3, "outside its domain"),
+        ),
+        (
+            "1, x + 3",
+            (3, "outside its domain"),
+            (3, "outside its domain"),
+        ),
+        ("x", (3, "TLA+ does not say which"), (75, "")),
+        ("<<x, 1, 2>>", (3, "wrong length"), (3, "wrong length")),
+    ] {
+        let inv = format!(
+            r"(LET g[a \in 0..2, b \in 0..2] == IF a = 0 THEN b ELSE g[a - 1, b] IN g[{arg}]) = 1"
+        );
+        for (profile, (exit, reason)) in PROFILES.into_iter().zip([dive, tlc]) {
+            ends("recursive-domain", "Sequences", profile, &inv, exit, reason)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_recursive_function_of_several_arguments_is_a_value() -> TestResult {
+    // Two and three arguments, a pattern, and a pattern beside
+    // another bound; at top level, over outer variables, and in an instance.
+    let arguments = [
+        (
+            r"a, b \in 0..1",
+            "a - 1, b",
+            r"(0..1) \X (0..1)",
+            "1, 1",
+            "<<5, 1>>",
+        ),
+        (
+            "a \\in 0..1, b \\in 0..1, c \\in {7}",
+            "a - 1, b, c",
+            r"(0..1) \X (0..1) \X {7}",
+            "1, 1, 7",
+            "<<5, 1, 7>>",
+        ),
+        (
+            r"<<a, b>> \in (0..1) \X (0..1)",
+            "<<a - 1, b>>",
+            r"(0..1) \X (0..1)",
+            "<<1, 1>>",
+            "<<5, 1>>",
+        ),
+        (
+            r"<<a, b>> \in (0..1) \X (0..1), c \in {7}",
+            "<<a - 1, b>>, c",
+            r"((0..1) \X (0..1)) \X {7}",
+            "<<1, 1>>, 7",
+            "<<<<5, 1>>, 7>>",
+        ),
+    ];
+    for (bounds, call, domain, key, other) in arguments {
+        let body = |name: &str, more: &str| {
+            format!("{name}[{bounds}] == IF a = 0 THEN b + {more} ELSE {name}[{call}] + 1")
+        };
+        let definitions = format!(
+            "---- MODULE In ----\nEXTENDS Integers\nVARIABLE v\n{}\n====\n\
+             I == INSTANCE In WITH v <- x\n{}\nAt(f) == f[{key}]\nDom(f) == DOMAIN f",
+            body("V", "v"),
+            body("W", "0"),
+        );
+        let local = body("w", "x");
+        let mut claims = Vec::new();
+        for (name, more) in [("W", "0"), ("I!V", "x"), ("w", "x")] {
+            for claim in [
+                format!("DOMAIN {name} = {domain} /\\ x < 3"),
+                format!("{name} = [{bounds} |-> a + b + {more}] /\\ x < 3"),
+                format!(
+                    "[{name} EXCEPT ![{}] = 9][{key}] = 2 + {more} + 0 * x",
+                    key.replace('1', "0")
+                ),
+                format!(
+                    "(({name} @@ ({other} :> 1))[{other}] = 1) /\\ At({name}) = 2 + {more} + 0 * x"
+                ),
+                format!("Dom({name} @@ ({other} :> 1)) = {{{other}}} \\cup Dom({name}) /\\ x < 3"),
+            ] {
+                claims.push(if name == "w" {
+                    format!("LET {local} IN {claim}")
+                } else {
+                    claim
+                });
+            }
+        }
+        let claims: Vec<&str> = claims.iter().map(String::as_str).collect();
+        hold(
+            "recursive-values",
+            "Sequences, TLC",
+            &definitions,
+            &PROFILES,
+            &claims,
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_function_mixes_a_tuple_pattern_with_other_bounds() -> TestResult {
+    hold(
+        "mixed-bounds",
+        "Sequences",
+        r"F == [a \in 0..2, <<b, c>> \in (0..1) \X (0..1) |-> a + b + c]
+G(d) == [<<b, c>> \in {<<0, 1>>, <<d, 5>>}, a, e \in 0..2, <<f>> \in {<<7>>} |-> <<b, c, a, e, f>>]",
+        &PROFILES,
+        &[
+            "F[x, <<1, 0>>] = x + 1",
+            r"x < 3 /\ DOMAIN F = (0..2) \X ((0..1) \X (0..1))",
+            "G(x)[<<x, 5>>, 1, 2, <<7>>] = <<x, 5, 1, 2, 7>>",
+            r"\A p \in DOMAIN F : F[p] + x = p[1] + p[2][1] + p[2][2] + x",
+            "[F EXCEPT ![x, <<0, 0>>] = 9][x, <<0, 0>>] = 9",
+        ],
+    )
+}

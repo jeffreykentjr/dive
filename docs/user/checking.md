@@ -500,10 +500,10 @@ invariant immediately with exit 12.
 - LET-bound recursive functions used through `f[arg]` keep their enclosing
   values across recursive and repeated calls, including `INSTANCE`
   substitutions. An unused failing LET binding or argument is not evaluated.
-- A recursive function is also a value, as in `DOMAIN f`, `[f EXCEPT ![2] = 9]`,
-  `f = g` or `Twice(f, x)`. An application evaluates one entry. Other uses
-  evaluate every entry, and refuse when one fails, because TLC may never
-  evaluate it.
+- A recursive function, of one or several arguments, is also a value, as in
+  `DOMAIN f`, `[f EXCEPT ![2] = 9]`, `f = g` or `Twice(f, x)`. An application
+  evaluates one entry. Other uses evaluate every entry, and refuse when one
+  fails, because TLC may never evaluate it.
 - A recursive operator or LET function applied under a prime, such as
   `sumList(templates)'` from an `INSTANCE ... WITH` refinement mapping, is
   evaluated in the successor state: its arguments, body and captured locals

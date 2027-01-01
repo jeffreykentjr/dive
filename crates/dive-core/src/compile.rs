@@ -1855,10 +1855,18 @@ impl Compiler<'_> {
                 add(*chain, &mut i);
                 add(*arg, &mut i);
             }
-            Node::DomCheck { slot, domain, body } => {
+            Node::DomCheck {
+                slot,
+                binds,
+                domain,
+                body,
+            } => {
                 add(*domain, &mut i);
                 add(*body, &mut i);
                 minus(&mut i.free, &[*slot]);
+                for bind in binds {
+                    minus(&mut i.free, &bind.slots);
+                }
             }
             Node::Var(v) => i.vars |= 1u64 << v,
             Node::Primed(v) => i.primed |= 1u64 << v,
@@ -2949,7 +2957,9 @@ impl Compiler<'_> {
     }
 
     /// Compiles `f[x \in S] == e` as a function of its argument, in slot 0:
-    /// `DomCheck { 0, S, e }`, with `f[...]` inside `e` a recursive call.
+    /// `DomCheck { 0, S, e }`, with `f[...]` inside `e` a recursive call. The
+    /// argument of `f[a \in S, b \in T]` is a pair in `S \X T`, whose parts
+    /// `a` and `b` name.
     fn recfun(&mut self, d: DefId, call_env: usize, mode: Mode) -> Result<u32, Error> {
         let owner = match self.ir.def(d).scope {
             DefScope::LetValue { parent, .. } => {
@@ -2990,17 +3000,6 @@ impl Compiler<'_> {
             return Err(Error::internal("not a recursive function definition"));
         };
         let (name, body) = (*name, *body);
-        let [b] = &bounds[..] else {
-            return Err(Error::unsupported(
-                "a recursive function of several bound groups (M1 core)",
-            ));
-        };
-        let ([x], false, Some(domain)) = (&b.vars[..], b.tuple, b.domain) else {
-            return Err(Error::unsupported(
-                "a recursive function of several arguments or a tuple pattern (M1 core)",
-            ));
-        };
-        let x = *x;
         #[allow(clippy::cast_possible_truncation, reason = "bounded")]
         let id = self.code.funs.len() as u32;
         self.code.funs.push(Fun {
@@ -3037,12 +3036,7 @@ impl Compiler<'_> {
         if let Some(s) = self.envs[env].slots.get_mut(name.index()) {
             *s = Sb::RecSelf(id, mode);
         }
-        if let Some(s) = self.envs[env].slots.get_mut(x.index()) {
-            *s = Sb::Flat(0);
-        }
-        let r = self
-            .p(domain, env, mode)
-            .and_then(|dom| Ok((dom, self.p(body, env, mode)?)));
+        let r = self.recfun_parts(bounds, body, env, mode);
         let ended = self.end_fun(id, lifted);
         self.frame = saved_frame;
         let frame = self.next_slot;
@@ -3051,7 +3045,7 @@ impl Compiler<'_> {
         self.def_cache = saved_cache;
         self.at_stack = saved_at;
         self.open_funs.remove(&id);
-        let (dom, b) = r?;
+        let (binds, dom, b) = r?;
         ended?;
         if !self.note_next_reads(id, &[dom, b]) {
             return Ok(id);
@@ -3064,6 +3058,7 @@ impl Compiler<'_> {
         }
         let checked = self.push(Node::DomCheck {
             slot: 0,
+            binds,
             domain: dom,
             body: b,
         })?;
@@ -3107,12 +3102,9 @@ impl Compiler<'_> {
         };
         let fun = self.recfun(d, env, mode)?;
         let (binds, saved) = self.binds(bounds, env, mode)?;
-        let args = binds
-            .iter()
-            .flat_map(|b| b.slots.iter())
-            .map(|&s| self.push(Node::Slot(s)))
-            .collect::<Result<Vec<P>, Error>>();
-        let body = args.and_then(|args| self.fun_call(fun, args));
+        let body = self
+            .bound_argument(&binds)
+            .and_then(|arg| self.fun_call(fun, vec![arg]));
         self.unbind_bounds(saved);
         let body = body?;
         // It is built early, or for an entry nobody reads.
@@ -3124,6 +3116,66 @@ impl Compiler<'_> {
         self.rec_values.insert(p);
         self.stats.speculative += 1;
         self.push(Node::Spec(p))
+    }
+
+    /// The argument a function over `binds` takes: the value of its one
+    /// variable or pattern, or the tuple of all.
+    fn bound_argument(&mut self, binds: &[Bind]) -> Result<P, Error> {
+        let mut parts = Vec::new();
+        for bind in binds {
+            let mut slots = Vec::with_capacity(bind.slots.len());
+            for &s in &bind.slots {
+                slots.push(self.push(Node::Slot(s))?);
+            }
+            if bind.tuple {
+                parts.push(self.push(Node::Tuple(slots.into()))?);
+            } else {
+                parts.extend(slots);
+            }
+        }
+        match parts[..] {
+            [part] => Ok(part),
+            _ => self.push(Node::Tuple(parts.into())),
+        }
+    }
+
+    /// The bindings of a recursive function's variables, its domain and its
+    /// body ([`Node::DomCheck`]).
+    fn recfun_parts(
+        &mut self,
+        bounds: &[Bound],
+        body: ExprId,
+        env: usize,
+        mode: Mode,
+    ) -> Result<(Box<[Bind]>, P, P), Error> {
+        if let [bound] = bounds
+            && let ([x], false, Some(domain)) = (&bound.vars[..], bound.tuple, bound.domain)
+        {
+            if let Some(s) = self.envs[env].slots.get_mut(x.index()) {
+                *s = Sb::Flat(0);
+            }
+            let domain = self.p(domain, env, mode)?;
+            return Ok((Box::default(), domain, self.p(body, env, mode)?));
+        }
+        let (binds, saved) = self.binds(bounds, env, mode)?;
+        let body = self.p(body, env, mode);
+        self.unbind_bounds(saved);
+        let body = body?;
+        let mut domains = Vec::new();
+        for bind in &binds {
+            let uses = if bind.tuple { 1 } else { bind.slots.len() };
+            if uses > 1 && self.info[bind.domain as usize].effect {
+                return Err(Error::unsupported(
+                    "a recursive function of several arguments over a set with an effect (Print, PrintT, RandomElement)",
+                ));
+            }
+            domains.extend(std::iter::repeat_n(bind.domain, uses));
+        }
+        let domain = match domains[..] {
+            [domain] => domain,
+            _ => self.push(Node::Product(domains.into()))?,
+        };
+        Ok((binds.into(), domain, body))
     }
 
     /// The node under any `Node::Spec` wrappers.

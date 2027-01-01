@@ -401,10 +401,15 @@ pub enum Node {
         initial: bool,
     },
     /// The body of a recursive function `f[x \in S] == e`: checks that the
-    /// argument in `slot` is in `domain`, then evaluates `body`.
+    /// argument in `slot` is in `domain`, binds its parts, then evaluates
+    /// `body`.
     DomCheck {
         /// The argument's slot.
         slot: u32,
+        /// What the parts of an argument of `f[a \in S, b \in T]` or
+        /// `f[<<a, b>> \in S]` are bound to; empty when `slot` is the
+        /// function's one bound variable.
+        binds: Box<[Bind]>,
         /// The domain.
         domain: P,
         /// The body.
