@@ -122,6 +122,7 @@ mod simulate;
 mod simulate_alias;
 mod simulate_errors;
 mod simulate_export;
+mod simulate_found;
 mod simulate_temporal;
 mod simulate_traces;
 pub use dive_core::unbounded::MAX_MEAN as MAX_SAMPLE_MEAN;

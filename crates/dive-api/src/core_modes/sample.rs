@@ -200,6 +200,8 @@ struct Run {
     terminal: bool,
     /// The step out of the last state met an evaluation error.
     step_error: bool,
+    /// The successor that left a variable unassigned, and its action.
+    incomplete: Option<(Vec<Handle>, usize)>,
     /// The trace continued past the depth (`--liveness-extend`).
     extended: bool,
     /// The trace graph, once built for the temporal check.
@@ -285,6 +287,8 @@ struct Commit {
     finished: bool,
     report: Report,
     rows: Vec<Kept>,
+    /// The deciding trace's [`Run::incomplete`].
+    incomplete: Option<(Vec<Handle>, usize)>,
     kept: u64,
     retained: usize,
     output: (usize, usize),
@@ -508,6 +512,7 @@ impl Native {
                 finished: false,
                 report,
                 rows: Vec::new(),
+                incomplete: None,
                 kept: 0,
                 retained: 0,
                 output,
@@ -586,6 +591,12 @@ impl Native {
                         warning: false,
                     }),
             );
+        if let Some((row, action)) = commit.incomplete.take() {
+            match values(&mut self.machine, model, &row) {
+                Ok(state) => report.incomplete = Some((state, action)),
+                Err(message) => report.outcome = Outcome::Unsupported(message),
+            }
+        }
         for kept in std::mem::take(&mut commit.rows) {
             match self.kept_trace(model, kept) {
                 Ok(trace) => report.traces.push(trace),
@@ -817,10 +828,7 @@ fn enumerate_init(
     for (state, action) in initial {
         let mark = machine.heap.mark();
         if state.iter().any(|value| value.is_empty()) {
-            report.outcome = Outcome::Error {
-                code: 2106,
-                message: "incomplete initial state".into(),
-            };
+            report.outcome = incomplete_initial(machine, model, &state);
             return None;
         }
         machine.s1.clone_from(&state);
@@ -1016,6 +1024,7 @@ impl Commit {
             end,
             terminal,
             step_error,
+            incomplete,
             class,
             coverage,
             word,
@@ -1124,6 +1133,7 @@ impl Commit {
                 }
             }
             Some(mut outcome) => {
+                self.incomplete = incomplete;
                 if !fits {
                     if matches!(outcome, Outcome::Violation { .. }) {
                         self.report.pending_violation = pending(&outcome);
@@ -1222,6 +1232,7 @@ fn trace(
         end: End::Completed,
         terminal: false,
         step_error: false,
+        incomplete: None,
         extended: false,
         graph: None,
         verdict: None,
@@ -1579,14 +1590,28 @@ fn sample_into(
                 let actions = &mut run.actions;
                 let run_witnesses = &mut run.witnesses;
                 let run_draws = &mut run.draws;
+                let run_incomplete = &mut run.incomplete;
                 let mut emit = |machine: &mut Machine| {
                     if poll() {
                         return Err(Error::stop());
                     }
                     if machine.assigned != machine.s1.len() {
-                        failed = Some(Outcome::Error {
-                            code: 2109,
-                            message: "incomplete successor state".into(),
+                        failed = Some(match retain(machine) {
+                            Ok(row) => {
+                                let unset = crate::core_ending::unassigned(cx.model, |i| {
+                                    row.get(i).is_some_and(|value| value.is_empty())
+                                });
+                                *run_incomplete = Some((row, index));
+                                Outcome::Error {
+                                    code: 2109,
+                                    message: crate::core_ending::incomplete_successor(
+                                        cx.model,
+                                        Some(index),
+                                        &unset,
+                                    ),
+                                }
+                            }
+                            Err(error) => classify(&error, None),
                         });
                         return Err(Error::stop());
                     }
@@ -1762,11 +1787,11 @@ fn sample_into(
 
 /// The checks of an initial candidate in `machine.s1`, as enumerated Init
 /// makes them: its deciding violation, else whether the constraints admit it.
-fn initial_checks(machine: &mut Machine, plan: &Plan) -> Option<Outcome> {
+fn initial_checks(machine: &mut Machine, plan: &Plan, model: &Model) -> Option<Outcome> {
     if machine.s1.iter().any(|value| value.is_empty()) {
-        return Some(Outcome::Error {
-            code: 2106,
-            message: "incomplete initial state".into(),
+        return Some(match retain(machine) {
+            Ok(state) => incomplete_initial(machine, model, &state),
+            Err(error) => classify(&error, None),
         });
     }
     at_level(machine, 1, |machine| {
@@ -1781,6 +1806,17 @@ fn initial_checks(machine: &mut Machine, plan: &Plan) -> Option<Outcome> {
         )
         .or_else(|| implied_initial(machine, plan))
     })
+}
+
+/// The error of an initial state that leaves a variable unassigned.
+fn incomplete_initial(machine: &mut Machine, model: &Model, state: &[Handle]) -> Outcome {
+    match values(machine, model, state) {
+        Ok(state) => Outcome::Error {
+            code: 2106,
+            message: crate::core_ending::incomplete_initial(model, &state),
+        },
+        Err(message) => Outcome::Unsupported(message),
+    }
 }
 
 /// No initial state: 2118 when Init generated none, else 2256.
@@ -1831,7 +1867,7 @@ fn sampled_init(
                 *initial += 1;
                 *generated += 1;
                 candidates = true;
-                failed = initial_checks(machine, plan);
+                failed = initial_checks(machine, plan, cx.model);
                 if failed.is_some() {
                     match retain(machine).and_then(|row| Ok((row, witnesses(machine)?))) {
                         Ok((row, drawn)) => {
@@ -1923,7 +1959,7 @@ fn construct_init(
             }
             *initial += 1;
             *generated += 1;
-            failed = initial_checks(machine, plan);
+            failed = initial_checks(machine, plan, cx.model);
             if failed.is_some() {
                 match retain(machine).and_then(|row| Ok((row, witnesses(machine)?))) {
                     Ok((row, drawn)) => {

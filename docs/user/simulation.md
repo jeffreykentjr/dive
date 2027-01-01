@@ -390,6 +390,13 @@ See the [simulation contract](../../crates/dive-sim/CONTRACT.md) and
 
 ## Output
 
+The text report names what the run found: the violated invariant or property,
+the deadlock, or the evaluation error with the variables that have no value.
+The behavior that leads to it follows, each state with its action and position,
+as `dive check` prints it. A temporal counterexample ends with `Back to state 1:
+<Next line 5, ...>` or `State 4: Stuttering` (see
+[reading the result](temporal.md#reading-the-result)).
+
 The report lists binding output once, in `startup_output`, and the `Print` and
 `PrintT` events of the run in `runtime_output`, in evaluation order. Printing
 from Init counts as runtime output. Independent validation rebuilds the model
