@@ -566,8 +566,8 @@ SUBSET R]]`; it is the function on its field names, so it equals
 record's field. Init may choose from
 finite sets, from sets of functions, and from sets of records whose fields are
 sets of functions, such as `c \in [alive : {TRUE}, req : [P -> {FALSE}]]`: every
-record, the product of what each field offers, use bounded `\E` and have several branches; each enabled branch
-must assign every variable. There can be far more initial states than could be
+record, the product of what each field offers, use bounded `\E` and have several branches; each branch
+that a reached state takes must assign every variable. There can be far more initial states than could be
 listed: past 100,000 the checker leaves each choice `x \in S` unexpanded.
 Alternatives it has to list, such as those of `\E i, j \in S : x = f[i + j]`,
 then share a [budget](#limits). `--strategy compiled` lists the initial states,
@@ -888,6 +888,9 @@ operator would fail, such as a `CHOOSE` with no witness or `%` by zero.
 The search checks these failures only where an execution reaches the
 operator. It still reads the invariants of a successor excluded by a
 `CONSTRAINT`. An unreachable failure leaves the answer unchanged.
+The same holds for a branch of `Next` that leaves a variable without a value:
+the check is refused with `incomplete state assignment` when a reached state
+takes that branch, and no sooner.
 `compiled` reads the conjuncts of an invariant from left to right on each
 state, as TLC does. In `/\ s # <<>> /\ Head(s) = 1`, an empty `s` violates
 the invariant; with the conjuncts the other way round it is an error.

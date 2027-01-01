@@ -188,6 +188,8 @@ mod symbolic_nested_specification;
 mod symbolic_next_sets;
 #[path = "../symbolic_occupancy.rs"]
 mod symbolic_occupancy;
+#[path = "../symbolic_open_assignment.rs"]
+mod symbolic_open_assignment;
 #[path = "../symbolic_operator_arguments.rs"]
 mod symbolic_operator_arguments;
 #[path = "../symbolic_parameter_init.rs"]

@@ -53,6 +53,9 @@ use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
 use crate::value::Value;
 
+/// The refusal of a state that leaves a variable without a value.
+pub(crate) const INCOMPLETE: &str = "incomplete state assignment";
+
 /// The bits of a complete assignment. Base body of the
 /// [`encode`](crate::dialect::Dialect::encode) hook.
 ///
@@ -72,7 +75,7 @@ pub fn encode(cx: &mut Cx<'_>, assigned: &Assigned, guard: Option<&Bdd>) -> Resu
             && assigned
                 .keys()
                 .all(|var| var.index() < cx.model.names.len()),
-        "incomplete state assignment",
+        INCOMPLETE,
     )?;
     let mut out = Bits::new();
     for (var, value) in assigned.iter() {
