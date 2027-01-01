@@ -37,6 +37,8 @@ reproduce TLC:
   evaluates there and on each initial state; otherwise it refuses by name,
   because TLC may report another error first
   ([D-053](#d-053-a-later-next-error-under-a-temporal-property)).
+- When two temporal properties have an evaluation error, dive can report the
+  error of a `[]P` (exit 75 or 76) where TLC reports the other one (exit 255).
 - An error in a step property `[][A]_v` beside a temporal property or fairness
   exits 255 or 75, the code of the error itself, in both profiles. TLC can
   exit 13 there and gives 255 or 75 once the temporal part is removed.

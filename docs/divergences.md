@@ -2275,9 +2275,10 @@ if the value of "the fairness conditions imply the property" depends on the
 part. Where it does not, Core tries the other states and steps of the graph in
 breadth-first order, up to 1,000,000 steps of evaluation; TLC reports the
 first error it meets. When no property needs a failing part anywhere and none is
-violated, Core refuses. A graph
-reduced by `VIEW` or `SYMMETRY` has no such path and refuses, as does
-`--compat=tlc`. `tlc.verified` is false, and the behavior can be one state
+violated, Core refuses. With a `VIEW` or `SYMMETRY` the result is the same: a
+temporal property switches `SYMMETRY` off (D-005), and a part that fails keeps
+Core from certifying the `VIEW`, so it searches the graph without it (D-058).
+`--compat=tlc` refuses. `tlc.verified` is false, and the behavior can be one state
 longer than TLC's, which checks a successor before it adds it.
 The counts are those of the finished graph, and the class is the error's own where
 TLC says `GENERAL`
@@ -2314,9 +2315,9 @@ that search violates the property for every value of the part. `dive-trace`
 bounds the truth of the property in the same way before it confirms the word.
 The ending is a finite prefix (exit 12) where the prefix alone refutes the
 property, and a lasso (exit 13) otherwise; TLC gives the violation or the error
-(exit 255), by the shape of the formula. A graph with more than 1,000,000 labels
-or with a `VIEW`, and `--compat=tlc`, refuse. `[]<>A \/ []<>B` in a violation is
-read as `[]<>(A \/ B)` from the left in both profiles, as in TLC, so an error of
+(exit 255), by the shape of the formula. A `VIEW` is left out here too. A graph
+with more than 1,000,000 labels and `--compat=tlc` refuse. `[]<>A \/ []<>B` in a
+violation is read as `[]<>(A \/ B)` from the left in both profiles, as in TLC, so an error of
 `B` in a state where `A` is true is not reported
 (`crates/dive-api/tests/temporal_violation_whatever_part.rs`).
 
