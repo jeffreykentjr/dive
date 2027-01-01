@@ -10,7 +10,7 @@ use super::Taken;
 use crate::bdd::Bdd;
 use crate::branches::Call;
 use crate::dialect;
-use crate::error::Error;
+use crate::error::{Error, require};
 use crate::eval;
 use crate::input::Profile;
 use crate::model::{Assigned, Cx, Deferred, Env};
@@ -53,6 +53,11 @@ fn initially(
     cx.model.state = layout;
     holds
 }
+
+/// The refusal of `(ENABLED A)'`, also through an operator, an argument or a
+/// `LET` value. The walk of `A` would read its unprimed variables from what `A`
+/// itself assigns, and not from the successor the prime stands for.
+const PRIMED: &str = "ENABLED inside a primed expression";
 
 #[derive(Clone, Copy)]
 enum Use {
@@ -106,7 +111,7 @@ fn variables(cx: &Cx<'_>, sub: ExprId) -> Result<bool, Error> {
 ///
 /// # Errors
 ///
-/// A refusal of the walk, or a stop.
+/// A refusal inside `e'` or of the walk, or a stop.
 pub fn enabled(
     cx: &mut Cx<'_>,
     action: ExprId,
@@ -123,6 +128,7 @@ fn walk(
     sub: Option<ExprId>,
     usage: Use,
 ) -> Result<Bdd, Error> {
+    require(!cx.model.priming, PRIMED)?;
     // `~ENABLED <<A>>_v` hands over the subscripted action itself.
     let (action, sub) = match (&eval::node(cx.ir, action)?.expr, sub) {
         (Expr::StepAngle { action, sub }, None) => (*action, Some(*sub)),

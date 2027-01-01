@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies refuse an `ENABLED` under a prime, as in `[][(~ENABLED A)']_v` or a `Next` with `(ENABLED A)'`, as `ENABLED inside a primed expression`. Where `A` fixes a next value, as `n' = 2 /\ n # 2` or `UNCHANGED n /\ n < 2` does, they read `A` in the wrong state, passed false properties and ended other checks with an invalid counterexample (exit 4).
 - The symbolic strategies accept a `Next` with a branch that leaves a variable without a value, such as `IF pc[i] = "V1" THEN x' = y + 1 ELSE z' = z` after `x'` has a value, when no reached state takes that branch. They refused every such model with `incomplete state assignment`.
 - The symbolic strategies have no fixed limit of 100,000 initial states. Past that number they leave each choice `x \in S` in `Init` unexpanded, also beside a test such as `a # b` or under `\E`, and `--strategy compiled` lists as many initial states as `--max-memory` has room for. They refused such models with `Init exceeds 100000 expanded witnesses`. Alternatives that have to be listed share the budget for larger values. See the [limits](docs/user/symbolic.md#limits).
 - The symbolic strategies accept any test in `Init` after every variable has a value, such as `\A p \in S : x[p] # y[p]`, and count it once, as TLC does. Some were refused as `unsupported action guard`.
