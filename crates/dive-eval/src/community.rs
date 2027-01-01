@@ -358,7 +358,7 @@ impl Core {
                     if !is_enumerable(sub) {
                         return Err(self.arg_error("fourth", "FoldFunctionOnSet", "set", sub));
                     }
-                    let elems = self.tlc_elements(set, "FoldFunctionOnSet")?;
+                    let elems = self.fold_elements(set, "FoldFunctionOnSet")?;
                     self.fold_over(env, st, o(0)?, v(1)?, f, &elems, e)
                 }
 
@@ -371,7 +371,7 @@ impl Core {
                     if !is_enumerable(set) {
                         return Err(self.cast_error(op, set, Some(2), "Enumerable"));
                     }
-                    let elems = self.tlc_elements(s, "FoldSet")?;
+                    let elems = self.fold_elements(s, "FoldSet")?;
                     let f = o(0)?;
                     let mut acc = v(1)?.clone();
                     for x in elems.iter() {

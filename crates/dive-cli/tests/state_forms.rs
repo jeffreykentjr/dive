@@ -443,3 +443,29 @@ fn k_subset_gives_the_subsets_of_one_size() -> TestResult {
     )?;
     Ok(())
 }
+
+#[test]
+fn a_fold_takes_each_element_of_a_union_once() -> TestResult {
+    hold(
+        "union-folds",
+        "FiniteSets, FiniteSetsExt, Functions",
+        r"Nodes == 1..3
+Quorums == {q \in SUBSET Nodes : Cardinality(q) = 2}",
+        &PROFILES,
+        &[
+            "SumSet(UNION {0..2, {0, x}}) = 3",
+            r"FoldSet(LAMBDA a, b : a + b, x, UNION Quorums) = 6 + x",
+            r"SumSet(UNION {s \in SUBSET {1, x} : s # {}}) = (IF x = 1 THEN 1 ELSE 1 + x)",
+            r"SumFunctionOnSet([i \in 0..3 |-> i + x], UNION {0..2, {1, x}}) = 3 + 3 * x",
+        ],
+    )?;
+    // The same without the state. Under `--compat=tlc` the replay refuses a
+    // set that TLC visits in the order of its members.
+    for (inv, exits) in [("= 3", [0, 3]), ("# 3", [151, 3])] {
+        let inv = format!("SumSet(UNION {{0..2, {{0, 2}}}}) {inv}");
+        for (profile, exit) in PROFILES.into_iter().zip(exits) {
+            ends("union-constant", "FiniteSetsExt", profile, &inv, exit, "")?;
+        }
+    }
+    Ok(())
+}
