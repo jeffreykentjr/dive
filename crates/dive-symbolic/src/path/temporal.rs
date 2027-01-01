@@ -16,13 +16,14 @@
 
 use num_bigint::BigUint;
 
-use super::{is_answer, leaves_layout};
+use super::{found, is_answer, leaves_layout};
 use crate::bdd::Bdd;
 use crate::count;
 use crate::error::{Error, LayoutExit};
 use crate::model::{Complete, Counts, Cx};
 use crate::pyjson::Json;
 use crate::report::{Ending, Row};
+use crate::step_box;
 use crate::temporal::{self, Property};
 use crate::witness::Trace;
 
@@ -189,8 +190,7 @@ impl Bounds {
             self.unviolated(cx);
             return Ok(None);
         }
-        let states = largest.states.clone();
-        let (found, high) = match violation(cx, &layers[..largest.layers], states) {
+        let (found, high) = match violation(cx, &layers[..largest.layers], &largest.states) {
             Ok(None) => {
                 self.unviolated(cx);
                 self.answered = Some((largest.states, largest.layers));
@@ -229,7 +229,7 @@ impl Bounds {
         while low < high {
             let middle = low.midpoint(high);
             let bound = self.waiting[middle].clone();
-            match violation(cx, &layers[..bound.layers], bound.states)? {
+            match violation(cx, &layers[..bound.layers], &bound.states)? {
                 Some(smaller) => (found, high) = (smaller, middle),
                 None => low = middle + 1,
             }
@@ -248,7 +248,7 @@ impl Bounds {
     ) -> Result<((Row, Option<Trace>), usize), Error> {
         for at in 0..self.waiting.len() - 1 {
             let bound = self.waiting[at].clone();
-            match violation(cx, &layers[..bound.layers], bound.states) {
+            match violation(cx, &layers[..bound.layers], &bound.states) {
                 Ok(Some(found)) => return Ok((found, at)),
                 Ok(None) => {}
                 Err(error) => {
@@ -292,7 +292,7 @@ impl Bounds {
 fn violation(
     cx: &mut Cx<'_>,
     layers: &[Bdd],
-    within: Bdd,
+    within: &Bdd,
 ) -> Result<Option<(Row, Option<Trace>)>, Error> {
     let constraint = cx.model.constraint.clone();
     if let Some(last) = layers.last() {
@@ -306,7 +306,7 @@ fn violation(
     // The search reads its graph from here. The set is not closed, so it must
     // not outlive the search.
     let before = cx.model.complete.replace(Complete {
-        reached: within,
+        reached: within.clone(),
         layers: layers.to_vec(),
         counts: Counts {
             distinct: BigUint::ZERO,
@@ -321,6 +321,9 @@ fn violation(
     let Some((trace, _)) = trace? else {
         return Ok(None);
     };
+    if let Some(found) = broken_step(cx, layers, within, &trace)? {
+        return Ok(Some(found));
+    }
     // The counts of a finite refutation are those of a breadth-first search.
     // A path row has none.
     let mut row = Row::new();
@@ -330,6 +333,33 @@ fn violation(
         row.insert("path_depth", trace.states.len().saturating_sub(1));
     }
     Ok(Some((row, Some(trace))))
+}
+
+/// The action property that a step from the last of `layers` back to `within`
+/// breaks, where `trace` violates a temporal property there. The layers check
+/// the other steps of the graph, but a loop can close with this one. TLC checks
+/// it before it looks for a loop, and only a finite prefix that is no longer
+/// than the path to the last layer ends its search earlier.
+fn broken_step(
+    cx: &mut Cx<'_>,
+    layers: &[Bdd],
+    within: &Bdd,
+    trace: &Trace,
+) -> Result<Option<(Row, Option<Trace>)>, Error> {
+    let Some(last) = layers.last() else {
+        return Ok(None);
+    };
+    if matches!(trace.ending, Ending::BadPrefix { .. }) && trace.states.len() <= layers.len() {
+        return Ok(None);
+    }
+    let constraint = cx.model.constraint.clone();
+    let sources = cx.manager.and(last, &constraint)?;
+    let Some((ending, target)) = step_box::violation_at(cx, &sources, Some(within))? else {
+        return Ok(None);
+    };
+    let mut path = layers.to_vec();
+    path.push(target.clone());
+    found(cx, &path, &target, &ending).map(Some)
 }
 
 /// `completed` for a model without a behavior: none violates a property.
