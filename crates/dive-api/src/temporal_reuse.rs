@@ -407,6 +407,7 @@ impl Artifact {
             true,
             model.symmetry_liveness().clone(),
             started,
+            Some(&driver),
         )
         .map_err(|e| miss(format!("independent validation: {e}")))?;
         if !matches!(
@@ -414,6 +415,9 @@ impl Artifact {
             temporal::Outcome::NativeHolds(_) | temporal::Outcome::NativeViolation(_)
         ) {
             return Err(miss("unproved final temporal result"));
+        }
+        if !report.unevaluated().is_empty() {
+            return Err(miss("a property has no answer on the counterexample"));
         }
         if guarded_names && model.names.len() != start_names {
             return Err(miss("reference evaluation extended the proved name domain"));

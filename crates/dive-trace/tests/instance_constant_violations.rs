@@ -61,6 +61,7 @@ fn absent_constants_validate_genuine_words_and_reject_forged_edges() {
                 shift: None,
                 trace_number: None,
                 view_closure: false,
+                unevaluated: Vec::new(),
                 simulation: false,
                 witnesses: Vec::new(),
                 draws: Vec::new(),

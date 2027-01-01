@@ -44,7 +44,7 @@ pub(super) struct Lifted {
 /// variable of a `VIEW` certified by shifting.
 pub(super) fn lift(
     model: &Model,
-    plans: &[PreparedProperty],
+    (plans, target): (&[PreparedProperty], &str),
     reps: &[StateVals],
     afters: &[StateVals],
     back_to: usize,
@@ -61,6 +61,7 @@ pub(super) fn lift(
     let mut lifter = Lifter {
         model,
         plans,
+        target,
         shifted,
         control,
         errors,
@@ -95,6 +96,8 @@ pub(super) fn lift(
 struct Lifter<'a> {
     model: &'a Model,
     plans: &'a [PreparedProperty],
+    /// The violated property, whose action atoms the lifted steps keep.
+    target: &'a str,
     shifted: Option<Shifted>,
     control: &'a dive_runtime::budget::EvaluationControl,
     errors: &'a mut EvaluationErrors,
@@ -207,7 +210,7 @@ impl Lifter<'_> {
             .map_err(|_| AnalysisError::Inconsistent("the VIEW of a lifted state"))
     }
 
-    /// Every action atom of every property on the step `before` to `after`.
+    /// Every action atom of the violated property on the step `before` to `after`.
     fn action_atoms(
         &mut self,
         before: &StateVals,
@@ -216,6 +219,9 @@ impl Lifter<'_> {
         let st = St::action(before.clone(), after.clone());
         let mut truth = Vec::new();
         for (p, prepared) in self.model.property_claims().iter().zip(self.plans) {
+            if p.name != self.target {
+                continue;
+            }
             let plan = &prepared.plan;
             let mut context = StateContext {
                 property: &p.name,

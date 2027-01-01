@@ -865,6 +865,13 @@ impl<'a> Run<'a> {
         if let Some(claim) = self.trace_number_beyond_run(trace) {
             return Err(invalid(0, Check::Shape, claim));
         }
+        if trace.properties.is_empty() && !trace.unevaluated.is_empty() {
+            return Err(invalid(
+                0,
+                Check::Shape,
+                "unevaluated temporal properties need one that the word violates",
+            ));
+        }
         if trace.view_closure {
             let fits = m.view.is_some()
                 && !trace.properties.is_empty()
@@ -902,6 +909,7 @@ impl<'a> Run<'a> {
                     && m.symmetry_reduction.is_none()
                     && (m.symmetry.is_none() || m.unreduced_symmetry_liveness()));
             self.prepare_periodic(&trace.ending, &trace.properties, evidence)?;
+            self.unevaluated(trace)?;
             self.host
                 .startup
                 .store(self.private_init, Ordering::Relaxed);
@@ -1607,6 +1615,25 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// Checks the names of the properties that the producer did not evaluate:
+    /// each is one of the model's, and not one that the word is to violate.
+    fn unevaluated(&self, trace: &Trace) -> Result<(), Stop> {
+        let claims = self.model.property_claims();
+        for (k, name) in trace.unevaluated.iter().enumerate() {
+            let detail = if !claims.iter().any(|claim| claim.name == *name) {
+                format!("the model has no temporal property named `{name}`")
+            } else if trace.properties.contains(name) {
+                format!("temporal property {name} is both violated and not evaluated")
+            } else if trace.unevaluated[..k].contains(name) {
+                format!("temporal property {name} is twice among those not evaluated")
+            } else {
+                continue;
+            };
+            return Err(invalid(0, Check::Ending, detail));
+        }
+        Ok(())
+    }
+
     /// Whether an earlier state of `trace` than state `k` has state `k`'s
     /// `VIEW` value. Without a `VIEW`, none does.
     fn view_recorded(&self, trace: &Trace, k: usize) -> Result<bool, Stop> {
@@ -1700,6 +1727,9 @@ impl<'a> Run<'a> {
             }
         }
         for p in self.model.property_claims() {
+            if trace.unevaluated.contains(&p.name) {
+                continue;
+            }
             let truth = self.temporal_truth(&p.pred, trace, back, view);
             let Some(holds) = decided(truth, &mut undecided)? else {
                 continue;
@@ -1717,7 +1747,44 @@ impl<'a> Run<'a> {
             }
             self.passed += 1;
         }
+        self.listed_properties(trace, back, view)?;
         undecided.map_or(Ok(()), |reason| Err(Stop::Unsupported(reason)))
+    }
+
+    /// Says what the properties are on the word that its producer lists as not
+    /// evaluated. They leave the verdict as it is: the trace claims nothing
+    /// about them. A controlled run does not evaluate them. The producer
+    /// confirms its word with one first, so that a limit it reaches in these
+    /// properties does not take the confirmed word away.
+    fn listed_properties(
+        &mut self,
+        trace: &Trace,
+        back: usize,
+        view: Option<(&State, crate::temporal::LoopProof<'_>)>,
+    ) -> Result<(), Stop> {
+        for p in self.model.property_claims() {
+            if !trace.unevaluated.contains(&p.name) {
+                continue;
+            }
+            let truth = if self.control.is_some() {
+                None
+            } else {
+                decided(self.temporal_truth(&p.pred, trace, back, view), &mut None)?
+            };
+            let name = &p.name;
+            self.notes.insert(match truth {
+                Some(false) => format!(
+                    "Temporal property {name}, which the trace lists as not evaluated, is false on this word too."
+                ),
+                Some(true) => format!(
+                    "Temporal property {name}, which the trace lists as not evaluated, holds on this word."
+                ),
+                None => format!(
+                    "The trace says nothing about temporal property {name}, which its producer did not evaluate."
+                ),
+            });
+        }
+        Ok(())
     }
 
     /// A `bad-prefix` ending: every state and step passed the safety checks

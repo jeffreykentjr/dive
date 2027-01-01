@@ -27,8 +27,8 @@ mod native;
 #[cfg(test)]
 pub(crate) use native::core_analysis;
 pub(crate) use native::{
-    Proved, core_bad_prefix_report, core_capture_stop, core_native_report, core_source_row_failure,
-    core_startup_stop, core_startup_tautology, validate_bad_prefix,
+    Proved, Unevaluated, core_bad_prefix_report, core_capture_stop, core_native_report,
+    core_source_row_failure, core_startup_stop, core_startup_tautology, validate_bad_prefix,
 };
 pub use native::{ValidatedBadPrefix, ValidatedNativeCounterexample, ValidatedNativePrefix};
 
@@ -113,6 +113,7 @@ pub struct Report {
     memory_samples: Option<dive_runtime::budget::MemorySamples>,
     configuration: Option<Configuration>,
     initial_property_error: Option<dive_runtime::InitialPropertyError>,
+    unevaluated: Vec<Unevaluated>,
 }
 impl Report {
     pub(crate) fn with_initial_property_error(
@@ -121,6 +122,34 @@ impl Report {
     ) -> Self {
         self.initial_property_error = error;
         self
+    }
+
+    /// Other properties that could not be evaluated.
+    pub(crate) fn unevaluated(&self) -> &[Unevaluated] {
+        &self.unevaluated
+    }
+
+    /// The behavior of a violation found on Core's graph, with its steps.
+    pub(crate) fn native_word(
+        &self,
+    ) -> Option<(
+        &dive_liveness::analyze::periodic::external::NativeWord,
+        &[crate::behavior::Step],
+    )> {
+        match &self.outcome {
+            Outcome::NativeViolation(found) => Some((found.word(), found.steps())),
+            Outcome::NativePrefixViolation(found) => Some((found.word(), found.steps())),
+            _ => None,
+        }
+    }
+
+    /// The counts of the states that Core's graph had for that violation.
+    pub(crate) fn explored(&self) -> Option<dive_runtime::Stats> {
+        match &self.outcome {
+            Outcome::NativeViolation(found) => Some(found.evidence().stats()),
+            Outcome::NativePrefixViolation(found) => Some(found.evidence().stats()),
+            _ => None,
+        }
     }
 
     /// Another property without a value on an initial state.
@@ -1003,6 +1032,7 @@ fn validate_row(
         shift: None,
         trace_number: None,
         view_closure: false,
+        unevaluated: Vec::new(),
         simulation: false,
         witnesses: Vec::new(),
         draws: Vec::new(),
@@ -1202,6 +1232,7 @@ pub(crate) fn core_report(
             configuration: Some(file_configuration()),
             memory_samples: options.budget.memory_samples(),
             initial_property_error: None,
+            unevaluated: Vec::new(),
         }),
         Err(mut failure) => {
             failure.elapsed = started.elapsed();

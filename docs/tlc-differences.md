@@ -2846,6 +2846,15 @@ invariant. With `x` in `{0, 1}` at the start, no step and the property
 `(1 \div x = 1) ~> (x = 1)`, TLC reports the division by zero and dive the
 deadlock, with its trace and a note on the property's error.
 
+With one temporal property violated and another one that cannot be evaluated,
+TLC reports the error (exit 255), and dive does too with a trace to it, unless
+the behavior it finds gives the other property a value. Where no behavior needs the part that fails, as in
+`(n = 9) ~> ([f |-> n].g = 1)` when `n` is never 9, dive reports the violation
+(exit 13) if the violated property comes first in the configuration, with a note
+on the other one. Where a violated `<>[]P` or `~[]<>P` of a state predicate comes
+first and a later `<>[]P`, `<>[][A]_v` or `~[]<>P` has the error, TLC stops at the
+violation (exit 13) and dive reports the error.
+
 ## D-049: Inductive-safety proofs
 
 ```sh

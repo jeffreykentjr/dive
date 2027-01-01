@@ -17,6 +17,7 @@ use crate::{AnalyzeReport, ConfigReport};
 #[path = "candidate_error.rs"]
 mod candidate_error;
 mod replay;
+pub(crate) use replay::confirmed_place;
 
 /// Version of ordinary safety JSON documents produced by [`CheckReport::to_json`].
 pub const CHECK_SCHEMA_VERSION: u32 = crate::REPORT_SCHEMA_VERSION;
@@ -964,6 +965,10 @@ fn check_file_on_stack(
                     ),
                 };
             }
+        }
+        if let Some(endpoint) = run.confirmed.take() {
+            report.error_endpoint = Some(endpoint);
+            report.replay = Some(replay::Replay::Valid);
         }
         report.core = Some(Box::new(run));
         result.into()
@@ -2110,6 +2115,8 @@ impl CheckReport {
     ///   "diagnostics": [ ... ], "notes": [ string ],
     ///   "initial_property_error": { "property": string | null, "fairness": string | null,
     ///                "cause": { "code", "name", "location" } },   (only beside another result)
+    ///   "unevaluated_properties": [ { "property": string,
+    ///                "cause": { "code", "name", "location" } | null } ],   (only beside a violated temporal property)
     ///   "stopped": { "resource": "time" | "memory" | "states" | "depth", "limit", "observed", "elapsed_ms",
     ///                "unit": "ms" | "bytes" | "states" | "levels", "phase", "hint" }   (only when stopped),
     ///   "options": { "profile", "int", "choose_order", "explore_order",
@@ -2554,6 +2561,7 @@ impl CheckReport {
                         shift: None,
                         trace_number: None,
                         view_closure: false,
+                        unevaluated: Vec::new(),
                         simulation: false,
                         witnesses: Vec::new(),
                         draws: Vec::new(),
@@ -3019,6 +3027,7 @@ fn trace_header(
         shift: None,
         trace_number: None,
         view_closure: false,
+        unevaluated: Vec::new(),
         simulation: false,
         witnesses: Vec::new(),
         draws: Vec::new(),
@@ -3321,6 +3330,23 @@ fn temporal_json(doc: &mut Value, report: &crate::temporal::Report, tlc_fingerpr
         notes.push(&error.note);
         doc["initial_property_error"] = initial_property_error_json(error);
     }
+    if !report.unevaluated().is_empty() {
+        notes.extend(report.unevaluated().iter().map(|open| open.note.as_str()));
+        doc["unevaluated_properties"] = report
+            .unevaluated()
+            .iter()
+            .map(|open| {
+                json!({
+                    "property": open.property,
+                    "cause": open.cause.as_ref().map(|(code, location)| json!({
+                        "code": code,
+                        "name": dive_runtime::eval_code_name(*code),
+                        "location": location,
+                    })),
+                })
+            })
+            .collect();
+    }
     doc["notes"] = json!(notes);
     doc["elapsed_ms"] = json!(u64::try_from(report.elapsed().as_millis()).unwrap_or(u64::MAX));
     if let Some((_, document, back_to)) = temporal_word(report) {
@@ -3459,6 +3485,9 @@ fn temporal_human(
     let _ = writeln!(out, "{TEMPORAL_NOTE}");
     if let Some(error) = report.initial_property_error() {
         let _ = writeln!(out, "note: {}", error.note);
+    }
+    for open in report.unevaluated() {
+        let _ = writeln!(out, "note: {}", open.note);
     }
     out
 }

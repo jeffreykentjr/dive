@@ -2291,6 +2291,21 @@ the report is about something else. The
 `temporal-init-error-order` models `BigDead`, `OpArgs`, `Inst`, `LeadsTo` and
 `WfImplies` show this (`crates/dive-api/tests/initial_temporal_error.rs`).
 
+When one temporal property is violated and another has an error, TLC reports
+the error (exit 255), and so does the default profile, in both orders of the
+configuration. TLC stops at the violation (exit 13) only where a violated
+`<>[]P` or `~[]<>P` of a state predicate comes first and a later `<>[]P`,
+`<>[][A]_v` or `~[]<>P` has the error; the default profile reports the error
+there too. When the violated property comes first, its behavior is confirmed
+before another property is evaluated on it, and it stays the result (exit 13)
+where TLC's error has no trace that `dive-trace` confirms, as for the right side
+of `(n = 9) ~> ([f |-> n].g = 1)` when no behavior has `n = 9`, and where the
+other property has a value on that behavior. A time or memory limit or Ctrl-C
+during the evaluation leaves the violation too. The trace lists the properties
+without an answer as `unevaluated`; `dive-trace` confirms the behavior and that
+`properties` is complete for all others. `--compat=tlc` refuses the error by name
+(`crates/dive-api/tests/temporal_violation_beside_error.rs`).
+
 `--compat=tlc` reports a later `Next` error only when no other error can come
 first: the erroring state is the only state outside Init, and every temporal
 formula, fairness included, evaluates to a Boolean on it and on every initial

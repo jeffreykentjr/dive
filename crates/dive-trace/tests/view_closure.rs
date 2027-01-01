@@ -83,6 +83,7 @@ fn word(model: &dive_model::Model, values: &[(i64, i64)], property: &str) -> Tra
         occurrence: None,
         concrete_closure: false,
         view_closure: true,
+        unevaluated: Vec::new(),
         shift: None,
         trace_number: None,
         simulation: false,

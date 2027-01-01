@@ -66,6 +66,7 @@ fn constant_fallback_words_check_behavior_and_reject_false_property_claims() {
                 shift: None,
                 trace_number: None,
                 view_closure: false,
+                unevaluated: Vec::new(),
                 simulation: false,
                 witnesses: Vec::new(),
                 draws: Vec::new(),

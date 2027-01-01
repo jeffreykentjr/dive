@@ -994,6 +994,72 @@ fn a_time_limit_stops_the_search_for_a_later_temporal_error()
     Ok(())
 }
 
+/// A limit reached after a temporal violation is confirmed, while dive
+/// evaluates the other properties on it or looks for the error of one of them,
+/// leaves the violation.
+#[test]
+fn a_time_limit_beside_a_temporal_violation_leaves_the_violation()
+-> Result<(), Box<dyn std::error::Error>> {
+    use dive_runtime::budget::HoldPoint::{ErrorBesideViolation, OtherProperties};
+    let scratch = scratch()?;
+    let error = "(n = 2) ~> ([f |-> n].g = 1)";
+    for (name, second, point, without_limit) in [
+        ("Error", error, OtherProperties, 255),
+        ("ErrorPlace", error, ErrorBesideViolation, 255),
+        ("False", "[]<>(n = 2)", OtherProperties, 13),
+    ] {
+        let file = scratch.0.join(format!("{name}.tla"));
+        std::fs::write(
+            &file,
+            format!(
+                "---- MODULE {name} ----\nEXTENDS Integers\nVARIABLE n\nInit == n = 0\n\
+                 Next == n < 3 /\\ n' = n + 1\nSpec == Init /\\ [][Next]_n /\\ WF_n(Next)\n\
+                 P == <>(n = 7)\nQ == {second}\n====\n"
+            ),
+        )?;
+        std::fs::write(
+            file.with_extension("cfg"),
+            "SPECIFICATION Spec\nCHECK_DEADLOCK FALSE\nPROPERTY P\nPROPERTY Q\n",
+        )?;
+        for (compat_tlc, workers) in [(false, 1), (false, 4), (true, 1)] {
+            if compat_tlc && point == ErrorBesideViolation {
+                continue;
+            }
+            let limited = |time_limit| {
+                dive_api::check_file(&CheckRequest {
+                    time_limit: BudgetSetting::Explicit(time_limit),
+                    hold_time_until: Some(point),
+                    ..request(&file, compat_tlc, workers)
+                })
+            };
+            let exit = |report: &dive_api::CheckReport| {
+                i32::from(report.exit_code_for(dive_api::ExitConvention::Tlc))
+            };
+            let whole = limited(Duration::from_secs(3600))?;
+            let expected = if compat_tlc && second == error {
+                3
+            } else {
+                without_limit
+            };
+            assert_eq!(exit(&whole), expected, "{name}: {}", whole.to_json());
+            let stopped = limited(Duration::ZERO)?;
+            let json = stopped.to_json();
+            assert_eq!(exit(&stopped), 13, "{name}: {json}");
+            assert_eq!(json["properties"], serde_json::json!(["P"]), "{json}");
+            assert_eq!(json["counterexample"]["validation"], "valid", "{json}");
+            let open = &json["unevaluated_properties"];
+            assert_eq!(open.as_array().map(Vec::len), Some(1), "{json}");
+            assert_eq!(open[0]["property"], "Q", "{json}");
+            assert_eq!(
+                open[0]["cause"].is_null(),
+                point == OtherProperties,
+                "{json}"
+            );
+        }
+    }
+    Ok(())
+}
+
 /// A limit reached while dive looks for a note on a temporal property leaves
 /// the violation that is already found, without the note.
 #[test]
