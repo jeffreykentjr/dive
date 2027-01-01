@@ -47,7 +47,7 @@ fn check_primary_cases(temporal: refused::Mode) -> TestResult {
                 if temporal == refused::Mode::FinalShort {
                     refused::FINAL_SHORT
                 } else {
-                    "outside the proved startup domain"
+                    "which TLC first meets after start-up"
                 },
             );
         }
