@@ -343,6 +343,11 @@ fn what_cannot_be_written_out_is_refused_by_name() -> Checked {
             "instance substitution under ENABLED",
         ),
         (
+            // Multiplication reads the state its operands do.
+            "Twice == INSTANCE Cell WITH c <- a * 2\nCan == Twice!CanInc\nINVARIANT_ROLE == Can",
+            "instance substitution under ENABLED",
+        ),
+        (
             "C(k) == INSTANCE Cell WITH c <- k\nSmall == C(a)!Done\nINVARIANT_ROLE == Small",
             "instance binding of c to a local expression",
         ),
@@ -547,11 +552,12 @@ Next == {next}
     Ok(())
 }
 
-/// Actions passed to an operator of `G` that asks whether they can happen, and
-/// whether the answer is given where the instance keeps `v` and `w` apart. The
-/// operator of the other one primes `w` itself, which is refused for any
-/// binding.
-const PASSED: [(&str, bool); 9] = [
+/// Actions of `G` that `ENABLED` reads by another name, as an operator's
+/// argument or a `LET` value, and whether the answer is given where the
+/// instance keeps `v` and `w` apart. `Part` and the subscript of `<<B>>` prime
+/// `w` themselves, which is refused for any binding, and a function of actions
+/// is read in a state only.
+const PASSED: [(&str, bool); 26] = [
     ("En(Act)", true),
     (r"En(v' = 0 /\ w' = 1)", true),
     ("Twice(Act)", true),
@@ -561,6 +567,32 @@ const PASSED: [(&str, bool); 9] = [
     ("Chain(Act)", true),
     ("Part(v' = 0)", false),
     ("Step(Act, <<v, w>>)", true),
+    ("LET B == Act IN ENABLED B", true),
+    (r"LET B == v' = 0 /\ w' = 1 IN ENABLED B", true),
+    ("LET B == Act C == B IN ENABLED C", true),
+    ("LET B == Act IN LET C == B IN ENABLED C", true),
+    (r"LET B == v' = 0 C == w' = 1 IN ENABLED (B /\ C)", true),
+    (r"LET B == Act IN ENABLED (B \/ (z0 = 1 /\ B))", true),
+    (
+        "LET B == Act IN ENABLED (IF z0 = 0 THEN B ELSE FALSE)",
+        true,
+    ),
+    (r"LET f == [i \in 1..2 |-> Act] IN ENABLED f[1]", false),
+    ("LET B == Act IN En(B)", true),
+    ("LET B == Act IN Twice(B)", true),
+    ("LET F(p) == ENABLED p IN F(Act)", true),
+    ("LET B == Act F(p) == ENABLED B IN F(0)", true),
+    ("LET u == w IN Set(v, u)", true),
+    (
+        r"LET B == Act IN ENABLED <<B>>_<<v, w>> \/ <<v, w>> = <<0, 1>>",
+        false,
+    ),
+    ("Outer", true),
+    (r"Thru(Act1, En) /\ v = v", true),
+    (
+        r"Thru(LAMBDA p : v' = p /\ w' = 1, LAMBDA A : ENABLED A) /\ v = v",
+        true,
+    ),
 ];
 
 /// Instances of `G`, and whether each keeps `v` and `w` apart.
@@ -608,6 +640,7 @@ const PASSED_ROLES: [(&str, &str, &str, bool); 14] = [
 #[test]
 fn an_action_passed_to_enabled_keeps_its_own_unknowns() -> Checked {
     let folder = Folder::new("argument")?;
+    let mut wrong = Vec::new();
     for (form, answered) in PASSED {
         std::fs::write(
             folder.file("G.tla"),
@@ -624,11 +657,23 @@ Named(A) == LET B == A IN ENABLED B
 Chain(A) == LET B == A C == B IN ENABLED C
 Part(A) == ENABLED (A /\ w' = 1)
 Step(A, s) == ENABLED <<A>>_s \/ s = <<0, 1>>
+Outer == LET B == Act IN ENABLED B
+Act1(p) == v' = p /\ w' = 1
+Thru(F(_), H(_)) == H(F(0))
+z0 == 0
 Q == {form}
 ====
 "
             ),
         )?;
+        // The level of an operator passed to an operator is not known, so what
+        // it gives counts as an action: no invariant, and `[]` of it is no
+        // formula.
+        let always = if form.starts_with("Thru") {
+            ""
+        } else {
+            "Always == []I!Q\nNotAlways == []~I!Q\n"
+        };
         for (instance, apart) in PASSED_FROM {
             let module = format!(
                 r"---- MODULE Model ----
@@ -648,13 +693,16 @@ Guarded == I!Q /\ Next
 NotGuarded == ~I!Q /\ Next
 Steps == [][I!Q]_z
 NotSteps == [][~I!Q]_z
-Always == []I!Q
-NotAlways == []~I!Q
-====
+{always}====
 "
             );
             std::fs::write(folder.file("Model.tla"), module)?;
             for (init, next, claims, holds) in PASSED_ROLES {
+                let action =
+                    next != "Next" || claims.contains("ACTION") || claims.ends_with("Steps");
+                if always.is_empty() && !action {
+                    continue;
+                }
                 std::fs::write(
                     folder.file("Model.cfg"),
                     format!(
@@ -679,14 +727,18 @@ NotAlways == []~I!Q
                     } else {
                         verdict.ends_with("-violation")
                     };
-                    assert!(
-                        right || (!(apart && answered) && verdict == "unsupported"),
-                        "{context} {row:?}"
-                    );
+                    // `[]P` is not read yet when `P` names an action of the
+                    // instance in a `LET`.
+                    let named = form.contains("LET") || form == "Outer";
+                    let answered = answered && !(named && claims.ends_with("Always"));
+                    if !right && (verdict != "unsupported" || (apart && answered)) {
+                        wrong.push(format!("{context} {verdict} {}", text(&row, "reason")));
+                    }
                 }
             }
         }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     Ok(())
 }
 
@@ -737,6 +789,105 @@ Next == x' = 1 - x /\ y' = y
                 let verdict = text(&row, "verdict");
                 let expected = if apart { right } else { "unsupported" };
                 assert_eq!(verdict, expected, "{target} {claim} {row:?}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Inside an instance, `w'` under `ENABLED` is an unknown also where the
+/// instance binds `w` to a constant. In each row `<<Act>>_w` is enabled in
+/// every state, and is not once `w'` is read as that constant. No strategy may
+/// answer from the second reading.
+#[test]
+fn enabled_keeps_a_variable_bound_to_a_constant_free() -> Checked {
+    let folder = Folder::new("constant")?;
+    std::fs::write(
+        folder.file("Mid.tla"),
+        "---- MODULE Mid ----\nVARIABLE m\nN == INSTANCE G WITH v <- m, w <- 0\nClaim == N!Claim\n====\n",
+    )?;
+    let bindings = [
+        ("INSTANCE G WITH v <- x, w <- 0", r"w' \in 0..1"),
+        ("INSTANCE G WITH v <- x, w <- K", "TRUE"),
+        ("INSTANCE G WITH v <- x, w <- K", "w' = 0"),
+        ("INSTANCE G WITH v <- x, w <- K + 1", "w' = 0"),
+        ("INSTANCE G WITH v <- x, w <- [a |-> 0]", "w' = [a |-> 1]"),
+        ("INSTANCE G WITH v <- x, w <- {0}", r"w' = {}"),
+        ("INSTANCE G WITH v <- 1, w <- 1", r"w' = 0 /\ v' = 0"),
+        ("INSTANCE Mid WITH m <- x", r"w' \in 0..1"),
+    ];
+    // Under a constraint, whether the one step exists decides `Still`.
+    let claims = [
+        ("INVARIANT", "~ENABLED <<Act>>_w", false),
+        ("INVARIANT", "ENABLED <<Act>>_w", true),
+        ("INVARIANT", "ENABLED Act", true),
+        ("PROPERTY", "<>[]~ENABLED <<Act>>_w", false),
+        ("PROPERTY", "[]<>ENABLED <<Act>>_w", true),
+        ("PROPERTY", "WF_w(Act)", false),
+        (
+            "INVARIANT Still\nACTION_CONSTRAINT",
+            "ENABLED <<Act>>_w",
+            false,
+        ),
+        (
+            "INVARIANT Still\nACTION_CONSTRAINT",
+            "~ENABLED <<Act>>_w",
+            true,
+        ),
+    ];
+    for (instance, action) in bindings {
+        for (kind, claim, holds) in claims {
+            let inner = format!(
+                "---- MODULE G ----\nEXTENDS Integers\nVARIABLES v, w\nAct == {action}\nClaim == {claim}\n====\n"
+            );
+            std::fs::write(folder.file("G.tla"), inner)?;
+            let module = format!(
+                r"---- MODULE Model ----
+EXTENDS Integers
+CONSTANT K
+VARIABLES x, y
+I == {instance}
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Still == y = 0
+Init == x = 0 /\ y = 0
+Next == y' = 1 - y /\ UNCHANGED x
+Spec == Init /\ [][Next]_<<x, y>>
+Role == I!Claim
+====
+"
+            );
+            std::fs::write(folder.file("Model.tla"), module)?;
+            std::fs::write(
+                folder.file("Model.cfg"),
+                format!(
+                    "SPECIFICATION Spec\nCONSTANT K = 1\nINVARIANT TypeInvariant\n{kind} Role\nCHECK_DEADLOCK FALSE\n"
+                ),
+            )?;
+            for strategy in [
+                Strategy::Symbolic,
+                Strategy::compiled(1),
+                Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+            ] {
+                for compat in [false, true] {
+                    let mut request = CheckRequest::new(
+                        folder.file("Model.tla"),
+                        folder.file("Model.cfg"),
+                        strategy.clone(),
+                    );
+                    request.compat_tlc = compat;
+                    let mut rows = Vec::new();
+                    let context = format!("{instance} {action} {kind} {claim} compat={compat}");
+                    symbolic::check(&request, &mut |row| rows.push(row.clone()))
+                        .map_err(|error| format!("{context}: {error:?}"))?;
+                    let row = rows.pop().ok_or("no row")?;
+                    let verdict = text(&row, "verdict");
+                    let right = if holds {
+                        ["success", "bounded-safe"].contains(&verdict.as_str())
+                    } else {
+                        verdict.ends_with("-violation")
+                    };
+                    assert!(right || verdict == "unsupported", "{context} {row:?}");
+                }
             }
         }
     }

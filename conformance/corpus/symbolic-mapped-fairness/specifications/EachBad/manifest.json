@@ -1,0 +1,28 @@
+{
+  "sources": [],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/EachBad/EachBad.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/EachBad/EachBad.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    },
+    {
+      "path": "specifications/EachBad/Walk.tla",
+      "features": [],
+      "models": []
+    }
+  ]
+}

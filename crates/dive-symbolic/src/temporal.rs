@@ -17,12 +17,13 @@
 use std::collections::BTreeSet;
 
 mod explicit;
+mod mapped;
 mod projected;
 mod stepped;
 
 pub use explicit::{EXACT_STATES, Explicit, NODE_LIMIT};
 
-use dive_ir::{Expr, ExprId, Slot};
+use dive_ir::{Expr, ExprId, Slot, VarId};
 use num_bigint::BigUint;
 
 use crate::bdd::{Bdd, Bit};
@@ -61,6 +62,22 @@ pub enum Test {
     NegatedEnabled(ExprId),
     /// `<<A>>_sub`.
     Nonstuttering(ExprId),
+    /// `<<A>>_sub`, where `A` reads the successor through a refinement
+    /// mapping and so assigns no variable of the model.
+    Mapped(ExprId),
+}
+
+/// A variable of an instance that a refinement mapping binds to an
+/// expression. `ENABLED` of the instance's action asks for a successor of the
+/// instance's own state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Own {
+    /// The variable, after every variable of the model.
+    pub var: VarId,
+    /// Its name.
+    pub name: String,
+    /// Its value in the current state.
+    pub value: ExprId,
 }
 
 /// The refusal of a question about enabledness whose expression asks
@@ -83,6 +100,8 @@ pub struct Atom {
     pub expr: ExprId,
     /// Its scope.
     pub slots: Vec<(u32, Binding)>,
+    /// The instance's own state, for an `ENABLED` under a refinement mapping.
+    pub own: Vec<Own>,
 }
 
 /// A boolean condition over atoms.
@@ -329,10 +348,17 @@ fn truth(cx: &mut Cx<'_>, atom: &Atom, states: &Bdd, edges: &[Edge]) -> Result<T
             Truth::Action(per)
         }
         Test::Predicate => Truth::State(predicate(cx, atom.expr, &env)?),
-        Test::Enabled(sub) => Truth::State(enabled::enabled(cx, atom.expr, &env, sub)?),
+        Test::Enabled(sub) => Truth::State(mapped::over(cx, &atom.own, |cx| {
+            enabled::enabled(cx, atom.expr, &env, sub)
+        })?),
         Test::NegatedEnabled(action) => {
-            let on = enabled::enabled(cx, action, &env, None)?;
+            let on = mapped::over(cx, &atom.own, |cx| enabled::enabled(cx, action, &env, None))?;
             Truth::State(cx.manager.not(&on)?)
+        }
+        Test::Mapped(sub) => {
+            require(atom.action, "a state atom over a step")?;
+            step_box::read_subscript(cx, sub, &env)?;
+            Truth::Action(stepped::steps(cx, atom.expr, sub, &env, edges, false)?)
         }
         Test::Nonstuttering(sub) => {
             require(atom.action, "a state atom over a step")?;

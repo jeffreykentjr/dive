@@ -2636,8 +2636,26 @@ specification with an `INSTANCE` that binds a variable to anything but the
 variable of the same name: another variable, a constant or an expression
 (#2845). The liveness checker and the trace
 validator use the same evaluator. A claimed deadlock is no `ENABLED`: the
-validator looks for a step of the root module's variables. Core's compiled invariants and the symbolic
-strategies refuse `ENABLED` in a renamed instance in both profiles.
+validator looks for a step of the root module's variables. Core's compiled
+invariants refuse `ENABLED` in a renamed instance in both profiles.
+
+The symbolic strategies answer an `ENABLED`, `WF` or `SF` when each primed
+variable stays an unknown of its own once the instance is written out, as in
+the invariant `I!Can(x' = x)` with `Can(A) == ENABLED A`. In a temporal property
+they refuse a question with a part from outside the instance that reads the next
+state. If every part that reads it is written in the instance, or in one entered
+from it, they also answer where writing the instance out would merge two
+unknowns or turn one into an expression: they then give the instance variables
+of its own. They refuse everything else by name, also where Core finds that both
+readings give one answer. With `--compat=tlc` they answer such a question in a
+temporal property only when it gives no name to anything that reads the next
+state, and it either reads no name given outside it, or is given nothing that
+reads the next state and primes only names or only variables. `Both(v)` above
+primes both and is refused. A question that primes a name is also refused when a
+`LET` around it names a state value, as in
+`LET s == v IN ENABLED (p' = 0 /\ s' = 1)`, and so is an action that `ENABLED`
+reads through a `LET` value.
+
 `--compat=tlc` keeps TLC's answer, with one documented gap: the planner and the
 trace validator bind the `LET` values of a state formula under `[]<>` as they do
 those of a temporal formula, so some checks get the TLA+ answer there too. See

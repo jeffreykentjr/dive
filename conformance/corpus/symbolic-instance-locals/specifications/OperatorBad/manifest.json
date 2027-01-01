@@ -1,0 +1,28 @@
+{
+  "sources": [],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/OperatorBad/OperatorBad.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/OperatorBad/OperatorBad.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    },
+    {
+      "path": "specifications/OperatorBad/Cell.tla",
+      "features": [],
+      "models": []
+    }
+  ]
+}

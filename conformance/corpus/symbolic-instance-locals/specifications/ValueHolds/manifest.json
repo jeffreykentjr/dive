@@ -1,0 +1,28 @@
+{
+  "sources": [],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/ValueHolds/ValueHolds.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/ValueHolds/ValueHolds.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    },
+    {
+      "path": "specifications/ValueHolds/Cell.tla",
+      "features": [],
+      "models": []
+    }
+  ]
+}

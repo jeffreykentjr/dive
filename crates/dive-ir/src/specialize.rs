@@ -18,18 +18,21 @@
 //! frame around the instance: an instance with parameters, such as
 //! `I(p) == INSTANCE M WITH x <- p`, stays refused. The substituted
 //! reads must not sit under an `ENABLED` the binding is outside of (TLC cuts
-//! the lookup off there). An argument is read where the operator uses it, so
-//! one that an `ENABLED` of the operator can read must keep the unknowns of
-//! the instance apart ([`Unknowns`]). A definition is cloned only when it is a
-//! non-recursive top-level one without `LET` or `LAMBDA` definitions. Anything
-//! else is an [`Unspecialized`] reason, and at most
+//! the lookup off there) unless they are of a constant with a constant value.
+//! A variable bound to a constant is refused: its prime is an unknown of the
+//! `ENABLED`, not that constant. An action that an `ENABLED` reads by a name,
+//! a `LET` value or an operator's argument, is written out where it is named,
+//! so the variables read in it must stay unknowns apart ([`Unknowns`]). A
+//! `RECURSIVE` definition is not cloned. A clone has its own copies of the
+//! `LET` definitions and `LAMBDA`s written in it. Anything else is an
+//! [`Unspecialized`] reason, and at most
 //! [`MAX_SPECIALIZED_DEFINITIONS`] definitions are cloned.
 //!
 //! A configured replacement can make a definition call itself without
 //! `RECURSIVE`: `Op <- B`, where `B` calls `I!Get` and `Get` calls `Op`. Its
 //! clone then calls the clone.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::{
     Arg, BuiltinOp, ConstId, DeclId, Def, DefId, DefScope, Expr, ExprId, Ir, LocalRef, Node, OpRef,
@@ -70,8 +73,9 @@ pub enum Unspecialized {
     /// A definition to clone is `RECURSIVE`, or calls itself under a new
     /// binding each time.
     Recursive(String),
-    /// A definition to clone has `LET` or `LAMBDA` definitions, is one, or
-    /// is one the configuration replaces by another definition.
+    /// A definition to clone is one the configuration replaces by another
+    /// definition, or a `LET` definition or `LAMBDA` read outside of the
+    /// definition it is written in.
     Local(String),
     /// More than [`MAX_SPECIALIZED_DEFINITIONS`] definitions would be cloned.
     TooMany,
@@ -93,7 +97,7 @@ impl std::fmt::Display for Unspecialized {
             }
             Self::Local(name) => write!(
                 f,
-                "definition {name} with LET or LAMBDA under an instance substitution"
+                "configured or nested definition {name} under an instance substitution"
             ),
             Self::TooMany => write!(
                 f,
@@ -177,11 +181,13 @@ type DefKey = (DefId, Vec<(DeclId, Bound)>);
 type ValueKey = (ExprId, DeclId, ExprId, Vec<(DeclId, Bound)>);
 
 /// What evaluating a definition can read: the substituted declarations it
-/// or anything it uses names, and whether a substitution node is among them.
+/// or anything it uses names, and whether a substitution node or an `ENABLED`
+/// is among them.
 #[derive(Debug, Clone, Default)]
 struct Reads {
     decls: BTreeSet<DeclId>,
     substitutes: bool,
+    enables: bool,
 }
 
 /// The definitions a node refers to: through `Def`, `LET` and operator
@@ -247,6 +253,7 @@ fn reads(ir: &Ir) -> Vec<Reads> {
                     direct[i].decls.insert(*decl);
                 }
                 Expr::Subst { .. } => direct[i].substitutes = true,
+                Expr::Enabled(_) => direct[i].enables = true,
                 _ => {}
             }
             for r in node.expr.op_refs() {
@@ -267,10 +274,11 @@ fn reads(ir: &Ir) -> Vec<Reads> {
                     continue;
                 };
                 let this = &mut out[i];
-                let before = (this.decls.len(), this.substitutes);
+                let before = (this.decls.len(), this.substitutes, this.enables);
                 this.decls.extend(other.decls);
                 this.substitutes |= other.substitutes;
-                changed |= before != (this.decls.len(), this.substitutes);
+                this.enables |= other.enables;
+                changed |= before != (this.decls.len(), this.substitutes, this.enables);
             }
         }
         if !changed {
@@ -279,20 +287,58 @@ fn reads(ir: &Ir) -> Vec<Reads> {
     }
 }
 
-/// What reading some trees can meet, in them and in every definition they use.
+/// What is made of a name whose meaning is not in the trees at hand.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Open {
+    /// There is no such name.
+    #[default]
+    None,
+    /// It is read.
+    Read,
+    /// It is an operator, applied or passed on.
+    Applied,
+}
+
+/// What reading some trees can meet, in them, in the `LET` values they name and
+/// in every definition they use.
 #[derive(Debug, Default)]
 struct Met {
     /// An `ENABLED`.
     enables: bool,
-    /// A name of a frame read in the next state, as `p'`.
+    /// A parameter read in the next state, as `p'`.
     primes_names: bool,
-    /// An operator that is itself a parameter or is bound by an instance.
-    unknown: bool,
+    /// The most made of a parameter of a definition around the trees, or of an
+    /// operator bound by an instance.
+    open: Open,
     /// The declarations and the variables read in the next state.
     decls: BTreeSet<DeclId>,
     vars: BTreeSet<VarId>,
-    /// The names read, except inside another top-level definition.
-    names: HashSet<LocalRef>,
+    /// The declarations among them that are read through a `LET` value.
+    named: BTreeSet<DeclId>,
+}
+
+/// A tree still to be read by [`Specializer::met`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Visit {
+    tree: ExprId,
+    /// The definition whose names it reads.
+    within: Option<DefId>,
+    /// Whether it is read in the next state.
+    primed: bool,
+    /// Whether it is read through a `LET` value.
+    named: bool,
+}
+
+/// A tree under the bindings in force.
+type Tree = (ExprId, Vec<(DeclId, Bound)>);
+
+/// The clones of the definitions written inside one definition: its `LET`
+/// definitions and `LAMBDA`s, each of which reads the frame of the clone.
+#[derive(Debug, Default)]
+struct Frame {
+    /// The clone they are written in, or `None` outside of one.
+    owner: Option<DefId>,
+    defs: HashMap<DefKey, DefId>,
 }
 
 struct Specializer<'a> {
@@ -307,15 +353,24 @@ struct Specializer<'a> {
     reads: Vec<Reads>,
     fixed: &'a BTreeSet<DefId>,
     defs: HashMap<DefKey, DefId>,
-    /// The definitions being written out, each with its clone once a call
-    /// inside its own body needs it.
-    open: HashMap<DefKey, Option<DefId>>,
-    /// Each tree already written out under an environment, so a tree
-    /// reached twice under the same bindings is written out once.
-    exprs: HashMap<(ExprId, Vec<(DeclId, Bound)>), ExprId>,
-    /// Each bound value already written out. A recursion that passes through
-    /// an instance binds it again, and is seen to repeat by its one target.
-    values: HashMap<ValueKey, Target>,
+    /// The definitions being written out, each with its clone and whether a
+    /// call inside its own body refers to that clone.
+    open: HashMap<DefKey, (DefId, bool)>,
+    /// The definition being cloned.
+    frame: Frame,
+    /// Each tree already written out under an environment and in a clone, so
+    /// a tree reached twice under the same bindings is written out once.
+    exprs: HashMap<(Option<DefId>, Tree), ExprId>,
+    /// Each node written for a node of `original`. A tree written the same
+    /// way twice is one tree: an engine finds the next-state relation in the
+    /// `SPECIFICATION` by its expression.
+    pushed: HashMap<(ExprId, Expr), ExprId>,
+    /// Each bound value already written out in a clone. A recursion that
+    /// passes through an instance binds it again, and is seen to repeat by
+    /// its one target.
+    values: HashMap<(Option<DefId>, ValueKey), Target>,
+    /// The definition made for each written value that binds names.
+    named: HashMap<ExprId, DefId>,
     /// The definition each body is the body of.
     owners: HashMap<ExprId, DefId>,
     /// The definition whose frame each value bound by an instance reads. A
@@ -347,7 +402,13 @@ impl Specializer<'_> {
 
     /// Appends a node like `like`'s with expression `expr`.
     fn push(&mut self, like: ExprId, expr: Expr) -> ExprId {
+        let key = (like, expr);
+        if let Some(&id) = self.pushed.get(&key) {
+            return id;
+        }
+        let expr = key.1.clone();
         let id = ExprId::from_index(self.out.exprs.len());
+        self.pushed.insert(key, id);
         let node = &self.original.exprs[like.index()];
         self.out.exprs.push(Node {
             expr,
@@ -393,6 +454,10 @@ impl Specializer<'_> {
         }
         let relevant = self.relevant(def, env);
         let substitutes = self.reads.get(def.index()).is_some_and(|r| r.substitutes);
+        let nested = self.original.defs[def.index()].scope != DefScope::TopLevel;
+        if nested && (self.frame.owner.is_some() || !relevant.is_empty() || substitutes) {
+            return self.nested(def, relevant, env);
+        }
         if relevant.is_empty() && !substitutes {
             return Ok(def);
         }
@@ -404,78 +469,129 @@ impl Specializer<'_> {
         if d.recursive {
             return Err(Unspecialized::Recursive(d.name.clone()));
         }
-        if d.scope != DefScope::TopLevel || self.original.bound_defs.contains_key(&def) {
+        if self.original.bound_defs.contains_key(&def) {
             return Err(Unspecialized::Local(d.name.clone()));
         }
         if key.1.iter().any(|(_, b)| b.cut) {
             return Err(Unspecialized::Enabled);
         }
-        if let Some(&clone) = self.open.get(&key) {
+        if let Some((id, called)) = self.open.get_mut(&key) {
             // The bindings are the same, so the call is of the clone itself.
-            let id = clone.unwrap_or_else(|| {
-                let id = DefId::from_index(self.out.defs.len());
-                self.out.defs.push(d.clone());
-                id
-            });
-            self.open.insert(key, Some(id));
-            return Ok(id);
+            *called = true;
+            return Ok(*id);
         }
         if self.open.keys().filter(|(open, _)| *open == def).count() >= MAX_NESTED_BINDINGS {
             return Err(Unspecialized::Recursive(d.name.clone()));
         }
         let inner: Env = key.1.iter().copied().collect();
-        self.open.insert(key.clone(), None);
+        let id = self.reserve(d)?;
+        self.open.insert(key.clone(), (id, false));
+        let outer = std::mem::replace(
+            &mut self.frame,
+            Frame {
+                owner: Some(id),
+                defs: HashMap::from([((def, Vec::new()), id)]),
+            },
+        );
         self.within.push(def);
         let body = self.expr(d.body, &inner);
         self.within.pop();
-        let called = self.open.remove(&key).flatten();
+        let frame = std::mem::replace(&mut self.frame, outer);
+        let called = self.open.remove(&key).is_some_and(|(_, called)| called);
         let body = body?;
-        if body == d.body && called.is_none() {
+        if body == d.body && !called {
+            // Nothing refers to the reserved clone.
+            self.cloned -= 1;
             self.defs.insert(key, def);
             return Ok(def);
         }
-        if self.local_definitions(body) {
-            return Err(Unspecialized::Local(self.def_name(def)));
-        }
-        self.cloned += 1;
-        if self.cloned > MAX_SPECIALIZED_DEFINITIONS {
-            return Err(Unspecialized::TooMany);
-        }
-        let mut clone: Def = d.clone();
-        clone.body = body;
-        // The clone's body is plain: it is no longer an instantiated body.
-        if matches!(self.original.exprs[d.body.index()].expr, Expr::Subst { .. }) {
-            clone.source = None;
-        }
-        let id = if let Some(id) = called {
-            self.out.defs[id.index()] = clone;
-            id
-        } else {
-            self.out.defs.push(clone);
-            DefId::from_index(self.out.defs.len() - 1)
-        };
+        self.finish(id, d, body, &frame.defs);
         self.defs.insert(key, id);
         Ok(id)
     }
 
-    /// Whether the tree at `e` of the output has a `LET` or a reference to
-    /// a definition that is not top level.
-    fn local_definitions(&self, e: ExprId) -> bool {
-        let mut stack = vec![e];
-        while let Some(e) = stack.pop() {
-            let node = &self.out.exprs[e.index()].expr;
-            let mut defs = Vec::new();
-            referenced(node, &mut defs);
-            if matches!(node, Expr::Let { .. })
-                || defs
-                    .iter()
-                    .any(|d| self.out.defs[d.index()].scope != DefScope::TopLevel)
-            {
-                return true;
-            }
-            node.for_each_child(|child| stack.push(child));
+    /// Appends a copy of `d` whose body is still to be written.
+    fn reserve(&mut self, d: &Def) -> Result<DefId, Unspecialized> {
+        self.cloned += 1;
+        if self.cloned > MAX_SPECIALIZED_DEFINITIONS {
+            return Err(Unspecialized::TooMany);
         }
-        false
+        let id = DefId::from_index(self.out.defs.len());
+        self.out.defs.push(d.clone());
+        Ok(id)
+    }
+
+    /// Gives the clone `id` of `d` its body, and its frame the clones of the
+    /// `LET` values it holds.
+    fn finish(&mut self, id: DefId, d: &Def, body: ExprId, nested: &HashMap<DefKey, DefId>) {
+        let clone = &mut self.out.defs[id.index()];
+        clone.body = body;
+        for slot in &mut clone.frame {
+            if let SlotKind::LetValue(value) = &mut slot.kind
+                && let Some(&new) = nested.get(&(*value, Vec::new()))
+            {
+                *value = new;
+            }
+        }
+        // The clone's body is plain: it is no longer an instantiated body.
+        if matches!(self.original.exprs[d.body.index()].expr, Expr::Subst { .. }) {
+            clone.source = None;
+        }
+    }
+
+    /// `def`, a `LET` definition or a `LAMBDA`, in the definition being
+    /// written out. In a clone each one is cloned, since it reads the frame
+    /// of the clone. Everything in a clone is read under the bindings of the
+    /// clone, so one copy serves each use.
+    fn nested(
+        &mut self,
+        def: DefId,
+        relevant: Vec<(DeclId, Bound)>,
+        env: &Env,
+    ) -> Result<DefId, Unspecialized> {
+        if relevant.iter().any(|(_, b)| b.cut) {
+            return Err(Unspecialized::Enabled);
+        }
+        let cloning = self.frame.owner.is_some();
+        let (key, inner) = if cloning {
+            ((def, Vec::new()), env.clone())
+        } else {
+            let inner = relevant.iter().copied().collect();
+            ((def, relevant), inner)
+        };
+        if let Some(&done) = self.frame.defs.get(&key) {
+            return Ok(done);
+        }
+        let d = &self.original.defs[def.index()];
+        if d.recursive {
+            return Err(Unspecialized::Recursive(d.name.clone()));
+        }
+        if self.original.bound_defs.contains_key(&def) {
+            return Err(Unspecialized::Local(d.name.clone()));
+        }
+        let mut copy = d.clone();
+        if let DefScope::Local { parent }
+        | DefScope::Inline { parent }
+        | DefScope::LetValue { parent, .. } = &mut copy.scope
+            && cloning
+        {
+            // A name read outside the definition it is written in.
+            *parent = *self
+                .frame
+                .defs
+                .get(&(*parent, Vec::new()))
+                .ok_or_else(|| Unspecialized::Local(d.name.clone()))?;
+        }
+        let id = self.reserve(&copy)?;
+        self.frame.defs.insert(key, id);
+        self.within.push(def);
+        let body = self.expr(d.body, &inner);
+        self.within.pop();
+        let body = body?;
+        let nested = std::mem::take(&mut self.frame.defs);
+        self.finish(id, d, body, &nested);
+        self.frame.defs = nested;
+        Ok(id)
     }
 
     /// The definition `decl` applies when it is bound to `def`. A `LAMBDA`
@@ -497,11 +613,69 @@ impl Specializer<'_> {
         Ok(id)
     }
 
+    /// Whether `target` has one value in every state, so that `ENABLED` reads
+    /// a constant bound to it as any other formula does. The tree decides: a
+    /// recorded level can be lower than what the expression reads.
+    fn rigid(&self, target: Target) -> bool {
+        match target {
+            Target::Var(_) => false,
+            Target::Const(_) | Target::Std(_) | Target::Builtin(_) => true,
+            Target::Expr(e) => self.stateless(e),
+            Target::Def(d) => self.stateless(self.out.defs[d.index()].body),
+        }
+    }
+
+    /// Whether the tree at `e` of the output, and each definition it uses,
+    /// reads no variable, substituted declaration or operator parameter.
+    fn stateless(&self, e: ExprId) -> bool {
+        let mut seen = BTreeSet::new();
+        let mut stack = vec![e];
+        while let Some(e) = stack.pop() {
+            let node = &self.out.exprs[e.index()].expr;
+            if matches!(
+                node,
+                Expr::Var { .. } | Expr::SubstRef { .. } | Expr::Subst { .. } | Expr::Enabled(_)
+            ) || node
+                .op_refs()
+                .iter()
+                .any(|r| matches!(r, OpRef::Subst(_) | OpRef::Param(_)))
+            {
+                return false;
+            }
+            let mut used = Vec::new();
+            referenced(node, &mut used);
+            stack.extend(
+                used.into_iter()
+                    .filter(|d| seen.insert(*d))
+                    .map(|d| self.out.defs[d.index()].body),
+            );
+            node.for_each_child(|child| stack.push(child));
+        }
+        true
+    }
+
+    /// Whether an operator passed to `callee` is applied under the bindings
+    /// it is named under: `callee` adds none of its own and asks no
+    /// `ENABLED`.
+    fn transparent(&self, callee: &OpRef) -> bool {
+        match callee {
+            OpRef::Std(_) | OpRef::Builtin(_) => true,
+            OpRef::Def(d) => self
+                .reads
+                .get(d.index())
+                .is_some_and(|reads| !reads.substitutes && !reads.enables),
+            _ => false,
+        }
+    }
+
     fn op(&mut self, op: &OpRef, env: &Env, argument: bool) -> Result<OpRef, Unspecialized> {
         Ok(match op {
             OpRef::Def(d) => {
                 let new = self.def(*d, env)?;
-                if argument && new != *d {
+                if argument
+                    && new != *d
+                    && (!self.relevant(*d, env).is_empty() || self.reads[d.index()].substitutes)
+                {
                     // An operator argument is applied in another context.
                     return Err(Unspecialized::OperatorBinding(self.def_name(*d)));
                 }
@@ -529,7 +703,8 @@ impl Specializer<'_> {
 
     /// The tree at `e` under `env`: itself when nothing in it changes.
     fn expr(&mut self, e: ExprId, env: &Env) -> Result<ExprId, Unspecialized> {
-        let key = (e, env.iter().map(|(d, b)| (*d, *b)).collect::<Vec<_>>());
+        let bindings = env.iter().map(|(d, b)| (*d, *b)).collect::<Vec<_>>();
+        let key = (self.frame.owner, (e, bindings));
         if let Some(&done) = self.exprs.get(&key) {
             return Ok(done);
         }
@@ -560,7 +735,7 @@ impl Specializer<'_> {
     ) -> Result<Target, Unspecialized> {
         let relevant = self.relevant_to(expr, env);
         let inner: Env = relevant.iter().copied().collect();
-        let key = (instance, decl, expr, relevant);
+        let key = (self.frame.owner, (instance, decl, expr, relevant));
         if let Some(&target) = self.values.get(&key) {
             return Ok(target);
         }
@@ -586,6 +761,9 @@ impl Specializer<'_> {
             Expr::Var { var, primed: false } => Target::Var(var),
             Expr::Const(c) => Target::Const(c),
             _ if !self.reads_frame(value) => Target::Expr(value),
+            _ if self.named.contains_key(&value) => {
+                Target::Expr(self.push(expr, Expr::Def(self.named[&value])))
+            }
             _ => {
                 // Its binders use slots of the definition around the
                 // instance; a parameter of that definition has no value here.
@@ -594,7 +772,7 @@ impl Specializer<'_> {
                     .get(&instance)
                     .or_else(|| self.binders.get(&expr))
                     .and_then(|d| self.original.defs.get(d.index()))
-                    .filter(|d| !self.reads_parameter(value, d))
+                    .filter(|d| d.scope == DefScope::TopLevel && !self.reads_parameter(value, d))
                     .ok_or_else(|| Unspecialized::ExpressionBinding(self.decl_name(decl)))?;
                 let mut named: Def = owner.clone();
                 named.params.clear();
@@ -602,6 +780,7 @@ impl Specializer<'_> {
                 named.source = None;
                 let id = DefId::from_index(self.out.defs.len());
                 self.out.defs.push(named);
+                self.named.insert(value, id);
                 Target::Expr(self.push(expr, Expr::Def(id)))
             }
         })
@@ -669,168 +848,333 @@ impl Specializer<'_> {
         false
     }
 
-    /// What evaluating `trees` can read, each in the next state when `primed`.
-    fn met(&self, trees: &[ExprId], primed: bool) -> Met {
+    /// The definition whose frame holds the names `def` reads: a `LET` value
+    /// reads those of the definition it is written in.
+    fn framed(&self, mut def: DefId) -> DefId {
+        while let DefScope::LetValue { parent, .. } = self.original.defs[def.index()].scope {
+            def = parent;
+        }
+        def
+    }
+
+    /// The definition whose frame is around the one of `def`.
+    fn around(&self, def: DefId) -> Option<DefId> {
+        match self.original.defs[self.framed(def).index()].scope {
+            DefScope::Local { parent } | DefScope::Inline { parent } => Some(self.framed(parent)),
+            _ => None,
+        }
+    }
+
+    /// The definition whose frame holds `local`, read in `within`, and what
+    /// the slot is.
+    fn slot(&self, local: LocalRef, within: Option<DefId>) -> Option<(DefId, &SlotKind)> {
+        let mut frame = self.framed(within?);
+        for _ in 0..local.up {
+            frame = self.around(frame)?;
+        }
+        let slot = self.original.defs[frame.index()]
+            .frame
+            .get(local.slot.0 as usize)?;
+        Some((frame, &slot.kind))
+    }
+
+    /// The definition being written out and those it is written in.
+    fn enclosing(&self) -> BTreeSet<DefId> {
+        std::iter::successors(self.within.last().map(|def| self.framed(*def)), |def| {
+            self.around(*def)
+        })
+        .collect()
+    }
+
+    /// `tree` of the definition being written out, still to be read.
+    fn visit(&self, tree: ExprId, primed: bool) -> Visit {
+        Visit {
+            tree,
+            within: self.within.last().copied(),
+            primed,
+            named: false,
+        }
+    }
+
+    /// The `LET` value that `local` names where `at` is read, if it is one.
+    /// Notes a parameter in `met`: as open when it is one of the definitions
+    /// `outside`, around the trees. One of a definition that the trees use has
+    /// its argument in them.
+    fn value_named(
+        &self,
+        local: LocalRef,
+        at: Visit,
+        outside: &BTreeSet<DefId>,
+        met: &mut Met,
+    ) -> Option<DefId> {
+        match self.slot(local, at.within) {
+            Some((_, SlotKind::LetValue(value))) => return Some(*value),
+            Some((_, SlotKind::Bound | SlotKind::FcnName)) => {}
+            slot => {
+                met.primes_names |= at.primed;
+                if slot.is_none_or(|(frame, _)| outside.contains(&frame)) {
+                    met.open = met.open.max(Open::Read);
+                }
+            }
+        }
+        None
+    }
+
+    /// Whether `env` binds `decl` to an operator that reaches no `ENABLED`.
+    fn quiet(&self, decl: DeclId, env: &Env) -> bool {
+        let mut stack = match env.get(&decl).map(|bound| bound.target) {
+            Some(Target::Std(_) | Target::Builtin(_)) => return true,
+            Some(Target::Def(def)) => vec![self.out.defs[def.index()].body],
+            _ => return false,
+        };
+        let mut seen = BTreeSet::new();
+        while let Some(e) = stack.pop() {
+            let node = &self.out.exprs[e.index()].expr;
+            if matches!(node, Expr::Enabled(_))
+                || node
+                    .op_refs()
+                    .iter()
+                    .any(|op| matches!(op, OpRef::Subst(_)))
+            {
+                return false;
+            }
+            let mut used = Vec::new();
+            referenced(node, &mut used);
+            for def in used.into_iter().filter(|def| seen.insert(*def)) {
+                stack.push(self.out.defs[def.index()].body);
+            }
+            node.for_each_child(|child| stack.push(child));
+        }
+        true
+    }
+
+    /// What evaluating `trees`, under the bindings `env`, can read.
+    fn met(&self, trees: Vec<Visit>, env: &Env) -> Met {
+        let outside = self.enclosing();
         let mut met = Met::default();
         let mut seen = BTreeSet::new();
-        // The last field: whether the tree is in the frame of `trees`.
-        let mut stack: Vec<(ExprId, bool, bool)> =
-            trees.iter().map(|&e| (e, primed, true)).collect();
-        while let Some((e, primed, here)) = stack.pop() {
-            if !seen.insert((e, primed, here)) {
+        let mut stack = trees;
+        while let Some(at) = stack.pop() {
+            if !seen.insert(at) {
                 continue;
             }
-            let Some(node) = self.original.exprs.get(e.index()) else {
+            let Some(node) = self.original.exprs.get(at.tree.index()) else {
                 continue;
             };
             let node = &node.expr;
-            let mut names = Vec::new();
             match node {
-                Expr::Var { var, primed: own } if *own || primed => {
+                Expr::Local(local) => {
+                    if let Some(value) = self.value_named(*local, at, &outside, &mut met) {
+                        stack.push(Visit {
+                            tree: self.original.defs[value.index()].body,
+                            within: Some(value),
+                            named: true,
+                            ..at
+                        });
+                    }
+                }
+                Expr::Var { var, primed } if *primed || at.primed => {
                     met.vars.insert(*var);
                 }
-                Expr::SubstRef { decl, primed: own } if *own || primed => {
+                Expr::SubstRef { decl, primed } if *primed || at.primed => {
                     met.decls.insert(*decl);
+                    if at.named {
+                        met.named.insert(*decl);
+                    }
                 }
-                Expr::Local(local) => names.push(*local),
                 Expr::Enabled(_) => met.enables = true,
                 _ => {}
             }
             for op in node.op_refs() {
                 match op {
                     OpRef::Param(local) => {
-                        met.unknown = true;
-                        names.push(*local);
+                        let open = std::mem::take(&mut met.open);
+                        self.value_named(*local, at, &outside, &mut met);
+                        if met.open == Open::Read {
+                            met.open = Open::Applied;
+                        }
+                        met.open = met.open.max(open);
                     }
-                    OpRef::Subst(_) => met.unknown = true,
+                    OpRef::Subst(decl) if !self.quiet(*decl, env) => {
+                        met.open = Open::Applied;
+                    }
                     _ => {}
                 }
             }
-            met.primes_names |= primed && !names.is_empty();
-            if here {
-                met.names.extend(names);
-            }
             let mut used = Vec::new();
             referenced(node, &mut used);
-            for def in used
-                .iter()
-                .filter_map(|d| self.original.defs.get(d.index()))
-            {
-                if def.std.is_none() {
-                    // A `LET` definition or `LAMBDA` also reads the frame
-                    // around it, with other numbers for the frames.
-                    let local = def.scope != DefScope::TopLevel;
-                    stack.push((def.body, primed, here && local));
+            for def in used {
+                let body = &self.original.defs[def.index()];
+                // A `LET` value is read where it is named.
+                if body.std.is_none() && !matches!(body.scope, DefScope::LetValue { .. }) {
+                    stack.push(Visit {
+                        tree: body.body,
+                        within: Some(def),
+                        ..at
+                    });
                 }
             }
+            let mut read = |tree: ExprId, primed: bool| stack.push(Visit { tree, primed, ..at });
             match node {
-                Expr::Prime(a) | Expr::Unchanged(a) => stack.push((*a, true, here)),
+                Expr::Prime(a) | Expr::Unchanged(a) => read(*a, true),
                 Expr::StepBox { action, sub }
                 | Expr::StepAngle { action, sub }
                 | Expr::Wf { action, sub }
                 | Expr::Sf { action, sub } => {
-                    stack.push((*action, primed, here));
-                    stack.push((*sub, true, here));
+                    read(*action, at.primed);
+                    read(*sub, true);
                 }
                 Expr::Subst { bindings, body } => {
                     // The instance can prime what it binds.
                     for binding in bindings {
                         if let Arg::Expr { expr, .. } = &binding.value {
-                            stack.push((*expr, true, here));
+                            read(*expr, true);
                         }
                     }
-                    stack.push((*body, primed, here));
+                    read(*body, at.primed);
                 }
-                _ => node.for_each_child(|child| stack.push((child, primed, here))),
+                _ => node.for_each_child(|child| read(child, at.primed)),
             }
         }
         met
     }
 
-    /// Whether `local`, read in the definition being written out, is bound by
-    /// a quantifier or another binder and so has a value. Any other name can
-    /// stand for an action.
-    fn holds_a_value(&self, local: LocalRef) -> bool {
-        local.up == 0
-            && self
-                .within
-                .last()
-                .and_then(|def| {
-                    self.original.defs[def.index()]
-                        .frame
-                        .get(local.slot.0 as usize)
-                })
-                .is_some_and(|slot| !matches!(slot.kind, SlotKind::Param | SlotKind::LetValue(_)))
+    /// Whether what `env` binds each of `decls` to is an unknown of its own
+    /// beside `vars` once it is read in the next state.
+    fn apart<'d>(
+        &self,
+        decls: impl IntoIterator<Item = &'d DeclId>,
+        mut vars: BTreeSet<VarId>,
+        env: &Env,
+    ) -> bool {
+        decls.into_iter().all(|decl| {
+            let variable = self
+                .original
+                .decls
+                .get(decl.index())
+                .is_none_or(|decl| decl.variable);
+            env.get(decl).is_none_or(|bound| match bound.target {
+                Target::Var(var) => variable && vars.insert(var),
+                target => !variable && self.rigid(target),
+            })
+        })
     }
 
-    /// Refuses `args`, about to be written out under `env` and passed to
-    /// `callee`, when an `ENABLED` there would ask another question of them:
-    /// two of the variables the instance binds, or one of them and a root
-    /// variable, would be one unknown, or an unknown would be an expression.
-    fn passed(&self, callee: &OpRef, args: &[ExprId], env: &Env) -> Result<(), Unspecialized> {
-        if self.unknowns == Unknowns::Written || !self.asks || env.is_empty() || args.is_empty() {
+    /// Refuses `ENABLED action` when it reads the instance's variables through
+    /// a `LET` value, already written out, and they are not unknowns apart
+    /// there. One it reads itself is cut. TLC can find such an action enabled
+    /// in `Next` where it is not, so nothing is read that way for it.
+    fn asked(&self, action: ExprId, env: &Env) -> Result<(), Unspecialized> {
+        if env.is_empty() {
             return Ok(());
         }
-        let operator = match callee {
-            OpRef::Std(_) | OpRef::Builtin(_) | OpRef::Const(_) => return Ok(()),
-            OpRef::Def(d) => {
-                let def = &self.original.defs[d.index()];
-                if def.std.is_some() {
-                    return Ok(());
-                }
-                self.met(&[def.body], false)
-            }
-            _ => Met {
-                unknown: true,
-                ..Met::default()
-            },
-        };
-        if !operator.enables && !operator.unknown {
-            return Ok(());
-        }
-        let given = self.met(args, operator.primes_names || operator.unknown);
-        if !given.decls.iter().any(|d| env.contains_key(d)) {
-            return Ok(());
-        }
-        let mut vars: BTreeSet<VarId> = given.vars.union(&operator.vars).copied().collect();
-        let apart = !operator.unknown
-            && !given.unknown
-            && given.names.iter().all(|&name| self.holds_a_value(name))
-            && given.decls.union(&operator.decls).all(|decl| {
-                env.get(decl).is_none_or(|bound| match bound.target {
-                    Target::Var(var) => vars.insert(var),
-                    Target::Const(_) => !self
-                        .original
-                        .decls
-                        .get(decl.index())
-                        .is_none_or(|decl| decl.variable),
-                    _ => false,
-                })
-            });
-        if apart {
+        let met = self.met(vec![self.visit(action, false)], env);
+        if !met.named.iter().any(|decl| env.contains_key(decl))
+            || (self.unknowns == Unknowns::Apart
+                && met.open == Open::None
+                && self.apart(&met.decls, met.vars, env))
+        {
             Ok(())
         } else {
             Err(Unspecialized::Enabled)
         }
     }
 
+    /// Refuses `args`, about to be written out under `env` and passed to
+    /// `callee`, when an `ENABLED` there would ask another question of them:
+    /// two of the variables the instance binds, or one of them and a root
+    /// variable, would be one unknown, or an unknown would be an expression.
+    fn passed(&self, callee: &OpRef, args: &[Arg], env: &Env) -> Result<(), Unspecialized> {
+        if !self.asks || env.is_empty() || args.is_empty() {
+            return Ok(());
+        }
+        let mut applied = Vec::new();
+        let mut open = Open::None;
+        for op in std::iter::once(callee).chain(args.iter().filter_map(|arg| match arg {
+            Arg::Op { op, .. } => Some(op),
+            Arg::Expr { .. } => None,
+        })) {
+            match op {
+                OpRef::Def(def) => {
+                    let body = &self.original.defs[def.index()];
+                    if body.std.is_none() {
+                        applied.push(Visit {
+                            tree: body.body,
+                            within: Some(*def),
+                            primed: false,
+                            named: false,
+                        });
+                    }
+                }
+                OpRef::Subst(decl) if self.quiet(*decl, env) => {}
+                OpRef::Param(_) | OpRef::Subst(_) => {
+                    open = Open::Applied;
+                }
+                _ => {}
+            }
+        }
+        let inside = self.met(applied.clone(), env);
+        open = open.max(inside.open);
+        if !inside.enables && open != Open::Applied {
+            return Ok(());
+        }
+        let primed = inside.primes_names || open == Open::Applied;
+        let mut given: Vec<Visit> = args
+            .iter()
+            .filter_map(|arg| match arg {
+                Arg::Expr { expr, .. } => Some(self.visit(*expr, primed)),
+                Arg::Op { .. } => None,
+            })
+            .collect();
+        let own = matches!(callee, OpRef::Def(d) if self.original.defs[d.index()].std.is_none());
+        given.extend(applied.into_iter().skip(usize::from(own)));
+        let given = self.met(given, env);
+        // TLC writes an argument out itself, but not a `LET` value in it.
+        let read = match self.unknowns {
+            Unknowns::Apart => &given.decls,
+            Unknowns::Written => &given.named,
+        };
+        if !read.iter().any(|decl| env.contains_key(decl)) {
+            return Ok(());
+        }
+        let vars = given.vars.union(&inside.vars).copied().collect();
+        if open.max(given.open) == Open::None
+            && self.apart(given.decls.union(&inside.decls), vars, env)
+        {
+            Ok(())
+        } else {
+            Err(Unspecialized::Enabled)
+        }
+    }
+
+    /// The reference `e` to `decl`, as what `env` binds it to.
+    fn reference(
+        &mut self,
+        e: ExprId,
+        decl: DeclId,
+        primed: bool,
+        env: &Env,
+    ) -> Result<ExprId, Unspecialized> {
+        match env.get(&decl) {
+            None => Ok(e),
+            Some(bound) if bound.cut => Err(Unspecialized::Enabled),
+            Some(bound) => match bound.target {
+                Target::Var(var) => Ok(self.push(e, Expr::Var { var, primed })),
+                // A constant is the same in either state.
+                Target::Const(c) => Ok(self.push(e, Expr::Const(c))),
+                Target::Expr(value) if primed => Ok(self.push(e, Expr::Prime(value))),
+                Target::Expr(value) => Ok(value),
+                Target::Def(_) | Target::Std(_) | Target::Builtin(_) => {
+                    Err(Unspecialized::OperatorBinding(self.decl_name(decl)))
+                }
+            },
+        }
+    }
+
     fn written(&mut self, e: ExprId, env: &Env) -> Result<ExprId, Unspecialized> {
         let node = self.original.exprs[e.index()].expr.clone();
         match node {
-            Expr::SubstRef { decl, primed } => match env.get(&decl) {
-                None => Ok(e),
-                Some(bound) if bound.cut => Err(Unspecialized::Enabled),
-                Some(bound) => match bound.target {
-                    Target::Var(var) => Ok(self.push(e, Expr::Var { var, primed })),
-                    // A constant is the same in either state.
-                    Target::Const(c) => Ok(self.push(e, Expr::Const(c))),
-                    Target::Expr(value) if primed => Ok(self.push(e, Expr::Prime(value))),
-                    Target::Expr(value) => Ok(value),
-                    Target::Def(_) | Target::Std(_) | Target::Builtin(_) => {
-                        Err(Unspecialized::OperatorBinding(self.decl_name(decl)))
-                    }
-                },
-            },
+            Expr::SubstRef { decl, primed } => self.reference(e, decl, primed, env),
             Expr::Subst { bindings, body } => {
                 let mut inner = env.clone();
                 for b in &bindings {
@@ -851,9 +1195,18 @@ impl Specializer<'_> {
                 self.expr(body, &inner)
             }
             Expr::Enabled(a) => {
+                self.asked(a, env)?;
                 let inner: Env = env
                     .iter()
-                    .map(|(d, b)| (*d, Bound { cut: true, ..*b }))
+                    .map(|(d, b)| {
+                        let variable = self
+                            .original
+                            .decls
+                            .get(d.index())
+                            .is_none_or(|decl| decl.variable);
+                        let cut = b.cut || variable || !self.rigid(b.target);
+                        (*d, Bound { cut, ..*b })
+                    })
                     .collect();
                 let new = self.expr(a, &inner)?;
                 Ok(if new == a {
@@ -872,21 +1225,22 @@ impl Specializer<'_> {
             }
             mut other => {
                 let mut changed = false;
+                if let Expr::Let { defs, .. } = &mut other {
+                    for d in &mut **defs {
+                        let new = self.def(*d, env)?;
+                        changed |= new != *d;
+                        *d = new;
+                    }
+                }
                 if let Expr::Apply { callee, args } = &mut other {
-                    let given: Vec<ExprId> = args
-                        .iter()
-                        .filter_map(|a| match a {
-                            Arg::Expr { expr, .. } => Some(*expr),
-                            Arg::Op { .. } => None,
-                        })
-                        .collect();
-                    self.passed(callee, &given, env)?;
+                    self.passed(callee, args, env)?;
+                    let elsewhere = !self.transparent(callee);
                     let new = self.op(callee, env, false)?;
                     changed |= new != *callee;
                     *callee = new;
                     for a in &mut **args {
                         if let Arg::Op { op, .. } = a {
-                            let new = self.op(op, env, true)?;
+                            let new = self.op(op, env, elsewhere)?;
                             changed |= new != *op;
                             *op = new;
                         }
@@ -1141,6 +1495,8 @@ impl Ir {
             defs: HashMap::new(),
             open: HashMap::new(),
             exprs: HashMap::new(),
+            pushed: HashMap::new(),
+            named: HashMap::new(),
             values: HashMap::new(),
             owners: self
                 .defs
@@ -1149,6 +1505,7 @@ impl Ir {
                 .map(|(i, d)| (d.body, DefId::from_index(i)))
                 .collect(),
             binders: self.binders(),
+            frame: Frame::default(),
             prime_origins: HashMap::new(),
             cloned: 0,
         };

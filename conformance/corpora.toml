@@ -1309,6 +1309,20 @@ path = "conformance/corpus/symbolic-action-constraint"
 license = "MIT"
 layout = "examples-manifest"
 
+# Fairness and `ENABLED` of an instance whose variables are bound to expressions.
+[[corpus]]
+id = "symbolic-mapped-fairness"
+path = "conformance/corpus/symbolic-mapped-fairness"
+license = "MIT"
+layout = "examples-manifest"
+
+# `LET` definitions and `LAMBDA`s under an instance substitution.
+[[corpus]]
+id = "symbolic-instance-locals"
+path = "conformance/corpus/symbolic-instance-locals"
+license = "MIT"
+layout = "examples-manifest"
+
 # Guards that TLC walks along several paths.
 [[corpus]]
 id = "symbolic-quantified-guard"
