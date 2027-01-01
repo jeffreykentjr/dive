@@ -7,9 +7,10 @@
 //!
 //! An atom is read over a set of states that holds the graph: the states of
 //! the layout that satisfy the constraint and the invariants, which the
-//! search has checked. An operator that is undefined in one of those states
-//! need not be so in a reached one. A refusal is therefore tried again over
-//! exactly the reached states when there are at most [`EXACT_STATES`].
+//! search has checked, or exactly the reached states when there are at most
+//! [`EXACT_STATES`] and their steps need the smaller decision diagrams. An
+//! operator that is undefined in one of the former need not be so in a reached
+//! state. A refusal is therefore tried again over the reached states.
 
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashSet};
@@ -36,7 +37,7 @@ pub const NODE_LIMIT: usize = 1 << 20;
 
 const TOO_MANY_NODES: &str = "generated temporal decision DAG exceeds 1048576 nodes";
 
-/// The most reached states whose exact set a refused atom is read over.
+/// The most reached states whose exact set an atom is read over.
 pub const EXACT_STATES: u32 = 1 << 17;
 
 /// The most states of a behavior that the independent validator replays.
@@ -60,6 +61,15 @@ pub struct Explicit<'a, W = u64> {
 struct Domain {
     states: Bdd,
     edges: Vec<Edge>,
+}
+
+impl Domain {
+    /// The nodes of the diagrams of its steps.
+    fn nodes(&self, cx: &Cx<'_>) -> Result<usize, Error> {
+        self.edges.iter().try_fold(0_usize, |sum, edge| {
+            Ok(sum.saturating_add(cx.manager.dag_size(&edge.guard)?))
+        })
+    }
 }
 
 impl<'a, W: Packed> Explicit<'a, W> {
@@ -136,8 +146,7 @@ impl<'a, W: Packed> Explicit<'a, W> {
         if let Some(property) = properties.iter().find(|p| p.refuted == Refuted::Always) {
             return self.always(cx, property, row).map(Some);
         }
-        let near = self.near(cx)?;
-        let mut exact = None;
+        let domains = self.domains(cx)?;
         let mut shortest: Option<(&Property, Vec<W>)> = None;
         let mut obligations = Vec::with_capacity(properties.len());
         for property in properties {
@@ -145,7 +154,7 @@ impl<'a, W: Packed> Explicit<'a, W> {
                 obligations.push(None);
                 continue;
             };
-            let obligation = match self.obligation(cx, property, &near, &mut exact) {
+            let obligation = match self.obligation(cx, property, &domains) {
                 Ok(obligation) => obligation,
                 // Refused below, unless an earlier property has a lasso.
                 Err(error) if error.is_unsupported() => {
@@ -175,7 +184,7 @@ impl<'a, W: Packed> Explicit<'a, W> {
         for (property, obligation) in properties.iter().zip(obligations) {
             let obligation = match obligation {
                 Some(obligation) => obligation,
-                None => self.obligation(cx, property, &near, &mut exact)?,
+                None => self.obligation(cx, property, &domains)?,
             };
             let left = self.room.0;
             let word = self.searching(cx, property, &obligation, |search, room| {
@@ -190,23 +199,19 @@ impl<'a, W: Packed> Explicit<'a, W> {
         Ok(None)
     }
 
-    /// `property` lowered over the states `near` the graph, or over exactly
-    /// its states, kept in `exact`, when it is refused there.
+    /// `property` lowered over the first of the `domains` that does not refuse
+    /// it.
     fn obligation(
         &self,
         cx: &mut Cx<'_>,
         property: &Property,
-        near: &Domain,
-        exact: &mut Option<Domain>,
+        (first, second): &(Domain, Option<Domain>),
     ) -> Result<Obligation, Error> {
-        match self.lower(cx, property, near) {
-            Err(refusal) if refusal.is_unsupported() && self.graph.len() <= EXACT_STATES => {
-                if exact.is_none() {
-                    *exact = Some(self.exact(cx)?);
-                }
-                self.lower(cx, property, exact.as_ref().unwrap_or(near))
+        match (self.lower(cx, property, first), second) {
+            (Err(refusal), Some(exact)) if refusal.is_unsupported() => {
+                self.lower(cx, property, exact)
             }
-            lowered => lowered,
+            (lowered, _) => lowered,
         }
     }
 
@@ -231,6 +236,24 @@ impl<'a, W: Packed> Explicit<'a, W> {
             ticks: Cell::new(0),
         };
         find(&search, &mut self.room)
+    }
+
+    /// The states to read an atom over, and those to try after a refusal.
+    ///
+    /// The steps over every state that satisfies the invariants can need
+    /// diagrams far larger than the search itself, and those over a few
+    /// thousand scattered states far larger ones than a plain layout.
+    fn domains(&self, cx: &mut Cx<'_>) -> Result<(Domain, Option<Domain>), Error> {
+        if self.graph.len() > EXACT_STATES {
+            return Ok((self.near(cx)?, None));
+        }
+        let exact = self.exact(cx)?;
+        let near = self.near(cx)?;
+        Ok(if near.nodes(cx)? <= exact.nodes(cx)? {
+            (near, Some(exact))
+        } else {
+            (exact, None)
+        })
     }
 
     fn domain(&self, cx: &mut Cx<'_>, states: Bdd) -> Result<Domain, Error> {

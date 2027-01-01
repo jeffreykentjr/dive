@@ -1347,9 +1347,10 @@ exhausted` when they do not fit. It stops by name at 2^32 pairs. This part
 uses one thread whatever `--workers` says, and `temporal_seconds` is its time.
 
 A state predicate or action of a property is read on every state of the layout
-that satisfies the constraint and the invariants. If one is undefined in such
-a state, it is read again on exactly the reached states when there are at most
-131,072 of them. A property that is undefined in a reached state is refused.
+that satisfies the constraint and the invariants. It is read on exactly the
+reached states instead when there are at most 131,072 of them and either their
+steps need smaller decision diagrams, or it is undefined in another state. A
+property that is undefined in a reached state is refused.
 
 ## Population counts
 
