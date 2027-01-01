@@ -191,6 +191,15 @@ impl SourceObserve<'_> {
             Ok(()) => return Ok(()), // Opaque barrier: no completion or absence claim.
             Err(failed) => failed,
         };
+        // The default profile goes on, and finds the error with its state when
+        // it labels the graph.
+        let labels = !self.model.evaluator.options().is_tlc();
+        if labels
+            && failed.cause.class() == ErrorClass::Eval
+            && !(failed.core && general(&failed.cause))
+        {
+            return Ok(());
+        }
         if !failed.core || !general(&failed.cause) {
             // A refusal names its feature itself.
             return if failed.cause.class() == ErrorClass::Eval {
@@ -227,6 +236,7 @@ impl SourceObserve<'_> {
             {
                 return Err(replay.cause);
             }
+            _ if labels => return Ok(()),
             _ => {
                 return Err(EvalError::unsupported(
                     "actual temporal row diagnostic suppression is not certified",
@@ -425,7 +435,7 @@ impl SourceRowDriver {
                 AnalysisError::Limit("native source-row evaluation allocation")
             }
             ErrorClass::Unsupported | ErrorClass::Eval => {
-                AnalysisError::UnsupportedValue(error.to_string())
+                AnalysisError::UnsupportedValue(error.message().to_owned())
             }
             _ => AnalysisError::Inconsistent("native source-row error lost typed authority"),
         })

@@ -95,6 +95,42 @@ fn errors_core_does_not_order_are_refused_under_compat() -> TestResult {
     Ok(())
 }
 
+/// The only state of a model is no different from one of several (#3053). TLC
+/// exits 255 in each case.
+#[test]
+fn an_error_on_the_only_state_is_reported() -> TestResult {
+    for part in [
+        r"1 \div n = 0",
+        "<<1>>[n + 7] = 1",
+        r"Head(SubSeq(<<n>>, 2, 1)) = 1",
+    ] {
+        for form in ["[]<>(@)", "~[]<>(@)", "<>[](@)", "(n = 0) ~> (@)", "<>(@)"] {
+            let property = form.replace('@', part);
+            let module = format!(
+                "EXTENDS Integers, Sequences\nVARIABLE n\nInit == n = 0\nNext == n' = n\n\
+                 Spec == Init /\\ [][Next]_n\nP == {property}"
+            );
+            let config = "SPECIFICATION Spec\nPROPERTY P\nCHECK_DEADLOCK FALSE\n";
+            for actual in reports(&module, config)? {
+                let at = format!("{property}: {actual}");
+                let message = actual["message"].as_str().unwrap_or_default();
+                let prefixes = message.matches("unsupported").count();
+                assert!(prefixes <= 1, "{at}");
+                if actual["options"]["profile"] == "tlc" && actual["exit_code"] == 3 {
+                    continue;
+                }
+                assert_eq!(actual["exit_code"], 255, "{at}");
+                // `<>S` is evaluated on the initial states, without a trace.
+                if actual["options"]["profile"] != "tlc" && form != "<>(@)" {
+                    assert_eq!(actual["counterexample"]["length"], 1, "{at}");
+                    assert_eq!(actual["counterexample"]["validation"], "valid", "{at}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Errors on several initial states (exit 75 in TLC, which the harness keeps
 /// no golden for) are refused by name.
 #[test]

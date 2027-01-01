@@ -2539,7 +2539,7 @@ TLC reads the predicates of a property on an initial state in the order of its
 tableau construction. Symbolic checking does not follow that order. It reports
 TLC's error there when every order meets it, and otherwise the other fault, as
 for `<>(x = 0) \/ 1 \div x = 1` from `x = 0`. TLC exits 75 when it meets errors
-on two initial states, and so does dive. Once one state has the error in every
+on two initial states, and so does symbolic checking. Once one state has the error in every
 order, dive reads the others in TLC's order, as for `(1 \div 0 = x) ~> (x = 0)`
 from `x \in 0..1`, where TLC reads the left side first. In a formula with
 several nested `[]`, `<>` and `~>`, TLC's order can differ from dive's, and one
@@ -2551,8 +2551,10 @@ those names decides which initial state comes first (D-010).
 `crates/dive-api/tests/symbolic_startup.rs` covers TLC's error, exit 75 on two
 states, and the other fault where the order decides. Core reports TLC's error
 there only for `<>S`, with the violating state when an invariant also fails on an
-initial state (`temporal-init-error-order`). It refuses errors on two initial
-states, and an initial violation whose place TLC's order of names decides.
+initial state (`temporal-init-error-order`). When a property has no value on two
+initial states, Core reports the first error with its state and exits 255. When
+TLC's order of names decides the place of an initial violation, Core reports
+the ending of its own search. `--compat=tlc` refuses both by name.
 See [the user explanation](tlc-differences.md#d-076-two-faults-one-in-a-temporal-property).
 
 ## D-079: A function built inside a cached argument

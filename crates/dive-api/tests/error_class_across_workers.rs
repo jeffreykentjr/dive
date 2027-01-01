@@ -26,10 +26,11 @@ const SOURCE_ROW_ERRORS: [&str; 5] = [
     "RowStateAfterQuietAction",
 ];
 
-/// The type-error models whose row error has no certified TLC class.
-const UNCERTIFIED_ROW_ERRORS: [(&str, &str); 2] = [
-    ("native-sequence-operators", "SequenceAppendTypeError"),
-    ("native-temporal-operators", "NativeLenTypeError"),
+/// The type-error models whose row error has no certified TLC class, and its
+/// code. TLC exits 255.
+const UNCERTIFIED_ROW_ERRORS: [(&str, &str, u32); 2] = [
+    ("native-sequence-operators", "SequenceAppendTypeError", 2182),
+    ("native-temporal-operators", "NativeLenTypeError", 2283),
 ];
 
 fn corpus(name: &str) -> PathBuf {
@@ -110,6 +111,19 @@ fn assert_general_1000(one: &Value, file: &Path) {
     assert_eq!(one["validation"], "valid");
 }
 
+/// `--compat=tlc` refuses such an error. The default profile reports it when it
+/// labels the state (#3053).
+fn assert_row_error(one: &Value, file: &Path, tlc: bool, code: u32) {
+    if tlc {
+        return assert_refusal(one, file);
+    }
+    assert_eq!(one["verdict"], "evaluation-error", "{}", file.display());
+    assert_eq!(one["exit_code"], 255, "{one}");
+    assert_eq!(one["tlc"]["code"], code, "{one}");
+    assert_eq!(one["error_site"], "temporal-state", "{one}");
+    assert_eq!(one["validation"], "valid", "{one}");
+}
+
 fn assert_refusal(one: &Value, file: &Path) {
     assert_eq!(one["verdict"], "unsupported", "{}", file.display());
     assert_eq!(one["exit_code"], 3);
@@ -183,7 +197,7 @@ fn a_first_state_error_has_one_class_and_exit_code_at_one_and_four_workers() {
         assert_general_1000(&same_at(&file, false, &[4]), &file);
     }
     let [file, _] = type_error_copies("native-temporal-operators", "NativeLenTypeError");
-    assert_refusal(&same_at(&file, false, &[4]), &file);
+    assert_row_error(&same_at(&file, false, &[4]), &file, false, 2283);
     let file = corpus("RowDifferentPrimary");
     let one = same_at(&file, false, &[4]);
     assert_next_error(&one, &file, false, "evaluation-error", 2179, 255);
@@ -197,9 +211,9 @@ fn every_first_state_error_fixture_agrees_across_worker_counts_in_both_profiles(
                 assert_general_1000(&same_at(&file, tlc, &WIDTHS), &file);
             }
         }
-        for (suite, name) in UNCERTIFIED_ROW_ERRORS {
+        for (suite, name, code) in UNCERTIFIED_ROW_ERRORS {
             for file in type_error_copies(suite, name) {
-                assert_refusal(&same_at(&file, tlc, &WIDTHS), &file);
+                assert_row_error(&same_at(&file, tlc, &WIDTHS), &file, tlc, code);
             }
         }
         // Next fails with a division by zero; the fairness row fails with a
