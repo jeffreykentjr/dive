@@ -993,3 +993,54 @@ fn a_time_limit_stops_the_search_for_a_later_temporal_error()
     }
     Ok(())
 }
+
+/// A limit reached while dive looks for a note on a temporal property leaves
+/// the violation that is already found, without the note.
+#[test]
+fn a_time_limit_in_the_search_for_a_note_leaves_the_result()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = scratch()?;
+    for (name, lines, verdict) in [
+        (
+            "Invariant",
+            "INVARIANT Bad\nPROPERTY P",
+            "invariant-violation",
+        ),
+        ("Level", "PROPERTY Q\nPROPERTY P", "liveness-violation"),
+        ("First", "PROPERTY R\nPROPERTY P", "liveness-violation"),
+    ] {
+        let file = scratch.0.join(format!("{name}.tla"));
+        std::fs::write(
+            &file,
+            format!(
+                "---- MODULE {name} ----\nEXTENDS Integers\nVARIABLE n\nInit == n = 0\n\
+                 Next == n < 9 /\\ n' = n + 1\nSpec == Init /\\ [][Next]_n\n\
+                 Bad == n # 0\nP == []<>(n = 0 => <<1>>[n + 7] = 1)\nQ == [](n = 1 => [](n = 1))\nR == ~<>TRUE\n====\n"
+            ),
+        )?;
+        std::fs::write(
+            file.with_extension("cfg"),
+            format!("SPECIFICATION Spec\nCHECK_DEADLOCK FALSE\n{lines}\n"),
+        )?;
+        for workers in [1, 4] {
+            let limited = |time_limit| {
+                dive_api::check_file(&CheckRequest {
+                    time_limit: BudgetSetting::Explicit(time_limit),
+                    hold_time_until: Some(dive_runtime::budget::HoldPoint::InitialNote),
+                    ..request(&file, false, workers)
+                })
+            };
+            let whole = limited(Duration::from_secs(3600))?;
+            let json = whole.to_json();
+            assert_eq!(json["verdict"], verdict, "{json}");
+            assert_eq!(json["initial_property_error"]["property"], "P", "{json}");
+            let stopped = limited(Duration::ZERO)?;
+            assert_eq!(stopped.exit_code(), whole.exit_code(), "{name}");
+            let json = stopped.to_json();
+            assert_eq!(json["verdict"], verdict, "{json}");
+            assert!(json["counterexample"].is_object(), "{json}");
+            assert!(json["initial_property_error"].is_null(), "{json}");
+        }
+    }
+    Ok(())
+}

@@ -229,6 +229,29 @@ pub fn refutes_prefix(
     Ok(!truths(model, &[formula], 0, states, None)?[0].may[0])
 }
 
+/// [`refutes_prefix`], where a part of `formula` that raises an error of the
+/// specification has an unknown value: `Ok(true)` means the formula is false
+/// whatever that part is. `[]<>(<<1>>[x + 7] = 1) /\ x = 1` is false on a state
+/// with `x = 0`.
+///
+/// # Errors
+/// The other refusals and errors of [`super::evaluate_lasso`].
+pub fn refutes_prefix_despite_errors(
+    model: &Model,
+    formula: &Pred,
+    states: &[State],
+) -> Result<bool, TemporalError> {
+    let raised = RefCell::new(None);
+    let fault = Fault {
+        claims: &|_| false,
+        at: states.len().saturating_sub(1),
+        step: false,
+        raised: &raised,
+        known: None,
+    };
+    Ok(!truths(model, &[formula], 0, states, Some(fault))?[0].may[0])
+}
+
 /// A temporal formula of a model, by its index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TemporalRole {

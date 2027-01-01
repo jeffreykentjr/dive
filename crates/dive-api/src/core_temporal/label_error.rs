@@ -4,10 +4,9 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use dive_eval::next::StateVals;
-use dive_eval::{Ec, ErrorClass, EvalError, HostControl, HostControlScope, Interrupted, St};
+use dive_eval::{Ec, ErrorClass, EvalError, HostControlScope, St};
 use dive_liveness::analyze::periodic::PeriodicFailure;
 use dive_liveness::analyze::{DetailedFailure, LabelPosition};
 use dive_liveness::formula::AtomKind;
@@ -19,6 +18,7 @@ use dive_runtime::{CheckResult, Counterexample, ErrorSite, TraceState, Verdict};
 use dive_trace::temporal::TemporalError;
 use dive_trace::{ErrorEndpoint, ErrorPlace, PartValues};
 
+use super::work::Work;
 use crate::core_native_graph::{NativeGraph, poll, source_error};
 use crate::core_native_values::NativeValues;
 
@@ -69,61 +69,8 @@ pub(super) enum Found {
 
 /// The most work of one search: the predicates of temporal properties on the
 /// states and steps of the graph and along the paths to them, and the loop
-/// steps of evaluating them. It counts what is evaluated, so it is the same on
-/// every machine.
+/// steps of evaluating them.
 const MAX_WORK: u64 = 1_000_000;
-
-/// The work between two calls of [`HostControl::worked`].
-const LOOP_STEPS: u64 = 1024;
-
-/// The run's own budget, and the work of the search.
-#[derive(Debug)]
-struct Work {
-    budget: Arc<EvaluationControl>,
-    done: AtomicU64,
-    most: u64,
-}
-
-impl Work {
-    fn new(budget: &Arc<EvaluationControl>, most: u64) -> Arc<Self> {
-        Arc::new(Self {
-            budget: Arc::clone(budget),
-            done: AtomicU64::new(0),
-            most,
-        })
-    }
-
-    fn add(&self, work: usize) {
-        self.done.fetch_add(
-            u64::try_from(work).unwrap_or(u64::MAX / 2),
-            Ordering::Relaxed,
-        );
-    }
-
-    fn passed(&self) -> bool {
-        self.done.load(Ordering::Relaxed) > self.most
-    }
-}
-
-impl HostControl for Work {
-    fn check(&self) -> Result<(), Interrupted> {
-        self.budget.check()
-    }
-
-    fn worked(&self) -> Result<(), Interrupted> {
-        self.budget.check()?;
-        self.done.fetch_add(LOOP_STEPS, Ordering::Relaxed);
-        if self.passed() {
-            Err(Interrupted::new(0))
-        } else {
-            Ok(())
-        }
-    }
-
-    fn stopping(&self) -> Result<(), Interrupted> {
-        self.worked()
-    }
-}
 
 /// The first error of a failed label that a temporal property needs. The
 /// analysis stops at one failed label; when no property needs that one, the

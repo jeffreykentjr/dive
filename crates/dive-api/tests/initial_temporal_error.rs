@@ -680,6 +680,56 @@ fn an_error_of_next_is_not_noted_again_for_its_fairness() -> TestResult {
     Ok(())
 }
 
+/// The note about a part shared with a property that is false on the initial
+/// state is about the other property.
+#[test]
+fn a_note_skips_a_property_that_is_already_false() -> TestResult {
+    let module = counting("n = 0", "", "", r"P /\ n = 1")
+        .replace("Q ==", "P == []<>(n = 0 => <<1>>[n + 7] = 1)\nQ ==");
+    for actual in reports(
+        &module,
+        "SPECIFICATION Spec\nINVARIANT AtStart\nPROPERTY Q\nPROPERTY P\n",
+    )? {
+        let at = format!("{module}\n{actual}");
+        if actual["options"]["profile"] == "tlc" && actual["exit_code"] == 3 {
+            continue;
+        }
+        assert_eq!(actual["exit_code"], 12, "{at}");
+        assert_eq!(undefined_notes(&actual).len(), 1, "{at}");
+        assert_eq!(actual["initial_property_error"]["property"], "P", "{at}");
+    }
+    Ok(())
+}
+
+/// The result is found before the search for a note, whose work is bounded. A
+/// property whose own value takes too long to find keeps its note; a part that
+/// does has none.
+#[test]
+fn a_costly_note_leaves_the_result() -> TestResult {
+    let costly = r"Cardinality({s \in SUBSET (1..22) : Cardinality(s) = n + 3}) = 0";
+    for (property, noted) in [
+        (format!(r"[]<>(<<1>>[n + 7] = 1) /\ {costly}"), true),
+        (format!(r"[]<>(<<1>>[n + 7] = 1) /\ []({costly})"), true),
+        (format!(r"[]<>({costly} \/ <<1>>[n + 7] = 1)"), false),
+    ] {
+        let module =
+            counting("n = 0", "", "", &property).replace("EXTENDS ", "EXTENDS FiniteSets, ");
+        for actual in reports(
+            &module,
+            "SPECIFICATION Spec\nINVARIANT AtStart\nPROPERTY Q\n",
+        )? {
+            let at = format!("{module}\n{actual}");
+            if actual["options"]["profile"] == "tlc" && actual["exit_code"] == 3 {
+                continue;
+            }
+            assert_eq!(actual["exit_code"], 12, "{at}");
+            assert_eq!(actual["counterexample"]["validation"], "valid", "{at}");
+            assert_eq!(undefined_notes(&actual).len(), usize::from(noted), "{at}");
+        }
+    }
+    Ok(())
+}
+
 /// No note where the property has a value, or where the report is about it.
 #[test]
 fn a_property_with_a_value_has_no_note() -> TestResult {
@@ -694,6 +744,18 @@ fn a_property_with_a_value_has_no_note() -> TestResult {
         (
             r"<>(n = 0) \/ <>(n = 0 => @)",
             "PROPERTY Q\nINVARIANT Later",
+            12,
+        ),
+        // Another conjunct is false on the initial state.
+        (r"[]<>(n = 0 => @) /\ n = 1", "PROPERTY Q", 13),
+        (
+            r"[]<>(n = 0 => @) /\ n = 1",
+            "INVARIANT AtStart\nPROPERTY Q",
+            12,
+        ),
+        (
+            r"[]<>(n = 0 => @) /\ []<>(n = 2) /\ [](n = 0 => <>(n = 1 /\ n = 2) /\ n = 1)",
+            "INVARIANT AtStart\nPROPERTY Q",
             12,
         ),
         ("TRUE", "PROPERTY Own\nCHECK_DEADLOCK FALSE", 12),
