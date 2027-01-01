@@ -683,6 +683,171 @@ PROPERTY P
     }
 }
 
+/// The definitions of [`a_named_action_of_a_renamed_instance_is_refused_under_compat`].
+const NAMED: &str = "EXTENDS Naturals
+VARIABLE x
+---- MODULE Innermost ----
+EXTENDS Naturals
+VARIABLE u
+Zero == u' = 0
+====
+---- MODULE Inner ----
+EXTENDS Naturals
+VARIABLE v
+Can(A) == ENABLED (v' = 1 - v /\\ A)
+InLet(A) == LET D == v' = 1 - v /\\ A IN ENABLED D
+Own == InLet(v' = v)
+Local(A) == LET D == v' = 1 - v /\\ A IN LET E(B) == ENABLED (D /\\ B) IN E(TRUE)
+Held(F(_)) == LET D == F(0) IN ENABLED (v' = 1 - v /\\ D)
+OwnHeld == Held(LAMBDA h : v' = v)
+Passed == LET D == v' = v IN Can(D)
+Fair(A) == LET D == v' = 1 - v /\\ A IN WF_v(D)
+State == LET s == v IN ENABLED (s' = 0 /\\ v' = 1)
+Subscript == LET s == v IN ENABLED <<v' = v>>_s
+Beside(F(_)) == ENABLED (v' = 1 /\\ F(0))
+Lambda == LET D == v' = 0 IN Beside(LAMBDA h : D)
+LambdaState == LET s == v IN Beside(LAMBDA h : s' = h)
+Further(F(_)) == Beside(F)
+LambdaFurther == LET s == v IN Further(LAMBDA h : s' = h)
+Now == LET s == v IN ENABLED (v' = 1 - s)
+Once == LET D == v' = 1 IN ENABLED D
+TwoValues == LET D == v' = 1 IN LET E == v' = 0 IN ENABLED (D /\\ E)
+OnceBeside == LET D == v' = 1 IN ENABLED (D /\\ v' = 0)
+NameBeside(p) == LET D == p' = 0 IN ENABLED (D /\\ v' = 1)
+OfName == NameBeside(v)
+Chain == LET s == v IN LET D == s' = 0 IN ENABLED (D /\\ v' = 1)
+BesideLet(p) == LET s == v IN ENABLED (p' = 0 /\\ s' = 1)
+NameAndLet == BesideLet(v)
+TwoLets == LET s == v IN LET t == v IN ENABLED <<s' = 1 - s>>_t
+N(p) == INSTANCE Innermost WITH u <- p
+Applied(F(_)) == ENABLED F(0)
+Nested == LET s == v IN ENABLED (N(s)!Zero /\\ v' = 1)
+PassedNested == LET s == v IN Applied(LAMBDA h : N(s)!Zero /\\ v' = 1)
+HalfNested == LET s == v IN Beside(LAMBDA h : N(s)!Zero)
+Names(p, q) == ENABLED (p' = 0 /\\ q' = 1)
+Called == LET s == v IN Names(s, v)
+Read(p) == ENABLED (v' = 1 - p)
+CalledNow == LET s == v IN Read(s)
+Arguments == Names(v, v)
+====
+I == INSTANCE Inner WITH v <- BOUND
+Init == x = 0
+Next == x' = 1 - x
+Spec == Init /\\ [][Next]_x /\\ WF_x(Next)
+P == PROPERTY
+";
+
+/// An action, or a variable that is primed, that a `LET` names around an
+/// `ENABLED`, in an instance that renames the variable. TLC finds the first
+/// violated and the second to hold, and stops with an error where `v` is bound
+/// to an expression. Core would answer otherwise, so it refuses by name under
+/// `--compat=tlc`. `WF` of such an action, one passed as an argument, a value
+/// read only in the current state, and an action that primes no variable the
+/// question primes too, where `v` is bound to a variable, have TLC's answer
+/// (D-081).
+#[test]
+fn a_named_action_of_a_renamed_instance_is_refused_under_compat() {
+    for (tag, bound, property, verdict) in [
+        ("holds", "x", "[]<>I!InLet(x' = x)", "unsupported"),
+        ("fails", "x", "[]<>~I!InLet(x' = x)", "unsupported"),
+        ("own", "x", "[]<>I!Own", "unsupported"),
+        ("expression", "1 - x", "[]<>I!InLet(x' = x)", "unsupported"),
+        ("inner", "x", "[]<>I!Local(x' = x)", "unsupported"),
+        ("held", "x", "[]<>I!OwnHeld", "unsupported"),
+        ("not-held", "x", "[]<>~I!OwnHeld", "unsupported"),
+        ("argument", "x", "[]<>I!Can(x' = x)", "success"),
+        (
+            "not-argument",
+            "x",
+            "[]<>~I!Can(x' = x)",
+            "liveness-violation",
+        ),
+        ("passed", "x", "[]<>I!Passed", "success"),
+        ("not-passed", "x", "[]<>~I!Passed", "liveness-violation"),
+        ("fair", "x", "I!Fair(x' = 1 - x)", "success"),
+        ("state", "x", "[]<>I!State", "unsupported"),
+        ("not-state", "x", "[]<>~I!State", "unsupported"),
+        ("subscript", "x", "[]<>I!Subscript", "unsupported"),
+        ("not-subscript", "x", "[]<>~I!Subscript", "unsupported"),
+        ("lambda", "x", "[]<>I!Lambda", "unsupported"),
+        ("not-lambda", "x", "[]<>~I!Lambda", "unsupported"),
+        ("lambda-state", "x", "[]<>I!LambdaState", "unsupported"),
+        ("not-lambda-state", "x", "[]<>~I!LambdaState", "unsupported"),
+        ("lambda-further", "x", "[]<>I!LambdaFurther", "unsupported"),
+        (
+            "not-lambda-further",
+            "x",
+            "[]<>~I!LambdaFurther",
+            "unsupported",
+        ),
+        ("once", "x", "[]<>I!Once", "success"),
+        ("not-once", "x", "[]<>~I!Once", "liveness-violation"),
+        ("once-expression", "1 - x", "[]<>I!Once", "unsupported"),
+        ("once-constant", "0", "[]<>I!Once", "unsupported"),
+        ("two-values", "x", "[]<>I!TwoValues", "liveness-violation"),
+        ("not-two-values", "x", "[]<>~I!TwoValues", "success"),
+        ("once-beside", "x", "[]<>I!OnceBeside", "unsupported"),
+        ("not-once-beside", "x", "[]<>~I!OnceBeside", "unsupported"),
+        ("of-name", "x", "[]<>I!OfName", "success"),
+        ("chain", "x", "[]<>I!Chain", "unsupported"),
+        ("not-chain", "x", "[]<>~I!Chain", "unsupported"),
+        ("name-and-let", "x", "[]<>I!NameAndLet", "unsupported"),
+        ("not-name-and-let", "x", "[]<>~I!NameAndLet", "unsupported"),
+        ("two-lets", "x", "[]<>I!TwoLets", "unsupported"),
+        ("not-two-lets", "x", "[]<>~I!TwoLets", "unsupported"),
+        ("nested", "x", "[]<>I!Nested", "unsupported"),
+        ("not-nested", "x", "[]<>~I!Nested", "unsupported"),
+        ("passed-nested", "x", "[]<>I!PassedNested", "unsupported"),
+        (
+            "not-passed-nested",
+            "x",
+            "[]<>~I!PassedNested",
+            "unsupported",
+        ),
+        ("half-nested", "x", "[]<>I!HalfNested", "unsupported"),
+        ("not-half-nested", "x", "[]<>~I!HalfNested", "unsupported"),
+        (
+            "passed-nested-constant",
+            "0",
+            "[]<>I!PassedNested",
+            "unsupported",
+        ),
+        ("nested-constant", "0", "[]<>I!Nested", "unsupported"),
+        ("state-constant", "0", "[]<>I!State", "unsupported"),
+        ("called", "x", "[]<>I!Called", "liveness-violation"),
+        ("not-called", "x", "[]<>~I!Called", "success"),
+        ("called-now", "x", "[]<>I!CalledNow", "success"),
+        (
+            "not-called-now",
+            "x",
+            "[]<>~I!CalledNow",
+            "liveness-violation",
+        ),
+        ("arguments", "x", "[]<>I!Arguments", "liveness-violation"),
+        ("not-arguments", "x", "[]<>~I!Arguments", "success"),
+        ("now", "x", "[]<>I!Now", "success"),
+        ("not-now", "x", "[]<>~I!Now", "liveness-violation"),
+    ] {
+        let s = module(
+            tag,
+            "Named",
+            &NAMED.replace("BOUND", bound).replace("PROPERTY", property),
+            "SPECIFICATION Spec
+PROPERTY P
+",
+        );
+        for workers in [1, 4] {
+            let d = run(&s, true, workers);
+            assert_eq!(d["verdict"], verdict, "{tag}: {d}");
+            assert_eq!(
+                d.to_string().contains("the next state through a LET name"),
+                verdict == "unsupported",
+                "{tag}: {d}"
+            );
+        }
+    }
+}
+
 /// The same action where the instance's `ENABLED` has no primed variable of
 /// its own: TLC's answer, in both profiles.
 #[test]

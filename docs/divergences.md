@@ -2659,7 +2659,13 @@ primes both and is refused. A question that primes a name is also refused when a
 `LET s == v IN ENABLED (p' = 0 /\ s' = 1)`, and so is an action that `ENABLED`
 reads through a `LET` value.
 
-`--compat=tlc` keeps TLC's answer, with one documented gap: the planner and the
-trace validator bind the `LET` values of a state formula under `[]<>` as they do
-those of a temporal formula, so some checks get the TLA+ answer there too. See
+`--compat=tlc` keeps TLC's answer or refuses: the planner and the trace validator
+bind the `LET` values of a state formula under `[]<>` as they do those of a
+temporal formula. Where such a value is an action, Core answers only if the
+instance binds its variables to different variables, no name is primed, no
+argument reads the next state, and the `ENABLED` itself primes none of the
+variables that the value primes. It refuses the others by name. Inside a `LET`
+that names a state value, it also refuses an `ENABLED` that primes any name once
+its definitions, arguments, passed operators and nested instances are followed.
+See
 [the user explanation](tlc-differences.md#d-081-primed-arguments-under-enabled-in-a-renamed-instance).

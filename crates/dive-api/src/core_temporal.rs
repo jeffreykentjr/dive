@@ -195,6 +195,14 @@ pub(crate) fn static_refusal(
     {
         return Some(format!("temporal properties: {reason} (core)"));
     }
+    let specification = config.specification.as_ref().map(|name| name.text.as_str());
+    if prepared.model.evaluator.options().is_tlc()
+        && crate::symbolic::names_step(&prepared.model, specification)
+    {
+        return Some(
+            "ENABLED that reads the next state through a LET name, inside an instance that renames a variable, under --compat=tlc; the default profile can answer it (core)".into(),
+        );
+    }
     if prepared.plan.effects.prints {
         return Some("Print or PrintT with temporal properties (core)".into());
     }
