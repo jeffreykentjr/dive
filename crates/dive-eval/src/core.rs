@@ -150,6 +150,8 @@ pub(crate) struct Core {
     pub(crate) printed: std::sync::atomic::AtomicBool,
     /// Exclusive simulation entry on this shared core, including evaluator clones.
     pub(crate) simulation_active: std::sync::atomic::AtomicBool,
+    /// What is known about constant parts ([`crate::certain`]).
+    pub(crate) parts: crate::certain::Parts,
     /// The run hosting the evaluator, and TLC's register file.
     pub(crate) host: std::sync::Arc<crate::host::HostSlot>,
     /// How many names were interned at start-up
@@ -194,6 +196,15 @@ thread_local! {
 /// `n` answers that are not known yet.
 fn unset<T>(n: usize) -> Vec<OnceLock<T>> {
     std::iter::repeat_with(OnceLock::new).take(n).collect()
+}
+
+/// Runs `work` with the count of [`Core::loop_work`] at its start, so that how
+/// often it checks in depends on `work` alone.
+pub(crate) fn counted_afresh<T>(work: impl FnOnce() -> T) -> T {
+    let outside = LOOP_WORK.replace(1024);
+    let result = work();
+    LOOP_WORK.set(outside);
+    result
 }
 
 impl Core {
@@ -245,8 +256,7 @@ impl Core {
     }
 
     pub(crate) fn new(model: Model, opts: Options, sink: Arc<dyn PrintSink>) -> Self {
-        let ir = model.ir;
-        let names = model.names;
+        let (ir, names) = (model.ir, model.names);
         let (frame_owners, frame_required) = crate::context::frame_metadata(&ir);
         let n = ir.nodes().len();
         let (mut lits, mut fields) = (Vec::with_capacity(n), Vec::with_capacity(n));
@@ -343,6 +353,7 @@ impl Core {
             startup_names: std::sync::atomic::AtomicUsize::new(0),
             config_read: std::sync::atomic::AtomicBool::new(false),
             host: std::sync::Arc::default(),
+            parts: crate::certain::Parts::default(),
             simulation_active: std::sync::atomic::AtomicBool::new(false),
         }
     }

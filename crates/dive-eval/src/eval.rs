@@ -14,6 +14,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
+use dive_ir::certain::PassesOn;
 use dive_ir::{
     Arg, Bound, BuiltinOp, CaseArm, DefScope, Effects, Expr, ExprId, JunctionKind, LocalRef, OpRef,
     Pass, PrefixEquation, QuantKind,
@@ -43,6 +44,22 @@ enum ContextColumn {
     Stored { values: Arc<[Value]>, index: usize },
     Small { low: i64, high: i64, current: i64 },
     Big { low: Int, high: Int, current: Int },
+}
+
+/// Whether an operand has a Boolean value or gives one under every reading.
+fn gives_boolean(operand: &Result<Ev>) -> bool {
+    match operand {
+        Ok(value) => matches!(value, Ev::V(Value::Bool(_))),
+        Err(error) => error.is_boolean(),
+    }
+}
+
+/// Whether readings compare `value` ([`Core::settle_node`]).
+fn is_scalar(value: &Value) -> bool {
+    matches!(
+        value,
+        Value::Bool(_) | Value::Int(_) | Value::BigInt(_) | Value::Str(_) | Value::Model(_)
+    )
 }
 
 /// Preserve bulk enumeration admission before using an incremental cursor.
@@ -165,6 +182,18 @@ impl ContextColumn {
     }
 }
 
+/// Whether a reading that can hold was met under which a computation fails.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Fails {
+    /// None was.
+    #[default]
+    No,
+    /// A part of it may fail there: nothing proves that it cannot.
+    Perhaps,
+    /// It failed.
+    Seen,
+}
+
 /// What the runs of a computation under each reading met.
 #[derive(Default)]
 struct Met {
@@ -172,8 +201,8 @@ struct Met {
     incomplete: bool,
     /// A refusal.
     refused: bool,
-    /// A failure under a reading that can hold.
-    failed: bool,
+    /// A failure.
+    fails: Fails,
 }
 
 impl Core {
@@ -206,12 +235,23 @@ impl Core {
             // An operator with an effect (`PrintT`) shows its arguments,
             // so their open value is its result's; Core passes it on too.
             Err(err) if crate::eq3::is_open(&err) && self.impure_call(e) => {
+                let err = err.of_part();
                 Err(err.qualify_receiver(self.receiver_domain.as_ref()).at(e))
             }
-            Err(err) if crate::eq3::is_open(&err) && !crate::eq3::reading_active() => self
+            Err(err) if crate::eq3::is_open(&err) && crate::eq3::reading_active() => {
+                let err = self.judged(env, st, e, err);
+                Err(err.qualify_receiver(self.receiver_domain.as_ref()).at(e))
+            }
+            Err(err) if crate::eq3::is_open(&err) => self
                 .settle_node(env, st, e, err)
                 .map(Ev::V)
                 .map_err(|err| err.qualify_receiver(self.receiver_domain.as_ref()).at(e)),
+            Err(err) if err.is_unproven() && !self.impure_call(e) => {
+                let run = || self.eval_scalar(&mut env.clone(), st, e);
+                self.past_part(err, run)
+                    .map(Ev::V)
+                    .map_err(|err| err.qualify_receiver(self.receiver_domain.as_ref()).at(e))
+            }
             Err(err) => Err(err.qualify_receiver(self.receiver_domain.as_ref()).at(e)),
         }
     }
@@ -237,7 +277,11 @@ impl Core {
     /// compared across readings; a compound one keeps the error. Where the
     /// node fails under a reading, as `IF 1 = "a" THEN 1 ELSE Head(<<>>)`
     /// does, the error stands for that failure, and nothing around the node
-    /// decides past it. Core settles the same nodes.
+    /// decides past it. The same holds where a reading was not finished,
+    /// unless no reading can make the node fail: its operands show it
+    /// ([`Self::passes_on`]) or its form does ([`Self::certain_kind`]). Core
+    /// settles the same nodes. Under a reading the same proof is asked for
+    /// ([`Self::judged`]).
     fn settle_node(
         self: &Arc<Self>,
         env: &Env,
@@ -248,34 +292,109 @@ impl Core {
         if crate::eq3::reading_active() {
             return Err(error);
         }
+        let proven = error.is_boolean() && self.passes_on(env, e);
         let mut compound = false;
+        let mut boolean = true;
         let (verdict, met) = self.under_readings(|| {
-            let value = self.eval_inner(&mut env.clone(), st, e)?;
-            if let Ev::V(
-                v @ (Value::Bool(_)
-                | Value::Int(_)
-                | Value::BigInt(_)
-                | Value::Str(_)
-                | Value::Model(_)),
-            ) = value
-            {
-                return Ok(v);
-            }
-            compound = true;
-            Ok(Value::Bool(false))
+            let value = self.eval_scalar(&mut env.clone(), st, e)?;
+            boolean &= matches!(value, Value::Bool(_));
+            compound |= !is_scalar(&value);
+            Ok(value)
         })?;
         let settled = match verdict {
             dive_value::readings::Verdict::Error(Failure(e)) => Err(e),
             _ if compound => Err(error),
             verdict => self.concluded(error, false, verdict, &met),
         };
-        settled.map_err(|e| {
-            if met.failed && crate::eq3::is_open(&e) {
-                e.failing()
+        settled.map_err(|error| {
+            if !crate::eq3::is_open(&error) {
+                return error.of_part();
+            }
+            let finished = met.fails == Fails::No && !met.refused && !met.incomplete;
+            let kind = if proven {
+                Some(true)
+            } else if finished {
+                Some(boolean)
             } else {
-                e
+                self.certain_kind(env, st, e)
+                    .map(|kind| kind == dive_ir::certain::Kind::Bool)
+            };
+            match kind {
+                _ if met.fails == Fails::Seen => error.failing(),
+                Some(boolean) => error.valued(boolean),
+                None => error.unproven(),
             }
         })
+    }
+
+    /// Whether `e` gives a Boolean under every reading if the error of its
+    /// open result says so ([`EvalError::boolean`]). An expression with an
+    /// effect does not: the effect may have been left out.
+    fn passes_on(&self, env: &Env, e: ExprId) -> bool {
+        if self.ir.node(e).effects.intersects(dive_ir::Effects::IMPURE) {
+            return false;
+        }
+        match dive_ir::certain::passes_on(&self.ir, self, e) {
+            PassesOn::No => false,
+            PassesOn::Yes => true,
+            PassesOn::Callee => {
+                let Expr::Apply { callee, .. } = self.ir.expr(e) else {
+                    return false;
+                };
+                matches!(
+                    self.op_value(env, callee),
+                    Ok(OpVal::Def { def, .. }) if self.ir.def(self.redirect(def)).std.is_none()
+                )
+            }
+        }
+    }
+
+    /// The value of `e` as readings compare it: the empty tuple for a compound
+    /// one.
+    fn eval_scalar(self: &Arc<Self>, env: &mut Env, st: &St, e: ExprId) -> Result<Value> {
+        Ok(match self.eval_inner(env, st, e)? {
+            Ev::V(v) if is_scalar(&v) => v,
+            _ => Value::tuple(Vec::new()),
+        })
+    }
+
+    /// The error of the computation `run`, a part of which stopped with
+    /// `error`. A possible failure of the part ([`EvalError::unproven`]) is
+    /// that of the whole only if two readings give the whole two values. Else
+    /// the whole may have a value, as `IF e THEN x > 5 ELSE FALSE` does where
+    /// `x` is 0, and the answer is a refusal. Core answers the same.
+    pub(crate) fn past_part(
+        &self,
+        error: EvalError,
+        run: impl FnMut() -> Result<Value>,
+    ) -> Result<Value> {
+        if error.is_unproven()
+            && crate::eq3::is_unspecified(&error)
+            && !crate::eq3::reading_active()
+        {
+            // An effect that happened must not happen again.
+            let _passed_over = dive_value::readings::PassedOver::new();
+            let (verdict, _) = self.under_readings(run)?;
+            if matches!(verdict, dive_value::readings::Verdict::Unspecified(..)) {
+                return Err(error);
+            }
+        }
+        Err(error.beside_others())
+    }
+
+    /// The error of `e`, which stays open under the reading being run. The
+    /// reading stands for several, and `e` may fail in one of them unless it is
+    /// proven that none can make it. Without the proof nothing around `e`
+    /// decides past it, as in `("b" = 1 /\ "b" \in Nat /\ Fails(1)) \/ TRUE`
+    /// where `"b"` is 1. Core judges the same.
+    fn judged(self: &Arc<Self>, env: &Env, st: &St, e: ExprId, error: EvalError) -> EvalError {
+        if error.is_boolean() && self.passes_on(env, e) {
+            return error;
+        }
+        match self.certain_kind(env, st, e) {
+            Some(kind) => error.valued(kind == dive_ir::certain::Kind::Bool),
+            None => error.unproven(),
+        }
     }
 
     /// Settles `error`, an open result of the computation `run`, by running
@@ -293,23 +412,11 @@ impl Core {
         error: EvalError,
         run: impl FnMut() -> Result<Value>,
     ) -> Result<Value> {
-        self.settle_readings(error, false, run)
-    }
-
-    /// [`Self::settle_jointly`]. With `failed`, `run` met a failure after
-    /// `error`: a value under one reading and an error under another are then
-    /// `error`, where the computation stops.
-    fn settle_readings(
-        &self,
-        error: EvalError,
-        failed: bool,
-        run: impl FnMut() -> Result<Value>,
-    ) -> Result<Value> {
         if crate::eq3::reading_active() {
             return Err(error);
         }
         let (verdict, met) = self.under_readings(run)?;
-        self.concluded(error, failed, verdict, &met)
+        self.concluded(error, false, verdict, &met)
     }
 
     /// Runs `run` under every consistent reading of the equalities it meets.
@@ -321,6 +428,8 @@ impl Core {
         let mut met = Met::default();
         let mut stopped = None;
         let mut readings = 0_usize;
+        // Whether readings are left after the last one.
+        let mut more = false;
         let verdict = dive_value::readings::explore(|prefix| {
             crate::eq3::begin_reading(prefix);
             // One reading may be too short to ask for a stop, and all of
@@ -331,6 +440,7 @@ impl Core {
             } else {
                 Ok(())
             };
+            let mut fails = Fails::No;
             let outcome = match go.and_then(|()| run()) {
                 Ok(v) => Outcome::Value(v),
                 Err(e) if e.interruption().is_some() => {
@@ -338,15 +448,25 @@ impl Core {
                     Outcome::Abort
                 }
                 Err(e) if crate::eq3::is_open(&e) => Outcome::Open,
+                Err(e) if e.is_failing() => {
+                    fails = Fails::Perhaps;
+                    Outcome::Open
+                }
                 Err(e) => {
-                    met.refused |= !e.is_eval();
+                    if e.is_eval() {
+                        fails = Fails::Seen;
+                    } else {
+                        met.refused = true;
+                    }
                     Outcome::Error(Failure(e))
                 }
             };
             let (decisions, realizable, dead, partial, reading) = crate::eq3::end_reading(self.ctx);
             met.incomplete |= !dead && (partial || matches!(outcome, Outcome::Open));
-            met.failed |= !dead
-                && matches!(&outcome, Outcome::Error(Failure(e)) if e.is_eval() || e.is_failing());
+            if !dead {
+                met.fails = met.fails.max(fails);
+            }
+            more = dive_value::readings::next_prefix(&decisions).is_some();
             Leaf {
                 outcome,
                 decisions,
@@ -356,6 +476,7 @@ impl Core {
                 reading,
             }
         });
+        met.incomplete |= more;
         // The stop of the run is no answer under a reading.
         if let Some(stop) = stopped {
             return Err(stop);
@@ -386,7 +507,7 @@ impl Core {
         })?;
         match verdict {
             dive_value::readings::Verdict::Agreed(_) => Ok(()),
-            _ if met.failed => Err(error),
+            _ if met.fails == Fails::Seen => Err(error),
             _ => Err(crate::eq3::undecided(
                 "a filter whose condition fails on a value that may be missing from the domain",
             )
@@ -395,8 +516,9 @@ impl Core {
     }
 
     /// The result of an open computation whose first error was `error`, from
-    /// its runs under each reading. `failed` is as for
-    /// [`Self::settle_readings`].
+    /// its runs under each reading. With `failed`, they met a failure after
+    /// `error`: a value under one reading and an error under another are then
+    /// `error`, where the computation stops.
     fn concluded(
         &self,
         error: EvalError,
@@ -427,6 +549,7 @@ impl Core {
     /// The result of a conjunction whose conjunct failed with `e` after the
     /// conjuncts in `open`. `run` evaluates the conjunction. It is what every
     /// reading makes it, `FALSE` for a contradiction before the failure.
+    /// If all readings give values but disagree, the result stays open.
     /// Otherwise it stops with the first open conjunct's error, where TLC
     /// stops (D-062), and nothing around it decides past that, as nothing
     /// decides past `e` alone. Core answers the same.
@@ -437,13 +560,20 @@ impl Core {
         run: impl FnMut() -> Result<Value>,
     ) -> Result<Value> {
         let Some(first) = open.before_failure(&e) else {
-            return Err(e);
+            return self.past_part(e, run);
         };
         if crate::eq3::reading_active() {
-            return Err(first);
+            return Err(first.failing());
         }
-        self.settle_readings(first, true, run)
-            .map_err(EvalError::failing)
+        let (verdict, met) = self.under_readings(run)?;
+        let open = matches!(verdict, dive_value::readings::Verdict::Unspecified(..))
+            && !(met.incomplete || met.fails != Fails::No || met.refused);
+        self.concluded(first, !open, verdict, &met)
+            .map_err(|e| match met.fails {
+                _ if open => e.of_part(),
+                Fails::Seen => e.failing(),
+                _ => e.unproven(),
+            })
     }
 
     /// The result of a disjunction, an implication or a quantifier in which
@@ -469,7 +599,9 @@ impl Core {
             Verdict::Agreed(value) => Ok(Ev::V(value)),
             // If every reading gives a Boolean, an enclosing operand can
             // still decide the answer even when the Booleans differ.
-            Verdict::Unspecified(..) if !met.incomplete && !met.failed && !met.refused => {
+            Verdict::Unspecified(..)
+                if !met.incomplete && met.fails == Fails::No && !met.refused =>
+            {
                 self.concluded(first, false, verdict, &met).map(Ev::V)
             }
             _ => Err(e),
@@ -539,7 +671,7 @@ impl Core {
         e: ExprId,
         msg: impl FnOnce(&Self, &'static str) -> EvalError,
     ) -> Result<bool> {
-        match self.eval(env, st, e)? {
+        match self.eval(env, st, e).map_err(EvalError::must_be_boolean)? {
             Ev::V(Value::Bool(b)) => Ok(b),
             other => Err(msg(self, self.kind_of(&other))),
         }
@@ -835,7 +967,16 @@ impl Core {
             }
             Expr::Equiv(a, b) => {
                 // OPCODE_equiv: both sides are evaluated first.
-                let p = self.eval(env, st, *a)?;
+                let p = match self.eval(env, st, *a) {
+                    // The other side may still fail.
+                    Err(error) if error.is_boolean() => {
+                        // An effect there would depend on what TLA+ leaves open.
+                        let pure = !ir.node(*b).effects.intersects(dive_ir::Effects::IMPURE);
+                        let boolean = pure && gives_boolean(&self.eval(env, st, *b));
+                        return Err(error.boolean(boolean));
+                    }
+                    p => p?,
+                };
                 let q = self.eval(env, st, *b)?;
                 match (p, q) {
                     (Ev::V(Value::Bool(p)), Ev::V(Value::Bool(q))) => {
@@ -867,7 +1008,9 @@ impl Core {
                 QuantKind::Exists | QuantKind::Forall => {
                     self.eval_quant(env, st, *kind == QuantKind::Exists, bounds, *body, e)
                 }
-                QuantKind::Choose => self.eval_choose(env, st, bounds, *body, e),
+                QuantKind::Choose => self
+                    .eval_choose(env, st, bounds, *body, e)
+                    .map_err(EvalError::of_part),
             },
             Expr::SetFilter { bound, pred } => self.eval_filter(env, st, bound, *pred, e),
             Expr::SetMap { expr, bounds } => {
@@ -1977,7 +2120,9 @@ impl Core {
                     Some(v) => Sv::Val(v),
                     None => Sv::Thunk(Thunk::new(*expr, caller.clone(), true)),
                 },
-                Pass::Strict | Pass::Direct => Sv::from(self.eval(caller, st, *expr)?),
+                Pass::Strict | Pass::Direct => {
+                    Sv::from(self.eval(caller, st, *expr).map_err(EvalError::of_part)?)
+                }
             },
             Arg::Op { op: o, .. } => Sv::op(self.op_argument(caller, o)?),
         })
@@ -2273,7 +2418,9 @@ impl Core {
             let def = self.ir.def(d);
             if let DefScope::LetValue { slot, pass, .. } = def.scope {
                 let sv = match pass {
-                    Pass::Strict => Sv::from(self.eval(env, st, def.body)?),
+                    Pass::Strict => {
+                        Sv::from(self.eval(env, st, def.body).map_err(EvalError::of_part)?)
+                    }
                     Pass::Lazy | Pass::Direct => Sv::Thunk(Thunk::new(def.body, env.clone(), true)),
                 };
                 env.bind(slot.index(), sv);
@@ -2295,7 +2442,10 @@ impl Core {
         for b in bindings {
             let val = match &b.value {
                 Arg::Expr { expr, pass } => match pass {
-                    Pass::Strict => Sv::from(self.eval(&mut outer.clone(), st, *expr)?),
+                    Pass::Strict => Sv::from(
+                        self.eval(&mut outer.clone(), st, *expr)
+                            .map_err(EvalError::of_part)?,
+                    ),
                     Pass::Lazy | Pass::Direct => Sv::Thunk(Thunk::new(*expr, outer.clone(), true)),
                 },
                 Arg::Op { op: o, .. } => Sv::op(self.op_argument(&outer, o)?),
@@ -2471,7 +2621,11 @@ impl Core {
                 "effect-in-unspecified-branch: an operator with an effect in a branch of an IF whose condition TLA+ leaves unspecified",
             ));
         }
-        let (Ok(x), Ok(y)) = (self.eval_v(env, st, a), self.eval_v(env, st, b)) else {
+        let (x, y) = (self.eval(env, st, a), self.eval(env, st, b));
+        let boolean = cond.is_boolean() && gives_boolean(&x) && gives_boolean(&y);
+        let cond = cond.boolean(boolean);
+        let value = |ev: Result<Ev>| self.force_fcn(ev?);
+        let (Ok(x), Ok(y)) = (value(x), value(y)) else {
             return Err(cond);
         };
         if x == y {
@@ -2508,13 +2662,15 @@ impl Core {
         // OPCODE_case
         for arm in arms {
             let g = arm.guard;
-            let b = self.eval_bool(env, st, g, |c, v| {
-                EvalError::general(format!(
-                    "A non-boolean expression ({}) was used as a condition of a CASE. {}",
-                    v,
-                    c.loc(g)
-                ))
-            })?;
+            let b = self
+                .eval_bool(env, st, g, |c, v| {
+                    EvalError::general(format!(
+                        "A non-boolean expression ({}) was used as a condition of a CASE. {}",
+                        v,
+                        c.loc(g)
+                    ))
+                })
+                .map_err(EvalError::of_part)?;
             if b {
                 return self.eval(env, st, arm.value);
             }
@@ -2786,10 +2942,16 @@ impl Core {
                 self.loc(e)
             )));
         }
-        if let Some(result) = self.concrete_table_guard(env, st, exists, bounds, body, e)? {
+        if let Some(result) = self
+            .concrete_table_guard(env, st, exists, bounds, body, e)
+            .map_err(EvalError::of_part)?
+        {
             return Ok(Ev::V(Value::Bool(result)));
         }
-        if let Some(result) = self.table_quantifier(env, st, exists, bounds, body)? {
+        if let Some(result) = self
+            .table_quantifier(env, st, exists, bounds, body)
+            .map_err(EvalError::of_part)?
+        {
             return Ok(Ev::V(Value::Bool(result)));
         }
         // OPCODE_be / OPCODE_bf
@@ -2828,11 +2990,12 @@ impl Core {
                 }
                 Ok(true)
             },
-        )?;
+        );
+        let unproved = unproved.map_err(EvalError::of_part)?;
         if let Some(error) = unproved
             && result != exists
         {
-            return Err(error);
+            return Err(error.of_part());
         }
         if let Some(error) = std::mem::take(open).error()
             && result != exists

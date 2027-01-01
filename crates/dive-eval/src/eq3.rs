@@ -262,11 +262,14 @@ pub(crate) struct Open {
     /// Held from the first open operand on, with its error.
     first: Option<(EvalError, dive_value::readings::PassedOver)>,
     several: bool,
+    /// Whether an operand may give no Boolean under some reading.
+    unproven: bool,
 }
 
 impl Open {
     /// Records an open operand's error.
     pub(crate) fn note(&mut self, e: EvalError) {
+        self.unproven |= !e.is_boolean();
         if self.first.is_some() {
             self.several = true;
         } else {
@@ -279,7 +282,8 @@ impl Open {
     /// would not have met.
     pub(crate) fn before_failure(&mut self, e: &EvalError) -> Option<EvalError> {
         if (e.is_eval() || e.is_failing()) && !is_open(e) {
-            self.first.take().map(|(first, _)| first.first_opened())
+            let (first, _) = self.first.take()?;
+            Some(first.first_opened().of_part())
         } else {
             None
         }
@@ -288,10 +292,12 @@ impl Open {
     /// The error of an undecided result, if any operand was open.
     pub(crate) fn error(self) -> Option<EvalError> {
         let (first, _) = self.first?;
+        let boolean = !self.unproven;
         if !self.several {
-            return Some(first);
+            return Some(first.boolean(boolean));
         }
-        Some(undecided("a result that combines several comparisons").opened_by(first))
+        let several = undecided("a result that combines several comparisons");
+        Some(several.opened_by(first).boolean(boolean))
     }
 }
 
@@ -1348,6 +1354,15 @@ pub(crate) fn reading_active() -> bool {
     READING.with(|r| r.borrow().is_some())
 }
 
+/// Runs `work` with no reading assumed, for an answer that must not depend on
+/// the reading being run.
+pub(crate) fn without_reading<T>(work: impl FnOnce() -> T) -> T {
+    let outside = READING.with(|r| r.borrow_mut().take());
+    let result = work();
+    READING.with(|r| *r.borrow_mut() = outside);
+    result
+}
+
 /// Starts a run under the reading that `prefix` begins.
 pub(crate) fn begin_reading(prefix: &[bool]) {
     READING.with(|r| {
@@ -2098,4 +2113,20 @@ fn reading_classes(
             .map(|(_, e)| e.clone())
             .collect()
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{begin_reading, reading_active, without_reading};
+
+    /// The value of a constant part is kept for the run, so it is not computed
+    /// under the reading that asks for it first.
+    #[test]
+    fn work_without_a_reading_leaves_it_in_place() {
+        begin_reading(&[true]);
+        assert!(!without_reading(reading_active));
+        assert!(reading_active());
+        super::READING.with(|r| r.borrow_mut().take());
+        assert!(!without_reading(reading_active) && !reading_active());
+    }
 }

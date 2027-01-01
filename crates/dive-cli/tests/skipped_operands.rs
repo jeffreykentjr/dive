@@ -159,7 +159,7 @@ fn an_operand_that_cannot_change_the_answer_is_passed_over() -> TestResult {
         (
             "union-listed-left",
             r"{3} \in (({{1}, {2}} \ UNION {{1}}) \ UNION {1})".to_owned(),
-            3,
+            75,
         ),
         (
             "union-listed-symbolic",
@@ -702,6 +702,647 @@ fn enabled_checks_the_whole_case_under_each_reading() -> TestResult {
     ] {
         let inv = format!(r"x >= 0 /\ ENABLED (({test}) \/ TRUE)");
         assert_eq!(check("case-ok", "TRUE", &inv)?, Some(0), "{inv}");
+    }
+    Ok(())
+}
+
+/// Each formula fails if `2 = "a"` or in a reading that is not run on its own,
+/// and has a Boolean in the others. An operand beside it does not decide then
+/// (#2908).
+#[test]
+fn an_unfinished_reading_lets_no_other_operand_decide() -> TestResult {
+    let fails = "Head(<<>>) = 1";
+    let mut tests = Vec::new();
+    for set in [
+        r#"({1, 2} \ {"a"})"#,
+        r#"((1..3) \ {"a"})"#,
+        r#"({1, 2, "a"} \ {"a"})"#,
+        r#"({1, 2, 3} \ ({"a"} \cup {"b"}))"#,
+        r#"({1, 2, "a"} \cap ({1, 2, "a"} \ {"a"}))"#,
+    ] {
+        tests.extend([
+            format!(r#"CASE 1 \in {{k \in {set} : FALSE}} -> TRUE [] 2 # "a" -> FALSE"#),
+            format!(r"CASE 2 \in {set} -> TRUE"),
+            format!(r"IF 2 \in {set} THEN TRUE ELSE {fails}"),
+            format!(r"CASE x = 0 -> (CASE 2 \in {set} -> TRUE [] FALSE -> FALSE)"),
+        ]);
+    }
+    // One reading stands for `"a"` being any of the other integers.
+    // In `1..100` there are more readings than dive runs.
+    for set in ["Nat", "Int", "1..100"] {
+        tests.extend([
+            format!(r#"IF "a" \in {set} THEN (IF "a" = 70 THEN {fails} ELSE TRUE) ELSE TRUE"#),
+            format!(r#"CASE "a" \in {set} -> (CASE "a" # 70 -> TRUE) [] OTHER -> TRUE"#),
+        ]);
+    }
+    // Eight equalities have more readings than dive runs, and it reaches the
+    // first of them last.
+    tests.push(format!(
+        r#"IF <<1 = "a", 2 = "b", 3 = "c", 4 = "d", 5 = "e", 6 = "f", 7 = "g", 8 = "h">>[1] THEN {fails} ELSE TRUE"#
+    ));
+    for test in tests {
+        for (beside, other) in [(r"\/", "TRUE"), (r"/\", "FALSE")] {
+            for neg in ["", "~"] {
+                let inv = format!(r"x = 0 /\ {neg}(({test}) {beside} {other})");
+                let exits = initial_replay("unfinished", "", &inv)?;
+                assert!(
+                    matches!(exits, [Some(3 | 75), Some(1 | 3), Some(3 | 75)]),
+                    "{inv}: {exits:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Comparisons and memberships have a Boolean under every reading, also under
+/// those that are not run, so an operand beside them still decides.
+#[test]
+fn an_unfinished_reading_of_a_plain_test_leaves_the_others_to_decide() -> TestResult {
+    let nested = (0..34).fold(r#"(({"a"} \cup (1..70)) \ {3})"#.to_owned(), |set, i| {
+        format!(r"{{k{i} \in {set} : k{i} \notin {{7}}}}")
+    });
+    let nested = format!(r#"("a" \in Nat /\ 5 \in {nested}) \/ 5 \in {nested}"#);
+    for (name, declared, test) in [
+        ("nat", "", r#""a" \in Nat"#),
+        ("if", "", r#"IF "a" \in Int THEN x = 0 ELSE "a" # 5"#),
+        ("exists", "", r#"\E k \in {"a", <<1>>} : k \in Nat"#),
+        ("filter", "", r#"3 \in {k \in {1, "a"} : k \in Nat}"#),
+        ("minus", "", r#"2 \in ({1, 2, "a"} \ {"a"})"#),
+        (
+            "large",
+            "",
+            r#"5 \in {k \in (({"a"} \cup (1..10000)) \ {3}) : k # 7}"#,
+        ),
+        (
+            "large-bound",
+            "",
+            r#"\E s \in {{"a"} \cup (1..10000)} : ("a" \in Nat /\ 5 \in s) \/ TRUE"#,
+        ),
+        (
+            "large-compared",
+            "",
+            r#"\E s \in {{"a"} \cup (1..10000)} : ((IF "a" \in Nat THEN 5 \in s ELSE FALSE) = TRUE) \/ TRUE"#,
+        ),
+        ("nested", "", &nested),
+        ("subset", "", r"1 \in SUBSET Nat"),
+        ("seq", "", r"1 \in Seq(Nat)"),
+        ("product", "", r"{x} \in Nat \X Nat"),
+        ("functions", "", r#""a" \in [Nat -> Nat]"#),
+        ("records", "", r"<<1, 2>> \in [a : Nat]"),
+        ("beside-seq", "", r"1 \in Seq(Nat) \cup {3}"),
+        ("subset-set", "", r#"{1, "a"} \in SUBSET Int"#),
+        (
+            "subset-if",
+            "",
+            r#"(IF x = 0 THEN "a" ELSE "b") \in SUBSET Nat"#,
+        ),
+        (
+            "named",
+            r"T(S, e) == e \in S \/ e \in Int",
+            r#"T(Nat, "a")"#,
+        ),
+        (
+            "let",
+            "",
+            r#"LET s == {"a", x} IN \A k \in s : k = 1 \/ k \in Nat"#,
+        ),
+    ] {
+        for (beside, other, holds) in [(r"\/", "TRUE", true), (r"/\", "FALSE", false)] {
+            for neg in [false, true] {
+                let sign = if neg { "~" } else { "" };
+                let inv = format!(r"x = 0 /\ {sign}(({test}) {beside} {other})");
+                let exits = initial_replay(&format!("plain-{name}"), declared, &inv)?;
+                let expected = if holds == neg {
+                    [Some(12), Some(0)]
+                } else {
+                    [Some(0), Some(1)]
+                };
+                assert_eq!(exits[..2], expected, "{inv}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A part that reads no variable, parameter or bound name has the value it is
+/// evaluated to under every reading, so an operand beside it still decides.
+/// One without a value stops the run.
+#[test]
+fn a_part_that_reads_nothing_decides_by_its_value() -> TestResult {
+    let declared = "KD == 5 \\div 2\nF(n) == 7 \\div n";
+    for (part, has_value) in [
+        (r"5 \div 2 = 2", true),
+        ("2^3 = 8", true),
+        ("KD = 2", true),
+        ("Head(<<3>>) = 3", true),
+        (r"[k \in {1, 2} |-> k][2] = 2", true),
+        (r"(CHOOSE k \in {1, 2} : k # 1) = 2", true),
+        ("(CASE TRUE -> 1) = 1", true),
+        (r"UNION {{1}, {2}} = {1, 2}", true),
+        (r"(LET z == 9 \div 4 IN z = 2)", true),
+        ("x < F(2)", true),
+        ("(LET z == F(2) IN x < z)", true),
+        (r"5 \div 0 = 2", false),
+        ("Head(<<>>) = 3", false),
+        ("x < F(0)", false),
+        (r"[k \in {1, 2} |-> k][3] = 2", false),
+    ] {
+        let joined = format!(r#""a" \in Nat /\ {part}"#);
+        // Only its form shows that the comparison has a value.
+        let compared = format!(r#"(IF "a" \in Nat THEN {part} ELSE x = 1) = TRUE"#);
+        for ((test, neg), (beside, other, holds)) in [
+            (&joined, false),
+            (&joined, true),
+            (&compared, false),
+            (&compared, true),
+        ]
+        .into_iter()
+        .flat_map(|test| {
+            [(r"\/", "TRUE", true), (r"/\", "FALSE", false)].map(|other| (test, other))
+        }) {
+            let sign = if neg { "~" } else { "" };
+            let inv = format!(r"x = 0 /\ {sign}(({test}) {beside} {other})");
+            let exits = initial_replay("constant-part", declared, &inv)?;
+            if !has_value {
+                assert!(
+                    matches!(exits, [Some(3 | 75), Some(1 | 3), Some(3 | 75)]),
+                    "{inv}: {exits:?}"
+                );
+            } else if holds == neg {
+                assert_eq!(exits[..2], [Some(12), Some(0)], "{inv}");
+            } else {
+                assert_eq!(exits[..2], [Some(0), Some(1)], "{inv}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Workers that meet the same constant part at once end the run, with one
+/// worker's answer.
+#[test]
+fn workers_ask_for_one_part_at_once() -> TestResult {
+    let folder =
+        Folder(std::env::temp_dir().join(format!("dive-parts-at-once-{}", std::process::id())));
+    fs::create_dir_all(&folder.0)?;
+    fs::write(
+        folder.0.join("M.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    for (inv, expected) in [
+        (r#"("a" \in Nat /\ x < 5000 \div 2) \/ TRUE"#, 0),
+        (r#"~(("a" \in Nat /\ x < 5000 \div 2) \/ x < 3)"#, 12),
+        (r"~(-1 \in {k \in ((SUBSET (1..5)) \cap {9}) : k # {}})", 0),
+    ] {
+        fs::write(
+            folder.0.join("M.tla"),
+            format!(
+                "---- MODULE M ----\nEXTENDS Integers\nVARIABLE x\nInit == x \\in 1..64\n\
+                 Next == x < 2000 /\\ x' = x + 64\nInv == {inv}\n====\n"
+            ),
+        )?;
+        for workers in ["1", "8"] {
+            for _ in 0..5 {
+                let mut run = Command::new(env!("CARGO_BIN_EXE_dive"))
+                    .current_dir(&folder.0)
+                    .env_remove("DIVE_COMPAT")
+                    .args(["check", "M.tla", "--workers", workers])
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()?;
+                let end = std::time::Instant::now() + std::time::Duration::from_mins(1);
+                let code = loop {
+                    if let Some(status) = run.try_wait()? {
+                        break status.code();
+                    }
+                    if std::time::Instant::now() > end {
+                        run.kill()?;
+                        run.wait()?;
+                        return Err(format!("{inv} hangs with {workers} workers").into());
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                };
+                assert_eq!(code, Some(expected), "{inv} with {workers} workers");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// An operand that has a value, whatever its form, cannot fail under another
+/// reading. So `B /\ "a" \in Nat` gives a Boolean under every reading, and an
+/// operand beside it decides, also when the validator evaluates the inner
+/// conjunction as one expression. One that fails under a reading stops the run.
+#[test]
+fn an_operand_with_a_value_leaves_the_others_to_decide() -> TestResult {
+    let declared = r#"RECURSIVE R(_), Fails(_), Last(_, _)
+R(k) == IF k = 0 THEN TRUE ELSE R(k - 1)
+Fails(k) == IF k = 0 THEN Head(<<>>) = 1 ELSE Fails(k - 1)
+Last(k, b) == IF k = 0 THEN b ELSE Last(k - 1, b)
+F[k \in 0..2] == IF k = 0 THEN 0 ELSE k + F[k - 1]
+Ap(P(_), k) == P(k)
+G(b) == b /\ R(x)
+Rare == IF "b" \in Nat THEN (IF "b" = 70 THEN Fails(x) ELSE TRUE) ELSE TRUE"#;
+    let open = r#""a" \in Nat"#;
+    let mut tests: Vec<(String, bool)> = Vec::new();
+    for value in [
+        "R(1)",
+        "R(x)",
+        "F[x + 1] = 1",
+        r"(CHOOSE k \in 1..3 : k > x) = 1",
+        "Ap(R, 1)",
+        r"7 \div (x + 1) = 7",
+        "ENABLED Next",
+    ] {
+        tests.extend([
+            (format!(r"({value}) /\ {open}"), true),
+            (format!(r"{open} /\ ({value})"), true),
+            (
+                format!(r"\n      /\ {value}\n      /\ {open}").replace(r"\n", "\n"),
+                true,
+            ),
+        ]);
+    }
+    for (test, has_value) in [
+        (r"~R(1) \/ {o}", true),
+        ("R(x) => {o}", true),
+        ("{o} => ~R(x)", true),
+        ("~(R(x) /\\ {o})", true),
+        ("IF R(x) THEN {o} ELSE TRUE", true),
+        ("IF {o} THEN R(x) ELSE FALSE", true),
+        ("IF R(x) /\\ {o} THEN {o} ELSE R(x)", true),
+        ("CASE R(x) -> {o} [] OTHER -> TRUE", true),
+        ("({o}) <=> R(x)", true),
+        ("R(x) <=> ({o})", true),
+        (r"\A k \in 0..2 : R(k) /\ {o}", true),
+        (r"\E k \in 0..2 : ~R(k) \/ {o}", true),
+        (r"LET b == {o} IN b /\ R(x)", true),
+        ("G({o})", true),
+        (r"(IF {o} THEN 7 \div 2 ELSE 1) > 0", true),
+        (r"(IF {o} THEN 7 \div (x + 1) ELSE 1) > 0", false),
+        // `Rare` fails under a reading that dive does not run, and nothing
+        // evaluates it once the part before it is open.
+        ("CASE {o} -> R(x) [] Rare -> TRUE [] OTHER -> TRUE", false),
+        ("({o}) <=> Rare", false),
+        // The first conjunct rules out the reading in which the second one
+        // fails or gives a number.
+        (r#"1 = "a" /\ (IF 1 = "a" THEN R(x) ELSE Fails(x))"#, true),
+        (r#"1 = "a" /\ (IF 1 = "a" THEN R(x) ELSE 5)"#, true),
+        (r#"1 # "a" /\ (IF 1 = "a" THEN R(x) ELSE Fails(x))"#, false),
+        (r#"1 = "a" /\ (IF {o} THEN R(x) ELSE 5)"#, true),
+        (
+            r"{o} /\ -1 \in {k \in ((SUBSET (1..5)) \cap {9}) : k # {}}",
+            true,
+        ),
+        ("IF {o} THEN R(x) ELSE 5", false),
+        ("IF 1 = \"a\" THEN R(x) ELSE 5", false),
+        ("LET b == IF {o} THEN 5 ELSE 6 IN b", false),
+        (r"Fails(1) /\ {o}", false),
+        (r"{o} /\ Fails(x)", false),
+        ("{o} => Fails(x)", false),
+        ("IF {o} THEN Fails(x) ELSE R(x)", false),
+        ("CASE {o} -> R(x) [] Fails(x) -> TRUE", false),
+        ("({o}) <=> Fails(x)", false),
+        (r"\A k \in 0..2 : {o} /\ (k = 2 => Fails(k))", false),
+        ("R(x) /\\ (IF {o} THEN 1 ELSE R(x))", false),
+    ] {
+        tests.push((test.replace("{o}", open), has_value));
+    }
+    for (test, has_value) in tests {
+        for (beside, other, holds) in [
+            (r"\/", "TRUE", true),
+            (r"/\", "FALSE", false),
+            (r"/\", "x > 5", false),
+        ] {
+            for neg in [false, true] {
+                let sign = if neg { "~" } else { "" };
+                let inv = format!(r"{sign}(({test}) {beside} (x = 0 /\ {other}))");
+                let exits = initial_replay("with-a-value", declared, &inv)?;
+                if !has_value {
+                    assert!(
+                        matches!(exits, [Some(3 | 75), Some(1 | 3), Some(3 | 75)]),
+                        "{inv}: {exits:?}"
+                    );
+                } else if holds == neg {
+                    assert_eq!(exits[..2], [Some(12), Some(0)], "{inv}");
+                } else {
+                    assert_eq!(exits[..2], [Some(0), Some(1)], "{inv}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The first conjunct rules the 5 out, and that is known without the readings
+/// of the third, which dive cannot finish.
+#[test]
+fn a_conjunct_rules_out_the_failure_of_the_next_one() -> TestResult {
+    let inner = r#"(1 = "a" /\ (IF 1 = "a" THEN x = 0 ELSE 5)) /\ "b" \in Nat"#;
+    for (sign, expected) in [("", [Some(0), Some(1)]), ("~", [Some(12), Some(0)])] {
+        let inv = format!(r"{sign}(({inner}) \/ TRUE)");
+        let exits = initial_replay("ruled-out", "", &inv)?;
+        assert_eq!(exits[..2], expected, "{inv}");
+    }
+    Ok(())
+}
+
+/// Core takes the values of a recursive call's arguments before its body.
+#[test]
+fn an_open_argument_of_a_recursive_call_is_refused() -> TestResult {
+    let declared = "RECURSIVE Last(_, _)\nLast(k, b) == IF k = 0 THEN b ELSE Last(k - 1, b)";
+    let inv = r#"Last(1, "a" \in Nat /\ x = 0) \/ TRUE"#;
+    assert_eq!(initial_replay("argument", declared, inv)?[0], Some(3));
+    Ok(())
+}
+
+/// Under a reading that gives `"b" = 1` a value, `"b" \in Nat` stays open, and
+/// the failure beside it is still one. An operator passed as an argument gives
+/// what its body gives. An effect shows an argument that must have a value.
+#[test]
+fn an_operand_open_under_a_reading_hides_no_failure() -> TestResult {
+    let declared = r"RECURSIVE Fails(_), R(_)
+Fails(k) == IF k = 0 THEN Head(<<>>) = 1 ELSE Fails(k - 1)
+R(k) == IF k = 0 THEN TRUE ELSE R(k - 1)
+Ap(P(_), k) == P(k)
+Twice(P(_), k) == Ap(P, k) /\ Ap(LAMBDA v : P(v), k)
+IsN(s) == s \in Nat
+Rare(s) == IF s \in Nat THEN (IF s = 70 THEN Fails(x) ELSE TRUE) ELSE TRUE";
+    for (test, has_value) in [
+        (r#"Ap(LAMBDA w : "a" \in Nat, 1)"#, true),
+        (r#"Ap(LAMBDA w : "a" \in Nat /\ x = 0, 1)"#, true),
+        (r#"Ap(LAMBDA w : "a" \in Nat /\ R(w), 1)"#, true),
+        (r#"Ap(IsN, "a")"#, true),
+        (r#"Twice(IsN, "a")"#, true),
+        (r#"(LET f(w) == "a" \in Nat /\ w = 1 IN Ap(f, 1))"#, true),
+        (r#"("b" = 1 /\ "b" \in Nat /\ R(1))"#, true),
+        (r#"("b" = 1 /\ "b" \in Nat /\ Fails(1))"#, false),
+        (
+            r#"(("b" = 1 /\ "b" \in Nat /\ Fails(1)) /\ "a" # x)"#,
+            false,
+        ),
+        (r#"("a" \in {1, {1}} /\ Rare("a") /\ "a" = TRUE)"#, false),
+        (r#"PrintT("b" = 1 /\ Fails(1))"#, false),
+        (r#"Ap(LAMBDA w : "a" \in Nat /\ Fails(w), 1)"#, false),
+        (r#"Ap(Rare, "a")"#, false),
+    ] {
+        for (sign, expected) in [("", [Some(0), Some(1)]), ("~", [Some(12), Some(0)])] {
+            let inv = format!(r"{sign}({test} \/ x = 0)");
+            let exits = initial_replay("under-a-reading", declared, &inv)?;
+            if has_value {
+                assert_eq!(exits[..2], expected, "{inv}");
+            } else {
+                assert!(
+                    matches!(exits, [Some(3 | 75), Some(1 | 3), Some(3 | 75)]),
+                    "{inv}: {exits:?}"
+                );
+            }
+        }
+    }
+    // The check and the replay each ask for the proof.
+    for (test, exit) in [
+        (r#"("b" \in SUBSET {1} /\ Rare("b"))"#, 3),
+        // A violation of a run that prints is reported without the replay.
+        (
+            r#"((PrintT("p") \/ "a" = 0 \/ "a" \in 0..2) /\ (IF "a" # 1 THEN "a" = 1 ELSE "b" # 0))"#,
+            12,
+        ),
+    ] {
+        for (sign, exit) in [("", exit), ("~", 3)] {
+            let inv = format!(r"{sign}({test} /\ x > 5)");
+            let exits = initial_replay("under-a-reading", declared, &inv)?;
+            assert_eq!(exits[..2], [Some(exit), Some(3)], "{inv}");
+        }
+    }
+    Ok(())
+}
+
+/// dive does not know what a reading that leaves an effect out would give.
+#[test]
+fn an_effect_proves_no_value() -> TestResult {
+    for test in [
+        r#"PrintT("p") /\ "a" # 2"#,
+        r#"("b" = 1) <=> PrintT("p")"#,
+        r#"IF PrintT("p") THEN "a" = 2 ELSE x = 0"#,
+    ] {
+        for sign in ["", "~"] {
+            let inv = format!(r"{sign}(({test}) \/ x = 0)");
+            let exits = initial_replay("effect-proves", "", &inv)?;
+            assert_eq!(exits[..2], [Some(3), Some(3)], "{inv}");
+        }
+    }
+    Ok(())
+}
+
+/// No reading that dive runs makes these operands fail, and it cannot show
+/// that none does. That is a refusal, not the error of a failing operand.
+#[test]
+fn a_possible_failure_is_refused() -> TestResult {
+    let declared = r"RECURSIVE Fails(_)
+Fails(k) == IF k = 0 THEN Head(<<>>) = 1 ELSE Fails(k - 1)
+Rare(s) == IF s \in Nat THEN (IF s = 70 THEN Fails(x) ELSE TRUE) ELSE FALSE";
+    for test in [r#"Rare("b")"#, r#"x < 5 /\ Rare("b")"#] {
+        for (sign, outer) in [("", r"\/"), ("~", r"\/"), ("", "=>"), ("~", "=>")] {
+            let inv = format!(r"{sign}(({test}) {outer} x = 0)");
+            let exits = initial_replay("possible-failure", declared, &inv)?;
+            assert_eq!(exits[..2], [Some(3), Some(3)], "{inv}");
+        }
+    }
+    for (test, exits) in [
+        // The value of the invariant is known to depend on the reading.
+        (r#"Rare("b")"#, [Some(75), Some(1)]),
+        (r#"x < 5 /\ Rare("b")"#, [Some(75), Some(1)]),
+        (r#"~(Rare("b") /\ x < 5)"#, [Some(75), Some(1)]),
+        (r#"Rare("b") /\ x > 5"#, [Some(3), Some(3)]),
+        (r#"IF Rare("b") THEN x > 5 ELSE FALSE"#, [Some(3), Some(3)]),
+        (
+            r#"CASE Rare("b") -> x > 5 [] OTHER -> FALSE"#,
+            [Some(3), Some(3)],
+        ),
+        (r#"[f |-> Rare("b"), g |-> x].g = 0"#, [Some(3), Some(3)]),
+    ] {
+        let found = initial_replay("possible-failure-whole", declared, test)?;
+        assert_eq!(found[..2], exits, "{test}");
+    }
+    Ok(())
+}
+
+/// Every form that gives a Boolean where its operands do lets another operand
+/// decide. dive has no other proof for the operand here, which calls a
+/// recursive operator.
+#[test]
+fn a_connective_of_operands_with_a_value_has_one() -> TestResult {
+    let declared = r#"---- MODULE Inner ----
+CONSTANT p
+Same == p
+====
+RECURSIVE R(_)
+R(k) == IF k = 0 THEN TRUE ELSE R(k - 1)
+Open == R(1) /\ "a" \in Nat
+Of(k) == R(k) /\ "a" \in Nat
+Ap(P(_), k) == P(k)
+Named == Open /\ R(1)
+I == INSTANCE Inner WITH p <- Open"#;
+    for form in [
+        r"R(x) /\ Open",
+        r"~R(x) \/ Open",
+        "~Open",
+        "R(x) => Open",
+        "Open <=> R(x)",
+        "IF Open THEN R(x) ELSE FALSE",
+        "CASE R(x) -> Open [] OTHER -> FALSE",
+        r"\E k \in 0..1 : Of(k)",
+        r"\A k \in 0..1 : Of(k)",
+        "LET b == Open IN b",
+        "LET f(k) == Of(k) IN f(1)",
+        "label :: Open",
+        "Named!1",
+        "Of(1)",
+        "Ap(Of, 1)",
+        "Ap(LAMBDA k : Of(k), 1)",
+        "I!Same",
+    ] {
+        for (sign, expected) in [("", [Some(0), Some(1)]), ("~", [Some(12), Some(0)])] {
+            let inv = format!(r"{sign}(({form}) \/ x = 0)");
+            let exits = initial_replay("passes-on", declared, &inv)?;
+            assert_eq!(exits[..2], expected, "{inv}");
+        }
+    }
+    Ok(())
+}
+
+/// The value of a `CHOOSE` is an element of its set and no answer of its
+/// condition. Where the condition may be FALSE for each element, no operand
+/// beside it decides (#3019).
+#[test]
+fn a_choice_that_may_fail_lets_nothing_decide() -> TestResult {
+    let declared = r"RECURSIVE R(_)
+R(k) == IF k = 0 THEN TRUE ELSE R(k - 1)
+Ap(P(_), k) == P(k)
+G(b) == b /\ R(x)";
+    for condition in [
+        r#"IF "b" \in Nat THEN "b" # 70 ELSE TRUE"#,
+        r#"~("b" \in Nat /\ "b" = 70)"#,
+        r#""b" \in Nat => "b" < 70"#,
+    ] {
+        for form in [
+            r"CHOOSE b \in {TRUE} : #",
+            r"CHOOSE b \in BOOLEAN : b /\ (#)",
+            r"CHOOSE k \in {5} : #",
+            r"[f |-> CHOOSE b \in {TRUE} : #].f",
+            r"(CHOOSE r \in {[f |-> TRUE]} : #).f",
+            r"R(x) /\ (CHOOSE b \in {TRUE} : #)",
+            r"IF (CHOOSE b \in {TRUE} : #) THEN R(x) ELSE TRUE",
+            r"LET c == CHOOSE b \in {TRUE} : # IN c",
+            r"G(CHOOSE b \in {TRUE} : #)",
+            r"\E k \in 1..2 : CHOOSE b \in {TRUE} : #",
+            r"Ap(LAMBDA w : CHOOSE b \in {TRUE} : #, 1)",
+            r"~(CHOOSE b \in {FALSE} : #)",
+        ] {
+            let test = form.replace('#', condition);
+            for sign in ["", "~"] {
+                let inv = format!(r"{sign}(({test}) \/ x = 0)");
+                let exits = initial_replay("choice", declared, &inv)?;
+                assert!(
+                    matches!(exits, [Some(3 | 75), Some(1 | 3), Some(75)]),
+                    "{inv}: {exits:?}"
+                );
+            }
+        }
+    }
+    // Both readings give the two choices one value; the check and the replay
+    // answer alike.
+    for open in [r#""a" \in Nat"#, r#""b" \in Nat"#] {
+        let choice = format!(r"(CHOOSE b \in {{TRUE, FALSE}} : ({open}) = b)");
+        for test in [
+            format!("IF {choice} THEN TRUE ELSE TRUE"),
+            format!(r"{choice} \/ TRUE"),
+        ] {
+            for (sign, answer) in [("", [Some(0), Some(1)]), ("~", [Some(12), Some(0)])] {
+                let inv = format!("{sign}({test})");
+                let exits = initial_replay("choice-of-both", declared, &inv)?;
+                assert!(
+                    exits[..2] == answer || exits[..2] == [Some(3), Some(3)],
+                    "{inv}: {exits:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// In a guard too, an operand that dive cannot show to have a value is refused
+/// where another one may decide. The error stands where the guard depends on
+/// the reading.
+#[test]
+fn a_possible_failure_in_a_guard_is_refused() -> TestResult {
+    let declared = "RECURSIVE Last(_, _)\nLast(k, b) == IF k = 0 THEN b ELSE Last(k - 1, b)";
+    let open = r#"Last(2, "a" \in Nat)"#;
+    for (guard, exit) in [
+        (format!(r"({open} \/ x < 5)"), Some(3)),
+        (
+            r#"(~([v \in 1..2 |-> "a" \in Nat][2]) \/ x < 5)"#.to_owned(),
+            Some(3),
+        ),
+        (
+            format!(r"(\E k \in 1..2 : IF k = 1 THEN {open} ELSE TRUE)"),
+            Some(3),
+        ),
+        (format!(r"(\A k \in 1..2 : {open} /\ k = 2)"), Some(3)),
+        (format!(r"(IF {open} THEN x < 5 ELSE TRUE)"), Some(3)),
+        (format!(r"({open} => x < 5)"), Some(3)),
+        (format!(r"({open} \/ x > 5)"), Some(75)),
+        (format!(r"(\E k \in 1..2 : k = 2 /\ {open})"), Some(75)),
+        (
+            format!(r"(\A k \in 1..2 : IF k = 1 THEN {open} ELSE TRUE)"),
+            Some(75),
+        ),
+    ] {
+        let found = check_with("possible-guard", declared, "", &guard, "TRUE")?;
+        assert_eq!(found, exit, "{guard}");
+    }
+    Ok(())
+}
+
+/// A simulation reports the error of the search itself, which must not stop
+/// with one where the invariant may have a value.
+#[test]
+fn a_simulation_refuses_a_possible_failure() -> TestResult {
+    let folder = Folder(std::env::temp_dir().join(format!(
+        "dive-possible-failure-simulated-{}",
+        std::process::id()
+    )));
+    fs::create_dir_all(&folder.0)?;
+    fs::write(
+        folder.0.join("M.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+    )?;
+    for (inv, exit) in [
+        (r#"IF Rare("b") THEN x > 5 ELSE FALSE"#, Some(3)),
+        (r#"~(Rare("b") /\ x > 5)"#, Some(3)),
+        (r#"Rare("b")"#, Some(13)),
+    ] {
+        fs::write(
+            folder.0.join("M.tla"),
+            format!(
+                "---- MODULE M ----\nEXTENDS Integers, Sequences\nVARIABLE x\nRECURSIVE Fails(_)\n\
+                 Fails(k) == IF k = 0 THEN Head(<<>>) = 1 ELSE Fails(k - 1)\n\
+                 Rare(s) == IF s \\in Nat THEN (IF s = 70 THEN Fails(x) ELSE TRUE) ELSE FALSE\n\
+                 Init == x = 0\nNext == x' = x\nInv == {inv}\n====\n"
+            ),
+        )?;
+        let output = Command::new(env!("CARGO_BIN_EXE_dive"))
+            .current_dir(&folder.0)
+            .env_remove("DIVE_COMPAT")
+            .args(["simulate", "M.tla", "--traces", "1", "--depth", "2"])
+            .output()?;
+        assert_eq!(
+            output.status.code(),
+            exit,
+            "{inv}: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
     }
     Ok(())
 }

@@ -695,7 +695,8 @@ impl Machine {
             Some(GNode::If { cond, then, other }) => {
                 let mut open = Open::default();
                 let c = if self.kleene() {
-                    self.kleene_try(&mut open, |m| m.eval_bool(code, *cond))?
+                    self.kleene_try(&mut open, |m| m.eval_bool(code, *cond))
+                        .map_err(Error::beside_others)?
                 } else {
                     Some(self.eval_bool(code, *cond)?)
                 };
@@ -706,8 +707,12 @@ impl Machine {
                     // give the same answer.
                     None => {
                         let mut branches = Open::default();
-                        let t = self.kleene_try(&mut branches, |m| m.holds(code, *then, sink))?;
-                        let o = self.kleene_try(&mut branches, |m| m.holds(code, *other, sink))?;
+                        let t = self
+                            .kleene_try(&mut branches, |m| m.holds(code, *then, sink))
+                            .map_err(Error::beside_others)?;
+                        let o = self
+                            .kleene_try(&mut branches, |m| m.holds(code, *other, sink))
+                            .map_err(Error::beside_others)?;
                         match (t, o) {
                             (Some(t), Some(o)) if t == o => Ok(t),
                             (Some(_), Some(_)) => Err(open.error().unwrap_or_else(|| {
@@ -723,7 +728,8 @@ impl Machine {
             Some(GNode::Implies { lhs, rhs }) => {
                 let mut open = Open::default();
                 let l = if self.kleene() {
-                    self.kleene_try(&mut open, |m| m.eval_bool(code, *lhs))?
+                    self.kleene_try(&mut open, |m| m.eval_bool(code, *lhs))
+                        .map_err(Error::beside_others)?
                 } else {
                     Some(self.eval_bool(code, *lhs)?)
                 };
@@ -731,7 +737,10 @@ impl Machine {
                     Some(true) => self.holds(code, *rhs, sink),
                     Some(false) => Ok(true),
                     // `U => TRUE` is TRUE.
-                    None => match self.kleene_try(&mut open, |m| m.holds(code, *rhs, sink))? {
+                    None => match self
+                        .kleene_try(&mut open, |m| m.holds(code, *rhs, sink))
+                        .map_err(Error::beside_others)?
+                    {
                         Some(true) => Ok(true),
                         _ => Err(open.error().unwrap_or_else(|| {
                             Error::internal("an open implication without an error")
@@ -755,7 +764,7 @@ impl Machine {
                         Err(e) if self.kleene() && crate::eq3::is_open(&e) => {
                             return self.settle_case_test(e, |m| m.holds(code, g, sink));
                         }
-                        Err(e) => return Err(e),
+                        Err(e) => return Err(e.beside_others()),
                     }
                 }
                 match other {
@@ -820,7 +829,8 @@ impl Machine {
                     open.error().map_or(Ok(true), Err)
                 })();
                 self.restore(mark, slots.iter().copied());
-                r
+                // Another binding may decide.
+                r.or_else(|e| self.past_part(e, |m| m.holds(code, g, sink), |_, b| shown(b)))
             }
             _ => Err(Error::internal("a generator node that is not plain")),
         }
@@ -1223,7 +1233,8 @@ impl Machine {
                 r
             }
             GNode::If { cond, then, other } => {
-                if self.eval_bool(code, *cond)? {
+                let holds = self.eval_bool(code, *cond);
+                if holds.map_err(Error::beside_others)? {
                     self.gen_node(code, *then, acts, sink)
                 } else {
                     self.gen_node(code, *other, acts, sink)
@@ -1236,7 +1247,8 @@ impl Machine {
                     ));
                 }
                 for &(p, gi) in arms {
-                    if self.eval_bool(code, p)? {
+                    let holds = self.eval_bool(code, p);
+                    if holds.map_err(Error::beside_others)? {
                         return self.gen_node(code, gi, acts, sink);
                     }
                 }
@@ -1248,7 +1260,8 @@ impl Machine {
                 }
             }
             GNode::Implies { lhs, rhs } => {
-                if self.eval_bool(code, *lhs)? {
+                let holds = self.eval_bool(code, *lhs);
+                if holds.map_err(Error::beside_others)? {
                     self.gen_node(code, *rhs, acts, sink)
                 } else {
                     self.cont(code, acts, sink)
@@ -1379,39 +1392,43 @@ impl Machine {
     ) -> Result<(), Error> {
         let mut open = Open::default();
         let mut held = false;
+        let mut of_test = false;
         let all = self.existential_bindings(code, binds, &mut |machine| {
-            if machine.kleene_try(&mut open, |m| m.holds(code, body, &*sink))? != Some(true) {
+            let test = machine.kleene_try(&mut open, |m| m.holds(code, body, &*sink));
+            of_test = test.is_err();
+            if test? != Some(true) {
                 return Ok(true);
             }
             held = true;
             let r = machine.cont(code, acts, sink);
             machine.goes_on(r)
         });
-        self.chosen(all)?;
+        let some = |m: &mut Self| {
+            let mut any = false;
+            let mut inner = Open::default();
+            m.existential_bindings(code, binds, &mut |machine| {
+                any |=
+                    machine.kleene_try(&mut inner, |m| m.holds(code, body, &*sink))? == Some(true);
+                Ok(!any)
+            })?;
+            if any {
+                return Ok(true);
+            }
+            inner.error().map_or(Ok(false), Err)
+        };
+        match all {
+            // Another binding may decide.
+            Err(e) if of_test => {
+                return self.past_part(e, some, |_, b| shown(b)).map(|_| ());
+            }
+            all => self.chosen(all)?,
+        }
         match open.error() {
             Some(e) if !held && crate::eq3::is_open(&e) && !crate::eq3::reading_active() => {
                 // No binding holds as dive evaluates. When one holds under
                 // every identification the action continues once, as the
                 // continuation does not see the bound names.
-                let some = self.settle_jointly(
-                    e,
-                    |m| {
-                        let mut any = false;
-                        let mut inner = Open::default();
-                        m.existential_bindings(code, binds, &mut |machine| {
-                            any |= machine
-                                .kleene_try(&mut inner, |m| m.holds(code, body, &*sink))?
-                                == Some(true);
-                            Ok(!any)
-                        })?;
-                        if any {
-                            return Ok(true);
-                        }
-                        inner.error().map_or(Ok(false), Err)
-                    },
-                    |_, b| shown(b),
-                )?;
-                if some {
+                if self.settle_jointly(e, some, |_, b| shown(b))? {
                     self.cont(code, acts, sink)
                 } else {
                     Ok(())
@@ -1436,31 +1453,26 @@ impl Machine {
         let mut open = Open::default();
         let mut held = false;
         for &gi in items {
-            if self.kleene_try(&mut open, |m| m.holds(code, gi, &*sink))? == Some(true) {
-                held = true;
-                self.cont(code, acts, sink)?;
+            match self.kleene_try(&mut open, |m| m.holds(code, gi, &*sink)) {
+                Ok(Some(true)) => {
+                    held = true;
+                    self.cont(code, acts, sink)?;
+                }
+                Ok(_) => {}
+                // Another disjunct may decide.
+                Err(e) => {
+                    return self
+                        .past_part(e, |m| m.some_holds(code, items, &*sink), |_, b| shown(b))
+                        .map(|_| ());
+                }
             }
         }
         match open.error() {
             Some(e) if !held && crate::eq3::is_open(&e) && !crate::eq3::reading_active() => {
                 // As for `\E`: the action continues once when some
                 // disjunct holds under every identification.
-                let some = self.settle_jointly(
-                    e,
-                    |m| {
-                        let mut inner = Open::default();
-                        for &gi in items {
-                            if m.kleene_try(&mut inner, |m| m.holds(code, gi, &*sink))?
-                                == Some(true)
-                            {
-                                return Ok(true);
-                            }
-                        }
-                        inner.error().map_or(Ok(false), Err)
-                    },
-                    |_, b| shown(b),
-                )?;
-                if some {
+                let some = |m: &mut Self| m.some_holds(code, items, &*sink);
+                if self.settle_jointly(e, some, |_, b| shown(b))? {
                     self.cont(code, acts, sink)
                 } else {
                     Ok(())
@@ -1469,6 +1481,17 @@ impl Machine {
             Some(e) if !held => Err(e),
             _ => Ok(()),
         }
+    }
+
+    /// The strong-Kleene disjunction of the tests `items`.
+    fn some_holds(&mut self, code: &Code, items: &[G], sink: &dyn Sink) -> Result<bool, Error> {
+        let mut open = Open::default();
+        for &gi in items {
+            if self.kleene_try(&mut open, |m| m.holds(code, gi, sink))? == Some(true) {
+                return Ok(true);
+            }
+        }
+        open.error().map_or(Ok(false), Err)
     }
 
     fn bound_value(&self, var: u16) -> Handle {

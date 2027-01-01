@@ -30,6 +30,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use dive_ir::certain::Form;
 use dive_ir::{
     Arg, Bound, BuiltinOp, DefId, DefScope, Expr, ExprId, Ir, JunctionKind, Level, LocalRef, OpRef,
     QuantKind, Slot, StdOp,
@@ -299,6 +300,9 @@ pub struct Handoff<'a> {
     pub implied_actions: Vec<Role>,
     /// Whether deadlock is checked.
     pub check_deadlock: bool,
+    /// What is known of the constant parts of [`Self::ir`]. Without it, only
+    /// the form of an expression shows that it has a value under every reading.
+    pub constant_parts: Option<Arc<dyn crate::certain::ConstantParts>>,
     /// `SYMMETRY`: the closure's nonidentity maps, each as its moved
     /// model values `(from, to)` by name; empty without one.
     pub symmetry: Vec<Vec<(String, String)>>,
@@ -496,6 +500,15 @@ struct SubstEntry {
     /// The dynamic context outside the substitution: the stack below its
     /// group.
     depth: usize,
+}
+
+/// What compiling one expression gave so far.
+#[derive(Debug, Default)]
+struct Operands {
+    /// The nodes of its operands.
+    parts: Vec<(ExprId, P)>,
+    /// The slots of the names it binds, in order.
+    slots: Vec<u32>,
 }
 
 /// Saved slot bindings: environment, slot, old binding.
@@ -1130,8 +1143,10 @@ fn compile_once(
                     .collect(),
                 ..crate::debug::SourceMap::default()
             }),
+            certain: crate::certain::Table::new(h.constant_parts.clone()),
             ..Code::default()
         },
+        levels: (!store.semantics().tlc_comparisons).then(Vec::new),
         debug_current: None,
         debug_bytes: 0,
         info: Vec::new(),
@@ -1373,6 +1388,9 @@ struct Compiler<'a> {
     /// A definition found to expand inside itself (see `compile_inner`).
     cycle: Cycle,
     code: Code,
+    /// The expressions being compiled, for [`Code::certain`]; none under
+    /// `--compat=tlc`.
+    levels: Option<Vec<Operands>>,
     debug_current: Option<usize>,
     debug_bytes: usize,
     info: Vec<Info>,
@@ -1537,6 +1555,27 @@ struct Compiler<'a> {
     fixed_slots: bool,
     bound_guards: BoundGuards,
     with_target_guard: bool,
+}
+
+/// What the configuration says about names, for [`dive_ir::certain::form`].
+struct Configured<'c, 'a>(&'c Compiler<'a>);
+
+impl dive_ir::certain::Names for Configured<'_, '_> {
+    fn redirect(&self, def: DefId) -> DefId {
+        self.0.redirect(def)
+    }
+
+    fn is_value(&self, def: DefId) -> bool {
+        self.0.h.overrides.contains(&def)
+    }
+
+    fn replaces(&self, op: StdOp) -> bool {
+        self.0.h.std_redirects.contains_key(&op)
+    }
+
+    fn exact(&self) -> bool {
+        self.0.m.heap.int_mode() == crate::int::IntMode::Big
+    }
 }
 
 impl Compiler<'_> {
@@ -2593,6 +2632,7 @@ impl Compiler<'_> {
             }
             _ => p,
         };
+        self.code.certain.replaced(p, kept);
         done.insert(p, kept);
         Ok(kept)
     }
@@ -3487,6 +3527,11 @@ impl Compiler<'_> {
     /// left in it only when a recursive operator or a query can hide what acts.
     fn settle_acts(&mut self) {
         let info = |p: P| self.info.get(p as usize);
+        if !self.info.iter().any(|i| i.acts) {
+            // Nothing in the plan acts, so nothing is hidden either.
+            self.code.acts.clear();
+            return;
+        }
         if self.info.iter().any(|i| i.nested_query)
             || self
                 .code
@@ -3497,9 +3542,7 @@ impl Compiler<'_> {
             return;
         }
         self.code.acts.clear();
-        if self.info.iter().any(|i| i.acts) {
-            self.code.acts.extend(self.info.iter().map(|i| i.acts));
-        }
+        self.code.acts.extend(self.info.iter().map(|i| i.acts));
     }
 
     /// Records whether evaluating the node `id` may have an effect.
@@ -5008,7 +5051,104 @@ impl Compiler<'_> {
     }
 
     fn p(&mut self, e: ExprId, env: usize, mode: Mode) -> Result<P, Error> {
-        self.expand(env, |c| c.p_mapped(e, env, mode))
+        let Some(levels) = &mut self.levels else {
+            return self.expand(env, |c| c.p_mapped(e, env, mode));
+        };
+        levels.push(Operands::default());
+        let result = self.expand(env, |c| c.p_mapped(e, env, mode));
+        let level = self.levels.as_mut().and_then(Vec::pop).unwrap_or_default();
+        if let Ok(p) = result {
+            self.keep_form(e, p, &level);
+            if let Some(outer) = self.levels.as_mut().and_then(|levels| levels.last_mut()) {
+                outer.parts.push((e, p));
+            }
+        }
+        result
+    }
+
+    /// Keeps with the node `p` what is known of the form of `e`, which it was
+    /// compiled from.
+    fn keep_form(&mut self, e: ExprId, p: P, level: &Operands) {
+        use crate::certain::Step;
+        let form = dive_ir::certain::form(self.ir, &Configured(self), e);
+        let effects = self.ir.node(e).effects;
+        let source = crate::certain::Source {
+            e,
+            impure: effects.intersects(dive_ir::Effects::IMPURE),
+            passes_on: dive_ir::certain::passes_on(self.ir, &Configured(self), e),
+        };
+        // Another expression already became this node, as the argument did
+        // that a name stands for. Then both have to be proven.
+        if self.code.certain.has(p) {
+            self.code.certain.also(p, source, form != Form::MayFail);
+            return;
+        }
+        let part = |e: ExprId| {
+            level
+                .parts
+                .iter()
+                .find(|part| part.0 == e)
+                .map(|part| part.1)
+        };
+        let step = match form {
+            Form::MayFail => Some(Step::MayFail),
+            Form::Is(kind) => Some(Step::Is(kind)),
+            Form::Read => Some(Step::Held),
+            Form::Same => match (self.code.nodes.get(p as usize), &self.ir.node(e).expr) {
+                (
+                    Some(
+                        Node::Lazy { body, .. }
+                        | Node::Scope { body, .. }
+                        | Node::Memo { body, .. }
+                        | Node::Spec(body),
+                    ),
+                    _,
+                ) => Some(Step::Wraps(*body)),
+                (_, Expr::Local(_)) => Some(Step::Held),
+                // A constant part may still have an answer.
+                _ => Some(Step::MayFail),
+            },
+            Form::Of(rule, parts) => parts
+                .into_iter()
+                .map(part)
+                .collect::<Option<Box<[P]>>>()
+                .map(|parts| Step::Of(rule, parts)),
+            Form::Each(binder, bounds, body) => {
+                let mut slots = level.slots.as_slice();
+                let mut domains = Vec::with_capacity(bounds.len());
+                for bound in bounds {
+                    let own = slots.split_at_checked(bound.vars.len());
+                    let (Some((own, rest)), Some(domain)) = (own, bound.domain.and_then(part))
+                    else {
+                        break;
+                    };
+                    slots = rest;
+                    domains.push((domain, own.into()));
+                }
+                part(body)
+                    .filter(|_| domains.len() == bounds.len())
+                    .map(|body| Step::Each(binder, domains.into(), body))
+            }
+            Form::Field(record, at) => part(record).map(|record| Step::Field(record, at)),
+        };
+        let step = step.unwrap_or(Step::MayFail);
+        // `push_lazy` puts the node itself below another one.
+        let mut below = p;
+        let called = |code: &Code, p: P| {
+            matches!(
+                code.nodes.get(p as usize),
+                Some(Node::Call { .. } | Node::Late { .. })
+            )
+        };
+        while let Some(&Node::Spec(body)) = self.code.nodes.get(below as usize)
+            && !self.code.certain.has(body)
+        {
+            let calls = called(&self.code, body);
+            self.code.certain.keep(body, source, calls, step.clone());
+            below = body;
+        }
+        let calls = called(&self.code, below);
+        self.code.certain.keep(p, source, calls, step);
     }
 
     fn p_mapped(&mut self, e: ExprId, env: usize, mode: Mode) -> Result<P, Error> {
@@ -5452,6 +5592,9 @@ impl Compiler<'_> {
                 let flat = self.alloc();
                 saved.push(self.bind(env, v.index(), Sb::Flat(flat)));
                 slots.push(flat);
+                if let Some(level) = self.levels.as_mut().and_then(|levels| levels.last_mut()) {
+                    level.slots.push(flat);
+                }
             }
             binds.push(Bind {
                 slots: slots.into(),

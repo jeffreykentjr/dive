@@ -46,6 +46,7 @@ pub const SOURCE_DIGEST: &str = env!("DIVE_SOURCE_DIGEST");
 
 pub mod actions;
 mod analysis;
+pub mod certain;
 pub mod effects;
 pub mod expr;
 pub mod ids;

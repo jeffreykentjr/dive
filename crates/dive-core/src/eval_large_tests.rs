@@ -60,6 +60,37 @@ impl Plans {
         self.push(Node::Const(Handle::int(v).unwrap()))
     }
 
+    /// Keeps the forms of `root` and its operands, as the compiler does for
+    /// the expressions a plan comes from. A plan written by hand has none.
+    fn keep_forms(&mut self, root: P) {
+        use crate::certain::Step;
+        use dive_ir::certain::{Kind, Rule};
+        let (rule, parts) = match self.code.nodes[root as usize].clone() {
+            Node::Const(_) => (None, vec![]),
+            Node::Range(a, b) => (Some(Rule::Range), vec![a, b]),
+            Node::Tuple(items) => (Some(Rule::Holding), items.to_vec()),
+            Node::SetEnum(items) => (Some(Rule::Listing), items.to_vec()),
+            Node::SetBin(SetOp::Cup, a, b) => {
+                (Some(Rule::Sets(dive_ir::certain::SetOp::Cup)), vec![a, b])
+            }
+            Node::Std(StdFn::Cardinality, args) => (Some(Rule::Size), args.to_vec()),
+            Node::Cmp(_, a, b) => (Some(Rule::Order), vec![a, b]),
+            Node::Eq(a, b) => (Some(Rule::Equality), vec![a, b]),
+            // It counts as one that may fail.
+            _ => return,
+        };
+        for &part in &parts {
+            self.keep_forms(part);
+        }
+        let step = rule.map_or(Step::Is(Kind::Int), |rule| Step::Of(rule, parts.into()));
+        let source = crate::certain::Source {
+            e: dive_ir::ExprId(root),
+            impure: false,
+            passes_on: dive_ir::certain::PassesOn::No,
+        };
+        self.code.certain.keep(root, source, false, step);
+    }
+
     fn small(&mut self) -> P {
         let v = self.random(5);
         self.int(i64::try_from(v).unwrap())
@@ -1304,6 +1335,7 @@ fn a_set_of_mixed_kinds_is_counted_in_time() {
     let union = plans.push(Node::SetBin(SetOp::Cup, many, other));
     let count = plans.push(Node::Std(StdFn::Cardinality, vec![union].into()));
     let p = plans.push(Node::Cmp(crate::plan::Cmp::Gt, count, one));
+    plans.keep_forms(p);
     let mut m = machine(false, None);
     let work = Work::new(usize::MAX);
     m.set_work_control(Some(work.clone()));
@@ -1312,6 +1344,7 @@ fn a_set_of_mixed_kinds_is_counted_in_time() {
     // The pair may be one of the integers.
     let least = plans.int(300_000);
     let open = plans.push(Node::Cmp(crate::plan::Cmp::Gt, count, least));
+    plans.keep_forms(open);
     let e = m.eval(&plans.code, open).unwrap_err();
     assert!(crate::eq3::is_open(&e), "{e:?}");
     for allow in [polls / 4, polls / 2, polls - 1] {
@@ -1341,6 +1374,7 @@ fn sets_of_mixed_kinds_are_compared_in_time() {
     );
     let equal = plans.push(Node::Eq(one, same));
     let differ = plans.push(Node::Eq(one, two));
+    plans.keep_forms(differ);
     let mut m = machine(false, None);
     let work = Work::new(usize::MAX);
     m.set_work_control(Some(work.clone()));

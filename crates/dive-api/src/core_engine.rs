@@ -660,6 +660,17 @@ impl dive_core::compile::StartupEvaluator for BinderStartup {
     }
 }
 
+/// The evaluator that validates counterexamples also decides which constant
+/// parts have a value, so that both sides get one answer.
+#[derive(Debug)]
+struct EvaluatorParts(dive_eval::Evaluator);
+
+impl dive_core::certain::ConstantParts for EvaluatorParts {
+    fn constant_part(&self, e: ExprId) -> dive_ir::certain::Constant {
+        self.0.constant_part(e)
+    }
+}
+
 pub(crate) fn handoff<'a>(
     model: &'a dive_model::Model,
     ir: &'a Ir,
@@ -745,6 +756,11 @@ pub(crate) fn handoff<'a>(
                 as Arc<dyn dive_core::compile::StartupEvaluator>
         }),
         startup_control: None,
+        // Its expressions are those of the evaluator's own IR.
+        constant_parts: std::ptr::eq(ir, model.evaluator.ir().as_ref()).then(|| {
+            Arc::new(EvaluatorParts(model.evaluator.clone()))
+                as Arc<dyn dive_core::certain::ConstantParts>
+        }),
         assumptions: model.deferred_assumptions.clone(),
         init: action_roles(model, &model.init_actions)?,
         next: action_roles(model, &model.actions)?,

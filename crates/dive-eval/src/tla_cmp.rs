@@ -1138,6 +1138,12 @@ fn int_member(core: &Core, x: &Value, set: &Value, s: &dive_value::Set) -> Resul
     let last = lo.saturating_add(63);
     let top = hi.map_or(last, |hi| hi.min(last));
     if crate::eq3::reading_active() {
+        // Where it makes `x` an integer, the set is asked for that.
+        let equal = crate::eq3::reading_equals(x);
+        let integer = |v: &&Value| matches!(v, Value::Int(_) | Value::BigInt(_));
+        if let Some(integer) = equal.iter().find(integer) {
+            return member(core, integer, set);
+        }
         // The reading decides whether `x` is each candidate. Past a list
         // that is not complete, a run that freely decides `x` is not a
         // candidate assumes `x` is no integer at all, which some model

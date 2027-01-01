@@ -276,6 +276,12 @@ enum Refusal {
     StoredFunction,
     /// Not a refusal to retry: see [`EvalError::failing`].
     Failure,
+    /// Not a refusal to retry: see [`EvalError::unproven`].
+    PossibleFailure,
+    /// Not a refusal to retry: see [`EvalError::boolean`].
+    Boolean,
+    /// Not a refusal to retry: see [`EvalError::valued`].
+    Value,
     /// Any other error.
     Other,
 }
@@ -538,6 +544,49 @@ impl EvalError {
         self
     }
 
+    /// This error of an open expression, which gives a Boolean under every
+    /// reading if `boolean`. A connective of such operands and of operands
+    /// with a value gives one too.
+    pub(crate) fn boolean(mut self, boolean: bool) -> Self {
+        match self.0.refusal {
+            Refusal::Other | Refusal::Value if boolean => self.0.refusal = Refusal::Boolean,
+            Refusal::Boolean | Refusal::Value if !boolean => self.0.refusal = Refusal::Other,
+            _ => {}
+        }
+        self
+    }
+
+    /// Whether the open expression gives a Boolean under every reading.
+    pub(crate) fn is_boolean(&self) -> bool {
+        self.0.refusal == Refusal::Boolean
+    }
+
+    /// This error of an open expression that gives a value under every reading,
+    /// always a Boolean if `boolean`.
+    pub(crate) fn valued(self, boolean: bool) -> Self {
+        let mut error = self.boolean(boolean);
+        if !boolean && error.0.refusal == Refusal::Other {
+            error.0.refusal = Refusal::Value;
+        }
+        error
+    }
+
+    /// This error of an expression that must give a Boolean: it stands for a
+    /// failure if a reading may give another value.
+    pub(crate) fn must_be_boolean(self) -> Self {
+        if self.0.refusal == Refusal::Value {
+            self.failing()
+        } else {
+            self
+        }
+    }
+
+    /// This error of one part of an expression, which says nothing about the
+    /// parts that were not evaluated.
+    pub(crate) fn of_part(self) -> Self {
+        self.boolean(false)
+    }
+
     /// This undecided refusal of a result that combines `first` with other
     /// open comparisons.
     pub(crate) fn opened_by(mut self, first: Self) -> Self {
@@ -552,9 +601,31 @@ impl EvalError {
     }
 
     /// Whether this error stands for a later conjunct's failure
-    /// ([`Self::failing`]).
+    /// ([`Self::failing`]) or for a possible one ([`Self::unproven`]).
     pub(crate) fn is_failing(&self) -> bool {
-        self.0.refusal == Refusal::Failure
+        matches!(self.0.refusal, Refusal::Failure | Refusal::PossibleFailure)
+    }
+
+    /// This error of an open expression that may fail under a reading, as
+    /// nothing proves that it does not. No other operand decides past it.
+    pub(crate) fn unproven(mut self) -> Self {
+        self.0.refusal = Refusal::PossibleFailure;
+        self
+    }
+
+    /// Whether this is the error of a possible failure ([`Self::unproven`]).
+    pub(crate) fn is_unproven(&self) -> bool {
+        self.0.refusal == Refusal::PossibleFailure
+    }
+
+    /// This error where another operand may decide. A possible failure is then
+    /// a refusal: the whole may have a value.
+    pub(crate) fn beside_others(self) -> Self {
+        if self.is_unproven() {
+            crate::eq3::undecided_after(&self).unproven()
+        } else {
+            self
+        }
     }
 
     /// This error, made by the rule `cause`.

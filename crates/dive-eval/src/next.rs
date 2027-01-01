@@ -1081,10 +1081,17 @@ impl Gen<'_, '_, '_> {
         let mut open = crate::eq3::Open::default();
         let mut held = false;
         for &i in items {
-            if self.kleene_test(i, env, &mut open)? == Some(true) {
-                held = true;
-                if self.cont(acts)? == Flow::Stop {
-                    return Ok(Flow::Stop);
+            match self.kleene_test(i, env, &mut open) {
+                Ok(Some(true)) => {
+                    held = true;
+                    if self.cont(acts)? == Flow::Stop {
+                        return Ok(Flow::Stop);
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    let tests = items.iter().map(|&i| (i, env));
+                    return Err(self.past_tests(error, &tests));
                 }
             }
         }
@@ -1093,18 +1100,36 @@ impl Gen<'_, '_, '_> {
                 // The action continues once when some disjunct holds under
                 // every identification of the open scalars, as Core's does.
                 let core = self.core;
-                let some = core.settle_jointly(error, || {
-                    let mut inner = crate::eq3::Open::default();
-                    for &i in items {
-                        if self.kleene_test(i, env, &mut inner)? == Some(true) {
-                            return Ok(Value::Bool(true));
-                        }
-                    }
-                    inner.error().map_or(Ok(Value::Bool(false)), Err)
-                })?;
+                let tests = items.iter().map(|&i| (i, env));
+                let some = core.settle_jointly(error, || self.some_holds(tests.clone()))?;
                 self.after_settled(&some, acts)
             }
             _ => Ok(Flow::Continue),
+        }
+    }
+
+    /// The strong-Kleene disjunction of `tests`.
+    fn some_holds<'e>(&mut self, tests: impl Iterator<Item = (ExprId, &'e Env)>) -> Result<Value> {
+        let mut open = crate::eq3::Open::default();
+        for (e, env) in tests {
+            if self.kleene_test(e, env, &mut open)? == Some(true) {
+                return Ok(Value::Bool(true));
+            }
+        }
+        open.error().map_or(Ok(Value::Bool(false)), Err)
+    }
+
+    /// The error of the disjunction of `tests`, one of which stopped with
+    /// `error`: another one may decide ([`Core::past_part`]).
+    fn past_tests<'e>(
+        &mut self,
+        error: EvalError,
+        tests: &(impl Iterator<Item = (ExprId, &'e Env)> + Clone),
+    ) -> EvalError {
+        let core = self.core;
+        match core.past_part(error, || self.some_holds(tests.clone())) {
+            Err(error) => error,
+            Ok(_) => EvalError::bug("a failed test with a value"),
         }
     }
 
@@ -1211,15 +1236,25 @@ impl Gen<'_, '_, '_> {
                 }
                 let mut open = crate::eq3::Open::default();
                 for env1 in &envs {
-                    if self.kleene_test(*body, env1, &mut open)? == Some(false) {
-                        return Ok(false);
+                    match self.kleene_test(*body, env1, &mut open) {
+                        Ok(Some(false)) => return Ok(false),
+                        Ok(_) => {}
+                        // Another binding may decide.
+                        Err(error) => {
+                            return core
+                                .past_part(error, || self.test_inner(e, env).map(Value::Bool))
+                                .map(|held| held == Value::Bool(true));
+                        }
                     }
                 }
                 open.error().map_or(Ok(true), Err)
             }
             Expr::If { cond, then, other } => {
                 let mut open = crate::eq3::Open::default();
-                match self.kleene_value(*cond, env, &mut open)? {
+                match self
+                    .kleene_value(*cond, env, &mut open)
+                    .map_err(EvalError::beside_others)?
+                {
                     Some(Ev::V(Value::Bool(c))) => self.test(if c { *then } else { *other }, env),
                     Some(other) => {
                         let kind = core.kind_of(&other);
@@ -1237,8 +1272,12 @@ impl Gen<'_, '_, '_> {
                     }
                     None => {
                         let mut branches = crate::eq3::Open::default();
-                        let t = self.kleene_test(*then, env, &mut branches)?;
-                        let o = self.kleene_test(*other, env, &mut branches)?;
+                        let t = self
+                            .kleene_test(*then, env, &mut branches)
+                            .map_err(EvalError::beside_others)?;
+                        let o = self
+                            .kleene_test(*other, env, &mut branches)
+                            .map_err(EvalError::beside_others)?;
                         match (t, o) {
                             (Some(t), Some(o)) if t == o => Ok(t),
                             (Some(_), Some(_)) => Err(open.error().unwrap_or_else(|| {
@@ -1253,7 +1292,8 @@ impl Gen<'_, '_, '_> {
             }
             Expr::Implies(a, b) => {
                 let mut open = crate::eq3::Open::default();
-                match self.kleene_value(*a, env, &mut open)? {
+                let p = self.kleene_value(*a, env, &mut open);
+                match p.map_err(EvalError::beside_others)? {
                     Some(Ev::V(Value::Bool(true))) => self.test(*b, env),
                     Some(Ev::V(Value::Bool(false))) => Ok(true),
                     Some(other) => {
@@ -1270,7 +1310,10 @@ impl Gen<'_, '_, '_> {
                             )
                         }))
                     }
-                    None => match self.kleene_test(*b, env, &mut open)? {
+                    None => match self
+                        .kleene_test(*b, env, &mut open)
+                        .map_err(EvalError::beside_others)?
+                    {
                         Some(true) => Ok(true),
                         _ => Err(open.error().unwrap_or_else(|| {
                             EvalError::bug("an open implication without an error")
@@ -1280,7 +1323,10 @@ impl Gen<'_, '_, '_> {
             }
             Expr::Case { arms, other } => {
                 for arm in arms {
-                    match self.eval(env, arm.guard)? {
+                    match self
+                        .eval(env, arm.guard)
+                        .map_err(EvalError::beside_others)?
+                    {
                         Ev::V(Value::Bool(true)) => return self.test(arm.value, env),
                         Ev::V(Value::Bool(false)) => {}
                         other => {
@@ -1511,26 +1557,27 @@ impl Gen<'_, '_, '_> {
                     )?;
                     let mut open = crate::eq3::Open::default();
                     let mut held = false;
+                    let body = *body;
                     for env1 in &envs {
-                        if self.kleene_test(*body, env1, &mut open)? == Some(true) {
-                            held = true;
-                            if self.cont(acts)? == Flow::Stop {
-                                return Ok(Flow::Stop);
+                        match self.kleene_test(body, env1, &mut open) {
+                            Ok(Some(true)) => {
+                                held = true;
+                                if self.cont(acts)? == Flow::Stop {
+                                    return Ok(Flow::Stop);
+                                }
+                            }
+                            Ok(_) => {}
+                            Err(error) => {
+                                let tests = envs.iter().map(|env| (body, env));
+                                return Err(self.past_tests(error, &tests));
                             }
                         }
                     }
                     return match open.error() {
                         Some(error) if !held => {
-                            let body = *body;
-                            let some = core.settle_jointly(error, || {
-                                let mut inner = crate::eq3::Open::default();
-                                for env1 in &envs {
-                                    if self.kleene_test(body, env1, &mut inner)? == Some(true) {
-                                        return Ok(Value::Bool(true));
-                                    }
-                                }
-                                inner.error().map_or(Ok(Value::Bool(false)), Err)
-                            })?;
+                            let tests = envs.iter().map(|env| (body, env));
+                            let some =
+                                core.settle_jointly(error, || self.some_holds(tests.clone()))?;
                             self.after_settled(&some, acts)
                         }
                         _ => Ok(Flow::Continue),
@@ -1675,7 +1722,7 @@ impl Gen<'_, '_, '_> {
             }
             Expr::If { cond, then, other } => {
                 // OPCODE_ite
-                let g = self.eval(env, *cond)?;
+                let g = self.eval(env, *cond).map_err(EvalError::beside_others)?;
                 let b = match g {
                     Ev::V(Value::Bool(b)) => b,
                     other => {
@@ -1703,7 +1750,10 @@ impl Gen<'_, '_, '_> {
                 }
                 // OPCODE_case
                 for arm in arms {
-                    match self.eval(env, arm.guard)? {
+                    match self
+                        .eval(env, arm.guard)
+                        .map_err(EvalError::beside_others)?
+                    {
                         Ev::V(Value::Bool(true)) => return self.step(arm.value, acts, env),
                         Ev::V(Value::Bool(false)) => {}
                         other => {
@@ -1727,7 +1777,7 @@ impl Gen<'_, '_, '_> {
             }
             Expr::Implies(a, b) => {
                 // OPCODE_implies
-                match self.eval(env, *a)? {
+                match self.eval(env, *a).map_err(EvalError::beside_others)? {
                     Ev::V(Value::Bool(true)) => self.step(*b, acts, env),
                     Ev::V(Value::Bool(false)) => self.cont(acts),
                     other => {
@@ -3734,7 +3784,10 @@ impl Enab {
             }
             Expr::Case { arms, other } => {
                 for arm in arms {
-                    match self.eval(env, &s1, arm.guard)? {
+                    match self
+                        .eval(env, &s1, arm.guard)
+                        .map_err(EvalError::beside_others)?
+                    {
                         Ev::V(Value::Bool(true)) => return self.enabled(arm.value, acts, env, s1),
                         Ev::V(Value::Bool(false)) => {}
                         other => {
@@ -3814,7 +3867,10 @@ impl Enab {
                 let v = core.apply_fcn(&fv, &a)?;
                 self.applied_bool(&Ev::V(v), acts, s1, e)
             }
-            Expr::If { cond, then, other } => match self.eval(env, &s1, *cond)? {
+            Expr::If { cond, then, other } => match self
+                .eval(env, &s1, *cond)
+                .map_err(EvalError::beside_others)?
+            {
                 Ev::V(Value::Bool(b)) => {
                     self.enabled(if b { *then } else { *other }, acts, env, s1)
                 }

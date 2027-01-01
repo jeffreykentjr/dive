@@ -38,7 +38,7 @@ impl Core {
     /// A cycle through a `RECURSIVE` definition is not one: expansion stops
     /// there. Every other cycle passes through a configured definition, so
     /// only those are followed.
-    fn replacement_cycles(&self) -> &BTreeSet<DefId> {
+    pub(crate) fn replacement_cycles(&self) -> &BTreeSet<DefId> {
         self.replacement_cycles.get_or_init(|| {
             let bound = self.consts.iter().flatten().filter_map(|b| match b {
                 ConstBinding::Def(target) => Some(*target),

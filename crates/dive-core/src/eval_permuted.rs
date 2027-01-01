@@ -383,7 +383,10 @@ impl Machine {
                     for slot in resets {
                         self.set_slot(slot, Handle::EMPTY);
                     }
-                    return self.choose(code, binds, *body, Some(field)).map(Some);
+                    return self
+                        .choose(code, binds, *body, Some(field))
+                        .map(Some)
+                        .map_err(Error::of_part);
                 }
                 _ => return Ok(None),
             }

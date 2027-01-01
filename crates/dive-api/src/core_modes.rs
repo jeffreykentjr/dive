@@ -51,6 +51,27 @@ pub(crate) struct Native {
 }
 
 impl Native {
+    /// What Core knows of the kind of the first operand of `source` in
+    /// `state`.
+    #[cfg(test)]
+    pub(crate) fn kept_kind(
+        &mut self,
+        source: dive_ir::ExprId,
+        state: &[dive_value::Value],
+        model: &Model,
+    ) -> Result<Option<dive_ir::certain::Kind>, Box<dyn std::error::Error>> {
+        let ctx = model.evaluator.options().ctx;
+        for (at, value) in state.iter().enumerate() {
+            self.machine.s0[at] =
+                dive_core::convert::from_value(&mut self.machine.heap, value, ctx)?;
+        }
+        let code = &self.plan.code;
+        Ok(code
+            .certain
+            .operands(source)
+            .and_then(|parts| self.machine.certain_kind(code, *parts.first()?)))
+    }
+
     pub(crate) fn probe(
         model: &crate::trace::SpecModel,
         seed: i64,
