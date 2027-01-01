@@ -108,6 +108,20 @@ the reported counterexample; `property` and the human headline format the same
 list. A different valid lasso can violate a different set, so dive does not
 copy TLC's set onto a word on which one of those properties holds.
 
+The text report prints the counterexample's states as an invariant violation's:
+each with the action that led to it and its position, then the variables. The
+last line says how the behavior goes on forever:
+
+- `Back to state 2: <Next line 5, ...>`: that action leads back to state 2, and
+  states 2 to the last repeat.
+- `State 3: Stuttering`: nothing changes after the last state.
+- `Then a state with the VIEW of state 1: <Next line 5, ...>`: the loop closes on
+  a state that differs from state 1 only in what the `VIEW` leaves out. The state
+  follows.
+
+A `bad-prefix` counterexample has no such line: no continuation satisfies the
+property.
+
 The counterexample is a deterministic short lasso. dive replays it in memory
 and as a lossless document against a freshly bound model, checking the
 original `Next`, the complete property claims, full behavior fairness and the

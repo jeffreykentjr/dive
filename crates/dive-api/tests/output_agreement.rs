@@ -223,7 +223,9 @@ fn compare_statistics(doc: &Value, lines: &[&str], diff: &mut Differences) {
 
 fn compare_counterexample(doc: &Value, human: &str, lines: &[&str], diff: &mut Differences) {
     let cx = &doc["counterexample"];
-    let numbered = lines.iter().filter(|l| l.starts_with("State ")).count();
+    // A stuttering ending has a number, but is no further state.
+    let numbered = lines.iter().filter(|l| l.starts_with("State ")).count()
+        - usize::from(stuttering(doc, lines));
     if cx.is_null() {
         diff.expect("counterexample", numbered == 0, || {
             format!("no JSON counterexample, but the human report numbers {numbered} states")
@@ -249,22 +251,53 @@ fn compare_counterexample(doc: &Value, human: &str, lines: &[&str], diff: &mut D
                 || format!("state {} text {text:?} is not in the human report", i + 1),
             );
         } else if let Some(values) = cx["trace"]["states"].get(i).map(|s| s["values"].clone()) {
-            let line = format!("State {}: {values}", i + 1);
-            diff.expect(
-                "counterexample.state",
-                lines.contains(&line.as_str()),
-                || format!("{line:?} is not in the human report"),
-            );
+            let shown = shown_state(lines, i + 1);
+            for (name, value) in values.as_object().into_iter().flatten() {
+                let ctx = dive_value::Ctx::default();
+                let printed =
+                    dive_trace::value_json::from_json(value, &dive_value::Interner::new(), ctx)
+                        .ok()
+                        .and_then(|value| {
+                            dive_value::print::format_state(&[(name, &value)], ctx).ok()
+                        })
+                        .unwrap_or_else(|| format!("{name}: a value that cannot be printed"));
+                diff.expect(
+                    "counterexample.state",
+                    shown.contains(printed.trim_end()),
+                    || format!("state {} shows no {printed:?}: {shown}", i + 1),
+                );
+            }
         }
     }
     if let Some(back_to) = cx["back_to"].as_u64() {
-        let line = format!("Back to state {back_to}.");
+        let line = format!("Back to state {back_to}");
         diff.expect(
             "counterexample.back_to",
-            lines.contains(&line.as_str()),
+            stuttering(doc, lines) || lines.iter().any(|l| l.starts_with(&line)),
             || format!("JSON back_to {back_to}, human lacks {line:?}"),
         );
     }
+}
+
+/// Whether the human report ends a lasso with its last state repeating.
+fn stuttering(doc: &Value, lines: &[&str]) -> bool {
+    let cx = &doc["counterexample"];
+    let length = cx["states"].as_array().map_or(0, Vec::len);
+    let line = format!("State {}: Stuttering", length + 1);
+    cx["ending"] == "lasso" && lines.contains(&line.as_str())
+}
+
+/// The lines under `State number:` in the human report.
+fn shown_state(lines: &[&str], number: usize) -> String {
+    let head = format!("State {number}: ");
+    lines
+        .iter()
+        .skip_while(|l| !l.starts_with(&head))
+        .skip(1)
+        .take_while(|l| !l.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Printed output and warnings, which may span several lines.

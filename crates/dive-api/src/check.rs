@@ -2689,7 +2689,9 @@ impl CheckReport {
             Phase::Unlowered(why) => {
                 let _ = writeln!(out, "unsupported: {why}; no verdict produced");
             }
-            Phase::Temporal(r) => out.push_str(&temporal_human(r, &symmetry_warning)),
+            Phase::Temporal(r) => {
+                out.push_str(&temporal_human(r, &symmetry_warning, o.eval.ctx));
+            }
             Phase::TemporalError(e) => {
                 let _ = writeln!(
                     out,
@@ -2731,11 +2733,15 @@ impl CheckReport {
                     }
                 }
                 out.push_str(&symmetry_warning);
-                if let Some((_, document, _)) = e.capture_row_error() {
-                    let _ = writeln!(out, "The behavior up to this point is:");
-                    for (index, state) in document.states.iter().enumerate() {
-                        let _ = writeln!(out, "State {}: {}", index + 1, json!(state));
-                    }
+                if let Some(result) = e.capture_row_result()
+                    && let Some(path) = &result.counterexample
+                {
+                    let _ = writeln!(out, "Error: The behavior up to this point is:");
+                    out.push_str(&dive_runtime::render_behavior(
+                        result,
+                        &path.states,
+                        o.eval.ctx,
+                    ));
                 }
             }
             Phase::Checked(r) => {
@@ -3251,7 +3257,7 @@ fn temporal_json(doc: &mut Value, report: &crate::temporal::Report, tlc_fingerpr
     );
     doc["elapsed_ms"] = json!(u64::try_from(report.elapsed().as_millis()).unwrap_or(u64::MAX));
     if let Some((_, document, back_to)) = temporal_word(report) {
-        doc["property"] = json!(temporal_property_names(&document.properties));
+        doc["property"] = json!(crate::behavior::property_names(&document.properties));
         doc["properties"] = json!(document.properties);
         // A loop closing on the VIEW lists its closing successor last,
         // outside the loop ([`dive_trace::TraceDoc::view_closure`]).
@@ -3274,18 +3280,40 @@ fn temporal_json(doc: &mut Value, report: &crate::temporal::Report, tlc_fingerpr
     }
 }
 
-// Pinned TLC MP::TLC_TEMPORAL_PROPERTY_VIOLATED names the properties false
-// on the actual printed word, in configured order.
-fn temporal_property_names(names: &[String]) -> String {
-    match names.split_last() {
-        None => String::new(),
-        Some((last, [])) => last.clone(),
-        Some((last, [first])) => format!("{first} and {last}"),
-        Some((last, rest)) => format!("{}, and {last}", rest.join(", ")),
+/// The states of a liveness counterexample, or nothing for another outcome.
+fn lasso_text(report: &crate::temporal::Report, ctx: dive_value::Ctx) -> String {
+    let lasso = |result: &CheckResult,
+                 word: &dive_liveness::analyze::periodic::external::NativeWord,
+                 steps: &[crate::behavior::Step]| {
+        crate::behavior::lasso(
+            result,
+            &word.states,
+            steps,
+            word.back_to,
+            word.view_closing.as_ref(),
+            ctx,
+        )
+    };
+    match report.outcome() {
+        crate::temporal::Outcome::NativeViolation(found) => lasso(
+            found.evidence().safety_result(),
+            found.word(),
+            found.steps(),
+        ),
+        crate::temporal::Outcome::NativePrefixViolation(found) => lasso(
+            found.evidence().safety_result(),
+            found.word(),
+            found.steps(),
+        ),
+        _ => String::new(),
     }
 }
 
-fn temporal_human(report: &crate::temporal::Report, symmetry_warning: &str) -> String {
+fn temporal_human(
+    report: &crate::temporal::Report,
+    symmetry_warning: &str,
+    ctx: dive_value::Ctx,
+) -> String {
     use std::fmt::Write as _;
     let mut out = String::new();
     let Some(complete) = temporal_evidence(report) else {
@@ -3306,43 +3334,26 @@ fn temporal_human(report: &crate::temporal::Report, symmetry_warning: &str) -> S
             out,
             "Complete final temporal analysis: no error has been found."
         );
-    } else if let Some((_, document, back_to)) = temporal_word(report) {
-        let names = temporal_property_names(&document.properties);
-        if document.properties.len() == 1 {
-            let _ = writeln!(out, "Temporal property {names} was violated.");
-        } else {
-            let _ = writeln!(out, "Temporal properties {names} were violated.");
-        }
+    } else if let Some((_, document, _)) = temporal_word(report) {
+        let _ = writeln!(
+            out,
+            "{}",
+            crate::behavior::temporal_headline(&document.properties)
+        );
         let _ = writeln!(out, "Independently validated counterexample:");
-        let (positions, closing) = if document.view_closure {
-            document
-                .states
-                .split_last()
-                .map_or((&document.states[..], None), |(c, rest)| (rest, Some(c)))
-        } else {
-            (&document.states[..], None)
-        };
-        for (i, state) in positions.iter().enumerate() {
-            let _ = writeln!(out, "State {}: {}", i + 1, json!(state));
-        }
-        if let Some(closing) = closing {
-            let _ = writeln!(
-                out,
-                "Then a state with the VIEW of state {}: {}",
-                back_to + 1,
-                json!(closing)
-            );
-        }
-        let _ = writeln!(out, "Back to state {}.", back_to + 1);
+        out.push_str(&lasso_text(report, ctx));
     } else if let crate::temporal::Outcome::NativeBadPrefix(prefix) = report.outcome() {
         let _ = writeln!(out, "Temporal property {} was violated.", prefix.property());
         let _ = writeln!(
             out,
             "Independently validated finite counterexample; every extension violates the property:"
         );
-        for (i, state) in prefix.document().states.iter().enumerate() {
-            let _ = writeln!(out, "State {}: {}", i + 1, json!(state));
-        }
+        out.push_str(&crate::behavior::finite(
+            prefix.safety_result(),
+            prefix.states(),
+            prefix.steps(),
+            ctx,
+        ));
     }
     if let Some(checks) = report.periodic() {
         let _ = writeln!(

@@ -35,6 +35,7 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod behavior;
 mod config;
 pub mod host_inputs;
 mod profile;

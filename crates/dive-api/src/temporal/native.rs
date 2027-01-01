@@ -11,6 +11,8 @@ use dive_trace::{
     Ending, Report as ValidationReport, Trace, TraceDoc, Validation, ValidationRunError,
 };
 
+use crate::behavior::Step;
+
 use super::{
     Error, Failure, Outcome, Report, Stage, bind_controlled, core_file_configuration, core_report,
     validate_native_document, validation_binding_failure, validation_checkpoint,
@@ -19,6 +21,34 @@ use super::{
 use dive_liveness::analyze::ExplorationEvidence;
 use dive_liveness::analyze::periodic::external::{NativeAnalysis, NativeFinal, NativeWord};
 
+/// The steps of `word`, the closing one last. The captured edges name
+/// them, except under a `VIEW`, where the word's states are not the ones
+/// the edges connect.
+fn word_steps(model: &dive_model::Model, word: &NativeWord) -> Vec<Step> {
+    let closing = word
+        .view_closing
+        .as_ref()
+        .or_else(|| word.states.get(word.back_to));
+    let targets = word.states.iter().skip(1).chain(closing);
+    word.states
+        .iter()
+        .zip(targets)
+        .zip(&word.edges)
+        .map(|((from, to), edge)| match &edge.label {
+            None if from == to => Step::Stuttering,
+            Some(label) if model.view.is_none() => Step::Action(label.clone()),
+            _ => Step::find(model, from, to),
+        })
+        .collect()
+}
+
+/// A counterexample's document and its replay, with the steps to show.
+pub(crate) struct Proved {
+    document: TraceDoc,
+    validation: ValidationReport,
+    steps: Vec<Step>,
+}
+
 /// An independently validated native word from complete exploration.
 #[derive(Clone, Debug)]
 pub struct ValidatedNativeCounterexample {
@@ -26,6 +56,7 @@ pub struct ValidatedNativeCounterexample {
     exploration: capture::CompleteEvidence,
     document: TraceDoc,
     validation: ValidationReport,
+    steps: Vec<Step>,
 }
 
 impl ValidatedNativeCounterexample {
@@ -52,6 +83,11 @@ impl ValidatedNativeCounterexample {
     pub const fn validation(&self) -> &ValidationReport {
         &self.validation
     }
+
+    /// What takes each state to the next one, as a report shows it.
+    pub(crate) fn steps(&self) -> &[Step] {
+        &self.steps
+    }
 }
 
 /// An independently validated native word on a real unfinished prefix.
@@ -61,6 +97,7 @@ pub struct ValidatedNativePrefix {
     exploration: capture::PrefixEvidence,
     document: TraceDoc,
     validation: ValidationReport,
+    steps: Vec<Step>,
 }
 
 impl ValidatedNativePrefix {
@@ -87,6 +124,11 @@ impl ValidatedNativePrefix {
     pub const fn validation(&self) -> &ValidationReport {
         &self.validation
     }
+
+    /// What takes each state to the next one, as a report shows it.
+    pub(crate) fn steps(&self) -> &[Step] {
+        &self.steps
+    }
 }
 
 /// An independently validated finite prefix every extension of which violates
@@ -100,6 +142,7 @@ pub struct ValidatedBadPrefix {
     counters: dive_runtime::Stats,
     document: TraceDoc,
     validation: ValidationReport,
+    steps: Vec<Step>,
 }
 
 impl ValidatedBadPrefix {
@@ -138,6 +181,11 @@ impl ValidatedBadPrefix {
     pub const fn validation(&self) -> &ValidationReport {
         &self.validation
     }
+
+    /// What takes each state to the next one, as a report shows it.
+    pub(crate) fn steps(&self) -> &[Step] {
+        &self.steps
+    }
 }
 
 pub(super) fn facts(result: &CheckResult, stats: dive_runtime::Stats) -> ExplorationEvidence {
@@ -175,7 +223,7 @@ fn validate_word(
     config: &ModelConfig,
     options: &CheckOptions,
     word: &NativeWord,
-) -> Result<(TraceDoc, ValidationReport), Failure> {
+) -> Result<Proved, Failure> {
     let control =
         validation_control(options).map_err(|error| Failure::before(error, Stage::Validation))?;
     validation_checkpoint(&control).map_err(|error| interrupted(&control, error))?;
@@ -246,7 +294,11 @@ fn validate_word(
     if report.validation != Validation::Valid {
         return Err(rejected(word, report));
     }
-    Ok((document, report))
+    Ok(Proved {
+        document,
+        validation: report,
+        steps: word_steps(&model, word),
+    })
 }
 
 /// Validates a finite prefix as a bad prefix of `property` on a fresh model:
@@ -257,7 +309,7 @@ pub(crate) fn validate_bad_prefix(
     options: &CheckOptions,
     property: &str,
     states: &[dive_trace::State],
-) -> Result<(TraceDoc, ValidationReport), Failure> {
+) -> Result<Proved, Failure> {
     let rejected = |report| {
         rejected(
             &NativeWord {
@@ -304,7 +356,14 @@ pub(crate) fn validate_bad_prefix(
     if report.validation != Validation::Valid {
         return Err(rejected(report));
     }
-    Ok((document, report))
+    Ok(Proved {
+        document,
+        validation: report,
+        steps: states
+            .windows(2)
+            .map(|pair| Step::find(&model, &pair[0], &pair[1]))
+            .collect(),
+    })
 }
 
 /// The bad-prefix stop's report, after fresh independent validation.
@@ -322,7 +381,7 @@ pub(crate) fn core_bad_prefix_report(
     counters: dive_runtime::Stats,
     checks: Option<Checks>,
     started: Instant,
-    validated: Option<(TraceDoc, ValidationReport)>,
+    validated: Option<Proved>,
 ) -> Result<Report, Failure> {
     let symmetry_liveness = safety.symmetry_liveness.clone();
     let validated = match validated {
@@ -330,15 +389,16 @@ pub(crate) fn core_bad_prefix_report(
         None => validate_bad_prefix(ir, config, options, &property, &states),
     };
     match validated {
-        Ok((document, validation)) => Ok(Report {
+        Ok(proved) => Ok(Report {
             symmetry_liveness,
             outcome: Outcome::NativeBadPrefix(Box::new(ValidatedBadPrefix {
                 property,
                 states,
                 safety: Box::new(safety),
                 counters,
-                document,
-                validation,
+                document: proved.document,
+                validation: proved.validation,
+                steps: proved.steps,
             })),
             options: options.clone(),
             elapsed: started.elapsed(),
@@ -415,23 +475,23 @@ fn outcome(
             Ok(Outcome::NativeHolds(Box::new(evidence)))
         }
         NativeAnalysis::Final(NativeFinal::Candidate(word, evidence)) => {
-            let (document, validation) =
-                validate_word(ir, config, options, &word).map_err(|mut failure| {
-                    failure.exploration =
-                        Some(Box::new(facts(evidence.safety_result(), evidence.stats())));
-                    failure
-                })?;
+            let proved = validate_word(ir, config, options, &word).map_err(|mut failure| {
+                failure.exploration =
+                    Some(Box::new(facts(evidence.safety_result(), evidence.stats())));
+                failure
+            })?;
             Ok(Outcome::NativeViolation(Box::new(
                 ValidatedNativeCounterexample {
                     word,
                     exploration: evidence,
-                    document,
-                    validation,
+                    document: proved.document,
+                    validation: proved.validation,
+                    steps: proved.steps,
                 },
             )))
         }
         NativeAnalysis::Prefix(prefix) => {
-            let (document, validation) =
+            let proved =
                 validate_word(ir, config, options, &prefix.word).map_err(|mut failure| {
                     failure.exploration = Some(Box::new(facts(
                         prefix.exploration.safety_result(),
@@ -444,8 +504,9 @@ fn outcome(
                 ValidatedNativePrefix {
                     word: prefix.word,
                     exploration: prefix.exploration,
-                    document,
-                    validation,
+                    document: proved.document,
+                    validation: proved.validation,
+                    steps: proved.steps,
                 },
             )))
         }
