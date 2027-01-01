@@ -166,10 +166,8 @@ fn effectful_init_determines_values_before_comparing_the_witness() {
     ));
     for init in [
         "(x=0 /\\ TLCGet(1)=42) \\/ (x=1 /\\ TLCSet(1,99))",
-        "x=0 \\/ (x=1 /\\ TLCSet(1,99))",
-        "x \\in {0,1} /\\ TLCSet(1,x)",
-        "\\E y \\in {0,1}: x=y /\\ TLCSet(1,y)",
         "TLCGet(1)=42 /\\ x=x",
+        "x \\in {0,1} /\\ TLCSet(1,x) /\\ TLCGet(1)=x",
     ] {
         let m = model("ASSUME TLCSet(1,42)", init, "x'=x+1", "x<2", "");
         assert!(
@@ -179,6 +177,52 @@ fn effectful_init_determines_values_before_comparing_the_witness() {
             ),
             "{init}"
         );
+    }
+}
+
+/// An `Init` that reads no register has the same states whatever an `ASSUME`
+/// or a constant definition did with the registers.
+/// Pinned TLC on the first three forms that set the register, with
+/// `CONSTRAINT x < 3`: exit 12 and the states 1, 2 for `Inv == x < 2`, exit 0
+/// for `Inv == x # 7`.
+#[test]
+fn registers_used_before_init_do_not_matter_to_an_init_that_reads_none() {
+    for (assume, extra) in [
+        ("ASSUME TLCSet(1,42)", ""),
+        ("ASSUME TLCSet(1,42) /\\ TLCGet(1)=42", ""),
+        ("", "Unused == TLCGet(1)"),
+    ] {
+        for init in [
+            "x \\in {0,1}",
+            "x \\in {0,1} /\\ TLCSet(1,x)",
+            "x=0 \\/ (x=1 /\\ TLCSet(1,99))",
+            "\\E y \\in {0,1}: x=y /\\ TLCSet(1,y)",
+            "x \\in Nat /\\ x<2 /\\ PrintT(x)",
+        ] {
+            let m = model(assume, init, "x'=x+1", "x<2", extra);
+            for lossy in [false, true] {
+                let word = |xs: &[i64]| m.validate(&doc(xs, lossy)).validation;
+                let at = format!("{assume} {extra} {init} {lossy}");
+                assert_eq!(word(&[0, 1, 2]), Validation::Valid, "{at}");
+                assert_eq!(word(&[1, 2]), Validation::Valid, "{at}");
+                assert!(matches!(word(&[2]), Validation::Invalid(_)), "{at}");
+                assert!(matches!(word(&[0, 2]), Validation::Invalid(_)), "{at}");
+            }
+        }
+    }
+    // A read that a constant's binding hides is refused when it is reached.
+    let source = "---- MODULE Audit ----\nEXTENDS Naturals, TLC\nCONSTANT C(_)\nVARIABLE x\n\
+        Read(k) == TLCGet(k)\nASSUME TLCSet(1,1)\nInit == x \\in {0,C(1)}\nNext == x'=x+1\nInv == x<2\n====\n";
+    let m = SpecModel::from_source(
+        "Audit.tla",
+        source,
+        "CONSTANT C <- Read\nINIT Init\nNEXT Next\nINVARIANT Inv\n",
+        &TraceOptions::default(),
+    )
+    .expect("model");
+    for xs in [&[1, 2][..], &[5]] {
+        let outcome = m.validate(&doc(xs, false)).validation;
+        assert!(matches!(outcome, Validation::Unsupported(_)), "{outcome:?}");
     }
 }
 
