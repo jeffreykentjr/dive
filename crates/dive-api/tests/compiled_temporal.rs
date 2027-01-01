@@ -13,7 +13,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use dive_api::ExitConvention;
-use dive_api::symbolic::{self, CheckRequest, ExitStatus, Json, Outcome, Row, Status, Strategy};
+use dive_api::symbolic::{
+    self, CheckRequest, ExitStatus, Json, Outcome, PathReceipt, Row, Status, Strategy,
+};
 use serde_json::Value;
 
 fn repository(path: &str) -> PathBuf {
@@ -326,6 +328,77 @@ fn an_action_constraint_with_properties_agrees_with_tlc() {
     for strategy in [Strategy::compiled(1), Strategy::Symbolic] {
         agrees_with(&strategy, "symbolic-action-constraint", &[]);
     }
+}
+
+/// `ENABLED` of the instance's action is asked of the instance's own state.
+#[test]
+fn fairness_of_an_instance_bound_to_expressions_agrees_with_tlc() {
+    for strategy in [Strategy::compiled(1), Strategy::Symbolic] {
+        agrees_with(&strategy, "symbolic-mapped-fairness", &[]);
+        agrees_with(&strategy, "symbolic-instance-locals", &[]);
+    }
+}
+
+/// An instance binds two variables to one, or one to an expression, so `v'`
+/// and `w'` are separate unknowns: the action is enabled in every state, and
+/// no step takes it. The answers are TLC's.
+#[test]
+fn two_unknowns_of_an_instance_stay_apart_beside_an_initial_conjunct() {
+    let folder = std::env::temp_dir().join(format!("dive-two-unknowns-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let (module, config) = (folder.join("Model.tla"), folder.join("Model.cfg"));
+    std::fs::write(
+        &config,
+        "SPECIFICATION Spec\nINVARIANT TypeOK\nPROPERTY Prop\n",
+    )
+    .unwrap();
+    let path = Strategy::symbolic_path(vec![4], None, PathReceipt::default());
+    for (bound, relation) in [("x", "#"), ("(x + 1) % 2", "=")] {
+        for (initial, property, holds) in [
+            ("v < 9", "WF_v(A)", false),
+            ("v < 9", "SF_<<v, w>>(A)", false),
+            ("v < 9", "[]<>(ENABLED A)", true),
+            ("TRUE", "WF_v(A)", false),
+            ("TRUE", "[]<>(ENABLED A)", true),
+        ] {
+            std::fs::write(
+                folder.join("Inner.tla"),
+                format!(
+                    "---- MODULE Inner ----\nEXTENDS Integers\nVARIABLES v, w\n\
+                     A == v' \\in 0..2 /\\ w' \\in 0..2 /\\ v' {relation} w'\n\
+                     P == {initial} /\\ {property}\n====\n"
+                ),
+            )
+            .unwrap();
+            std::fs::write(
+                &module,
+                format!(
+                    "---- MODULE Model ----\nEXTENDS Integers\nVARIABLE x\n\
+                     J == INSTANCE Inner WITH v <- x, w <- {bound}\nTypeOK == x \\in 0..1\n\
+                     Init == x = 0\nNext == x' = 1 - x\n\
+                     Spec == Init /\\ [][Next]_x /\\ WF_x(Next)\nProp == J!P\n====\n"
+                ),
+            )
+            .unwrap();
+            for strategy in [Strategy::compiled(1), Strategy::Symbolic, path.clone()] {
+                if holds && matches!(strategy, Strategy::SymbolicPath { .. }) {
+                    continue;
+                }
+                let what = format!("{bound} {initial} {property} {strategy:?}");
+                let request = CheckRequest::new(module.clone(), config.clone(), strategy);
+                let (row, _, code) = run(&request);
+                assert_eq!(code, if holds { 0 } else { 13 }, "{what}: {row:?}");
+                if !holds {
+                    assert_eq!(
+                        row.get("trace_validated"),
+                        Some(&Json::from(true)),
+                        "{what}"
+                    );
+                }
+            }
+        }
+    }
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 /// The word of a finite refutation ends the check with exit 12, and its

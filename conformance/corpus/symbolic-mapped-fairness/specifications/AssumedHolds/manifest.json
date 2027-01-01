@@ -1,0 +1,28 @@
+{
+  "sources": [],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/AssumedHolds/AssumedHolds.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/AssumedHolds/AssumedHolds.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    },
+    {
+      "path": "specifications/AssumedHolds/Count.tla",
+      "features": [],
+      "models": []
+    }
+  ]
+}

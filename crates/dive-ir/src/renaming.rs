@@ -20,7 +20,8 @@
 //! module and at every reference.
 //!
 //! A binding of a declaration to itself, from an instance nested in one that
-//! binds it, names the enclosing binding's target.
+//! binds it, names the enclosing binding's target. When every instance binds a
+//! declaration of the root module to itself, it names that declaration.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -163,6 +164,29 @@ fn uses(ir: &Ir) -> Uses {
     uses
 }
 
+/// An instance substitution with variables of its own
+/// ([`Ir::with_own_state`]).
+#[derive(Debug, Clone)]
+pub struct OwnState {
+    /// The IR with the new substitution.
+    pub ir: Ir,
+    /// The new substitution.
+    pub wrapper: ExprId,
+    /// Its variables, in binding order.
+    pub state: Vec<OwnVariable>,
+}
+
+/// A variable that stands for one an instance binds to an expression.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnVariable {
+    /// The variable, after every declared one.
+    pub var: VarId,
+    /// The name of the instance's variable.
+    pub name: String,
+    /// Its value in the current state, read in the root module's context.
+    pub value: ExprId,
+}
+
 struct Resolver<'a> {
     ir: &'a Ir,
     uses: Uses,
@@ -223,7 +247,6 @@ impl Resolver<'_> {
                 _ => target = Some(this),
             }
         }
-        let target = target?;
         // A declaration in the root module's context is also read where no
         // instance binds it, as itself. Any other one is read only inside
         // the definitions of the modules instances bind it in, and SANY
@@ -233,6 +256,17 @@ impl Resolver<'_> {
                 .iter()
                 .any(|(_, symbol)| *symbol == Symbol::Decl(decl))
         });
+        // Every instance binds it to itself, as for a constant of a module
+        // that the root and the instance both extend.
+        let itself = || {
+            let own = if d.variable {
+                d.var.map(Target::Var)
+            } else {
+                d.constant.map(Target::Const)
+            };
+            own.filter(|_| visible)
+        };
+        let target = target.or_else(itself)?;
         let admitted = match target {
             // A cut-off lookup preserves the declaration's name. Inside
             // an isolated query, distinct private slots can instead be
@@ -564,8 +598,116 @@ impl Ir {
         Some(())
     }
 
+    /// The declarations that every instance binds to the root module's
+    /// declaration of the same name, or a constant to one closed expression.
+    /// [`Ir::with_own_state`] gives no variable of its own to these.
+    ///
+    /// ```
+    /// # fn example(ir: &dive_ir::Ir, decl: dive_ir::DeclId) -> bool {
+    /// ir.renamed().contains(&decl)
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn renamed(&self) -> BTreeSet<DeclId> {
+        self.renaming_targets().into_keys().collect()
+    }
+
     fn renaming_targets(&self) -> BTreeMap<DeclId, Target> {
         self.targets_with_slots(BTreeMap::new())
+    }
+
+    /// A copy of this IR with the instance substitution `wrapper` written once
+    /// more, with a variable of its own in place of each variable binding that
+    /// is not a renaming ([`Ir::with_renamings_resolved`]).
+    ///
+    /// `ENABLED A` of an instance asks for a successor of the instance's
+    /// state, whatever the root module's variables do. A consumer reads `A`
+    /// under the new substitution ([`Ir::with_substitution`]), gives each new
+    /// variable the value of its binding in the current state, and leaves it
+    /// free in the successor. The new variables come after [`Ir::vars`] and
+    /// are not declared: only such a consumer may read them. `None` when
+    /// `wrapper` is no substitution.
+    ///
+    /// ```
+    /// use dive_ir::{Expr, lower};
+    /// use dive_sema::Options;
+    ///
+    /// let inner = "---- MODULE Inner ----\nVARIABLE x\nStep == x' = ~x\n====\n";
+    /// let outer = "---- MODULE Outer ----\nVARIABLE y\nI == INSTANCE Inner WITH x <- ~y\n====\n";
+    /// let dir = std::env::temp_dir().join(format!("dive-ir-own-state-{}", std::process::id()));
+    /// std::fs::create_dir_all(&dir)?;
+    /// std::fs::write(dir.join("Inner.tla"), inner)?;
+    /// std::fs::write(dir.join("Outer.tla"), outer)?;
+    /// let analysis = dive_sema::analyze_file(&dir.join("Outer.tla"), &Options::default())?;
+    /// let ir = lower(&analysis).map_err(|e| format!("{e:?}"))?;
+    /// let step = ir.def(ir.root_def("I!Step").ok_or("Step")?).body;
+    /// let own = ir.with_own_state(step).ok_or("no substitution")?;
+    /// assert_eq!(own.state.len(), 1);
+    /// assert_eq!(own.state[0].var.index(), ir.vars().len());
+    /// assert!(matches!(own.ir.expr(own.wrapper), Expr::Subst { .. }));
+    /// # std::fs::remove_dir_all(&dir)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn with_own_state(&self, wrapper: ExprId) -> Option<OwnState> {
+        let Expr::Subst { bindings, body } = &self.exprs.get(wrapper.index())?.expr else {
+            return None;
+        };
+        let renamed = self.renaming_targets();
+        let used = self.exprs.iter().filter_map(|node| match node.expr {
+            Expr::Var { var, .. } => Some(var.index() + 1),
+            _ => None,
+        });
+        let mut next = used.max().unwrap_or(0).max(self.vars.len());
+        let mut out = self.clone();
+        let mut own = bindings.clone();
+        let mut state = Vec::new();
+        for binding in &mut own {
+            let decl = binding.decl;
+            let Arg::Expr { expr, .. } = &mut binding.value else {
+                continue;
+            };
+            let declared = self.decls.get(decl.index())?;
+            if !declared.variable || renamed.contains_key(&decl) {
+                continue;
+            }
+            let var = VarId(u32::try_from(next).ok()?);
+            next += 1;
+            let read = out.push_like(
+                *expr,
+                Expr::SubstRef {
+                    decl,
+                    primed: false,
+                },
+            )?;
+            let value = out.push_like(
+                wrapper,
+                Expr::Subst {
+                    bindings: bindings.clone(),
+                    body: read,
+                },
+            )?;
+            state.push(OwnVariable {
+                var,
+                name: declared.name.clone(),
+                value,
+            });
+            *expr = out.push_like(*expr, Expr::Var { var, primed: false })?;
+        }
+        let wrapper = out.push_like(
+            wrapper,
+            Expr::Subst {
+                bindings: own,
+                body: *body,
+            },
+        )?;
+        crate::analysis::compute_effects(&mut out);
+        crate::analysis::compute_hashes(&mut out);
+        Some(OwnState {
+            ir: out,
+            wrapper,
+            state,
+        })
     }
 
     fn targets_with_slots(&self, hidden: BTreeMap<DeclId, VarId>) -> BTreeMap<DeclId, Target> {

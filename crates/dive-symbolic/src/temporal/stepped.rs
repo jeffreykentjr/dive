@@ -83,8 +83,13 @@ fn after(cx: &mut Cx<'_>, value: &Value, change: &[(Bit, Bdd)]) -> Result<Value,
     Ok(match value {
         Value::Bool(holds) => Value::Bool(cx.manager.compose(holds, change)?),
         Value::Atom(atom) => Atom(conditions(cx, &atom.0, change)?).into(),
-        Value::Members(set) if set.tuple_required.is_none() => {
-            Members::new(conditions(cx, &set.items, change)?, set.enumeration).into()
+        Value::Members(set) => {
+            let mut out = Members::new(conditions(cx, &set.items, change)?, set.enumeration);
+            out.tuple_required = match &set.tuple_required {
+                Some(when) => Some(cx.manager.compose(when, change)?),
+                None => None,
+            };
+            out.into()
         }
         Value::Function(function) => {
             let mut cells = OrderedMap::new();

@@ -257,13 +257,15 @@ fn an_operator_applied_to_a_renamed_primed_variable() -> TestResult {
 }
 
 /// An instance binds two variables to one, or one to an expression, so `v'`
-/// and `w'` are separate unknowns under `ENABLED`, `WF` and `SF`. TLC and Core
-/// answer. The symbolic strategies refuse, also when the property has an
-/// initial conjunct.
+/// and `w'` are separate unknowns under `ENABLED`, `WF` and `SF`. Every
+/// strategy answers as TLC does, also when the property has an initial
+/// conjunct. Under `--compat=tlc` the symbolic strategies refuse.
 #[test]
 fn fairness_over_bound_variables_beside_an_initial_conjunct() -> TestResult {
     let compiled: &[&str] = &["--strategy", "compiled"];
     let path: &[&str] = &["--strategy", "symbolic-path", "--path-bound", "4"];
+    let compat = [SYMBOLIC, compiled, path].map(|route| [route, &["--compat=tlc"]].concat());
+    let compat = compat.each_ref().map(Vec::as_slice);
     for (declared, passed) in [("CONSTANT F(_)", "F <- U, "), ("F(a) == a", "")] {
         // The action is enabled in every state, and no step takes it.
         for (bound, relation) in [("x", "#"), ("(x + 1) % 2", "=")] {
@@ -284,15 +286,9 @@ fn fairness_over_bound_variables_beside_an_initial_conjunct() -> TestResult {
                      Spec == Init /\\ [][Next]_x /\\ WF_x(Next)\nProp == J!P\n====\n"
                 );
                 let cfg = "SPECIFICATION Spec\nINVARIANT TypeOK\nPROPERTY Prop\n";
-                check_with("bound", &inner, &module, cfg, &[CORE, AUTO], exit)?;
-                check_with(
-                    "bound",
-                    &inner,
-                    &module,
-                    cfg,
-                    &[SYMBOLIC, compiled, path],
-                    3,
-                )?;
+                let routes = [CORE, AUTO, SYMBOLIC, compiled, path];
+                check_with("bound", &inner, &module, cfg, &routes, exit)?;
+                check_with("bound", &inner, &module, cfg, &compat, 3)?;
             }
         }
     }

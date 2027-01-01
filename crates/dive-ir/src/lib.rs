@@ -71,6 +71,7 @@ pub use ids::{ConstId, DeclId, DefId, ExprId, FileId, ModuleId, Slot, VarId};
 pub use lower::{LowerError, lower};
 pub use origin::{FileInfo, Origin};
 pub use prefix::PrefixEquation;
+pub use renaming::{OwnState, OwnVariable};
 pub use specialize::{MAX_SPECIALIZED_DEFINITIONS, Unknowns, Unspecialized};
 pub use std_op::{OrderRead, StdKind, StdOp, StdSupport};
 
@@ -511,35 +512,14 @@ impl Ir {
     /// substitution this way.
     #[must_use]
     pub fn with_substitution(&self, wrapper: ExprId, body: ExprId) -> Option<(Self, ExprId)> {
-        let node = self.exprs.get(wrapper.index())?;
-        let Expr::Subst {
-            bindings,
-            body: whole,
-        } = &node.expr
-        else {
+        let Expr::Subst { body: whole, .. } = &self.exprs.get(wrapper.index())?.expr else {
             return None;
         };
         let mut pending = vec![*whole];
         let mut seen = std::collections::HashSet::new();
         while let Some(e) = pending.pop() {
             if e == body {
-                let mut out = self.clone();
-                let id = ExprId::from_index(out.exprs.len());
-                out.exprs.push(Node {
-                    expr: Expr::Subst {
-                        bindings: bindings.clone(),
-                        body,
-                    },
-                    origin: node.origin,
-                    level: node.level,
-                    effects: node.effects,
-                });
-                if let Some(&sema) = self.sema_nodes.get(wrapper.index()) {
-                    out.sema_nodes.push(sema);
-                }
-                analysis::compute_effects(&mut out);
-                analysis::compute_hashes(&mut out);
-                return Some((out, id));
+                return self.under_substitution(wrapper, body);
             }
             if !seen.insert(e) {
                 continue;
@@ -551,6 +531,36 @@ impl Ir {
             }
         }
         None
+    }
+
+    /// As [`Self::with_substitution`], for a `body` that `wrapper` reaches in
+    /// any way, such as through an operator it applies. The caller knows that
+    /// `wrapper` is the only substitution in force there. `None` when `wrapper`
+    /// is no substitution.
+    #[must_use]
+    pub fn under_substitution(&self, wrapper: ExprId, body: ExprId) -> Option<(Self, ExprId)> {
+        let node = self.exprs.get(wrapper.index())?;
+        let Expr::Subst { bindings, .. } = &node.expr else {
+            return None;
+        };
+        self.exprs.get(body.index())?;
+        let mut out = self.clone();
+        let id = ExprId::from_index(out.exprs.len());
+        out.exprs.push(Node {
+            expr: Expr::Subst {
+                bindings: bindings.clone(),
+                body,
+            },
+            origin: node.origin,
+            level: node.level,
+            effects: node.effects,
+        });
+        if let Some(&sema) = self.sema_nodes.get(wrapper.index()) {
+            out.sema_nodes.push(sema);
+        }
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        Some((out, id))
     }
 
     /// A copy of this IR with one more expression, the conjunction of

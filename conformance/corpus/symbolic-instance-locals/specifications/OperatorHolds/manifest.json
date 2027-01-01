@@ -1,0 +1,28 @@
+{
+  "sources": [],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/OperatorHolds/OperatorHolds.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/OperatorHolds/OperatorHolds.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    },
+    {
+      "path": "specifications/OperatorHolds/Cell.tla",
+      "features": [],
+      "models": []
+    }
+  ]
+}

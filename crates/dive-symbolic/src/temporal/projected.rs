@@ -232,10 +232,11 @@ pub(super) fn read(
     states: &Bdd,
     edges: &[Edge],
 ) -> Result<Option<Truth>, Error> {
-    let (Test::Enabled(Some(sub)) | Test::Nonstuttering(sub)) = atom.test else {
+    let (Test::Enabled(Some(sub)) | Test::Nonstuttering(sub) | Test::Mapped(sub)) = atom.test
+    else {
         return Ok(None);
     };
-    if !atom.slots.is_empty() || cx.context.is_some() {
+    if !atom.slots.is_empty() || !atom.own.is_empty() || cx.context.is_some() {
         return Ok(None);
     }
     let Some(update) = recognize(cx, atom.expr, sub) else {

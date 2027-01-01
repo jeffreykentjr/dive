@@ -267,15 +267,9 @@ fn a_fair_abstract_update_separates_existence_from_actual_occurrence() {
         ("v = 1", "x = 1", fixed, "WF", "", restrict, "success"),
         ("v = 0", "x = 1", flip, "WF", fair, "", "success"),
         ("v = 0", "x = 1", flip, "SF", fair, "", bad),
-        (
-            "v = 0",
-            r"x = 1 /\ y = 1",
-            fixed,
-            "WF",
-            "",
-            "",
-            "unsupported",
-        ),
+        // No state of the layout with this `y` has the flag set. The step
+        // exists in the instance's own state all the same.
+        ("v = 0", r"x = 1 /\ y = 1", fixed, "WF", "", "", bad),
         ("<<0>>[v] = 0", "x = 1", fixed, "WF", "", "", "unsupported"),
     ] {
         std::fs::write(
@@ -372,7 +366,8 @@ Watch == (v = 0) /\ WF_v(Mark)
         (1, 1, r"UNCHANGED x /\ y' = 1 - y", fair, "SF_x(SetX)", bad),
         (1, 0, hold, "", "A!Watch", bad),
         (1, 1, hold, "", "B!Watch", bad),
-        (1, 0, hold, "", "B!Watch", "unsupported"),
+        // The instance's own state can reach 1 where `x` cannot.
+        (1, 0, hold, "", "B!Watch", bad),
         (1, 1, hold, "", "WF_x(Mixed)", "unsupported"),
     ] {
         let body = format!(
@@ -933,6 +928,8 @@ Turn == v' = 1 - v
 Read == w = w /\ v' = 1 - v
 Flip(p) == p' = 1 - p /\ w' = w
 Fact == v < 9
+Boxed == Fact /\ SF_v(w' = 1 - w /\ v' = 0 /\ [FALSE]_v)
+NotBoxed == Fact /\ ~SF_v(w' = 1 - w /\ v' = 0 /\ [FALSE]_v)
 FairA == v < 9 /\ WF_v(A)
 FairE == v < 9 /\ WF_v(E)
 CanA == v < 9 /\ []<>(ENABLED A)
@@ -943,13 +940,63 @@ Reads == v < 9 /\ SF_v(Read)
 Passed == v < 9 /\ WF_v(Flip(v))
 Weak(p) == Fact /\ WF_v(v' = 1 - v /\ p)
 Later(p) == Fact /\ WF_v(v' = 1 - v /\ p' = p)
+Can(p) == Fact /\ []<>ENABLED (v' = 1 - v /\ p)
+Cannot(p) == Fact /\ []<>~ENABLED (v' = 1 - v /\ p)
+CanLater(p) == Fact /\ []<>ENABLED (v' = 1 - v /\ p' = p)
+NotWeak(p) == Fact /\ ~WF_v(v' = 1 - v /\ p)
 ====
 ";
 
-/// Inside an instance `v'` and `w'` are two unknowns. An answer is kept when
-/// they are bound to two variables, or the action leaves one of them out, and
-/// refused when writing the instance out makes them one (#2671). The verdicts
-/// are those TLC gives with `ENABLED` written as `\E` over the next values.
+/// Writing the instance out merges two unknowns of the question.
+const JOINED: &str = "ENABLED, WF or SF inside an instance that binds a variable of the action to an expression, or two to one variable";
+/// The question reads the next state through a name, under `--compat=tlc`.
+const CAPTURED: &str = "ENABLED, WF or SF that reads the next state through an argument or LET name, inside an instance that renames a variable, under --compat=tlc; the default profile can answer it";
+
+/// Checks that each strategy ends with `verdict`, for the reason [`JOINED`] if
+/// it is a refusal, and under `--compat=tlc` with a refusal for the reason
+/// `compat`, if there is one.
+fn answers(module: &Path, config: &Path, verdict: &str, compat: Option<&str>, what: &str) {
+    let refused = "unsupported";
+    for strategy in [
+        Strategy::Symbolic,
+        Strategy::compiled(1),
+        Strategy::symbolic_path(vec![4], None, PathReceipt::default()),
+    ] {
+        let profiles = std::iter::once((false, verdict, JOINED))
+            .chain(compat.map(|expected| (true, refused, expected)));
+        for (compat, verdict, expected) in profiles {
+            let what = format!("{what} {strategy:?} compat={compat}");
+            let mut request = CheckRequest::new(module.into(), config.into(), strategy.clone());
+            request.compat_tlc = compat;
+            let mut rows = Vec::new();
+            let ended = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+            let row = rows.pop().unwrap();
+            if verdict == "success" {
+                // A search of bounded paths ends so without proving it.
+                assert!(
+                    matches!(ended, Outcome::Done(Status::Success)),
+                    "{what} {row:?}"
+                );
+                continue;
+            }
+            assert_eq!(
+                row.get("verdict").and_then(Json::as_str),
+                Some(verdict),
+                "{what} {row:?}"
+            );
+            if verdict == refused {
+                let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
+                let reason = reason.strip_prefix("Dive frontend: ").unwrap_or(reason);
+                assert_eq!(reason, expected, "{what} {row:?}");
+            }
+        }
+    }
+}
+
+/// Inside an instance `v'` and `w'` are two unknowns. Where writing the
+/// instance out makes them one (#2671), the question is asked of the
+/// instance's own state, and refused under `--compat=tlc`. The verdicts are
+/// those TLC gives with `ENABLED` written as `\E` over the next values.
 #[test]
 fn fairness_inside_an_instance_keeps_its_unknowns_apart() {
     let directory = std::env::temp_dir().join(format!("dive-unknowns-{}", std::process::id()));
@@ -958,23 +1005,32 @@ fn fairness_inside_an_instance_keeps_its_unknowns_apart() {
     let two = "v <- x, w <- y";
     let one = "v <- x, w <- x";
     let written = r"v <- x, w <- (x + 1) % 2";
-    let (holds, fails, refused) = ("success", "liveness-violation", "unsupported");
-    for (bound, claim, verdict) in [
-        (two, "FairA", holds),
-        (two, "CanA", holds),
-        (two, "Stays", fails),
-        (one, "FairA", refused),
-        (one, "CanA", refused),
-        (one, "Stays", refused),
-        (one, "Passed", refused),
-        (one, "Turns", holds),
-        (one, "Reads", holds),
-        (two, "Weak(x' = x)", refused),
-        (two, "Later(x)", refused),
-        (two, "Weak(x = 0)", holds),
-        (written, "FairE", refused),
-        (written, "Turns", holds),
-        (written, "Reads", holds),
+    let (holds, fails) = ("success", "liveness-violation");
+    for (bound, claim, verdict, compat) in [
+        (two, "FairA", holds, None),
+        (two, "CanA", holds, None),
+        (two, "Stays", fails, None),
+        (two, "Boxed", holds, None),
+        (two, "NotBoxed", fails, None),
+        (one, "FairA", fails, Some(JOINED)),
+        (one, "CanA", holds, Some(JOINED)),
+        (one, "Stays", fails, Some(JOINED)),
+        (one, "Passed", fails, Some(JOINED)),
+        (one, "Turns", holds, None),
+        (one, "Reads", holds, None),
+        (two, "Weak(x' = x)", "unsupported", Some(CAPTURED)),
+        (two, "NotWeak(x' = x)", "unsupported", Some(CAPTURED)),
+        (two, "Can(x' = x)", "unsupported", Some(CAPTURED)),
+        (two, "Cannot(x' = x)", "unsupported", Some(CAPTURED)),
+        (two, "CanLater(x)", "unsupported", Some(CAPTURED)),
+        (one, "Can(x' = x)", "unsupported", Some(CAPTURED)),
+        (written, "Can(x' = x)", "unsupported", Some(CAPTURED)),
+        (written, "Cannot(x' = x)", "unsupported", Some(CAPTURED)),
+        (two, "Later(x)", "unsupported", Some(CAPTURED)),
+        (two, "Weak(x = 0)", holds, None),
+        (written, "FairE", fails, Some(JOINED)),
+        (written, "Turns", holds, None),
+        (written, "Reads", holds, None),
     ] {
         std::fs::write(
             directory.join("M.tla"),
@@ -998,37 +1054,283 @@ Prop == I!{claim}
             "SPECIFICATION Spec\nINVARIANT TypeInvariant\nPROPERTY Prop\n",
         )
         .unwrap();
-        for strategy in [
-            Strategy::Symbolic,
-            Strategy::compiled(1),
-            Strategy::symbolic_path(vec![4], None, PathReceipt::default()),
+        let (module, config) = (directory.join("M.tla"), directory.join("M.cfg"));
+        answers(
+            &module,
+            &config,
+            verdict,
+            compat,
+            &format!("{bound} {claim}"),
+        );
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// Whether `x'` written outside an instance with `v <- x` is the `v'` inside is
+/// not settled, whichever way it gets into the question: each claim and its
+/// opposite are refused. A part from outside that reads only the current state
+/// is no such part.
+#[test]
+fn a_question_with_a_next_state_from_outside_its_instance_is_refused() {
+    let directory = std::env::temp_dir().join(format!("dive-outside-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(
+        directory.join("G.tla"),
+        r"---- MODULE G ----
+EXTENDS Integers
+VARIABLE v
+Keep == v' = v
+Can(p) == ENABLED (v' = 1 - v /\ p)
+Named(p) == LET D == v' = 1 - v /\ p IN ENABLED D
+Weak(p) == WF_v(v' = 1 - v /\ p)
+Inner == Can(v' \in 0..1)
+====
+",
+    )
+    .unwrap();
+    std::fs::write(
+        directory.join("Outer.tla"),
+        "---- MODULE Outer ----\nVARIABLE m\nN == INSTANCE G WITH v <- m\n====\n",
+    )
+    .unwrap();
+    let (module, config) = (directory.join("M.tla"), directory.join("M.cfg"));
+    let refused = "unsupported";
+    let (often, never) = ("[]<>", "[]<>~");
+    let mut rows = Vec::new();
+    for bound in ["x", "D", "Dv", "[k |-> x].k"] {
+        for question in [
+            "I!Can(x' = x)",
+            "I!Can(Arg)",
+            "I!Can(Same)",
+            "I!Can(UNCHANGED x)",
+            "I!Can(J!Keep)",
+            "I!Can(I!Keep)",
+            "I!Can(H!N!Keep)",
+            "I!Named(J!Keep)",
+            "(LET q == x' = x IN I!Can(q))",
         ] {
-            let request =
-                CheckRequest::new(directory.join("M.tla"), directory.join("M.cfg"), strategy);
-            let mut rows = Vec::new();
-            let ended = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
-            let row = rows.pop().unwrap();
-            if verdict == holds {
-                // A search of bounded paths ends so without proving it.
-                assert!(
-                    matches!(ended, Outcome::Done(Status::Success)),
-                    "{bound} {claim} {row:?}"
-                );
-                continue;
-            }
-            assert_eq!(
-                row.get("verdict").and_then(Json::as_str),
-                Some(verdict),
-                "{bound} {claim} {row:?}"
-            );
-            if verdict == refused {
-                let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
-                assert!(
-                    reason.contains("ENABLED, WF or SF inside an instance"),
-                    "{bound} {claim} {row:?}"
-                );
+            rows.push((bound, "TRUE", format!("{often}{question}"), refused));
+            rows.push((bound, "TRUE", format!("{never}{question}"), refused));
+        }
+        rows.push((bound, "I!Weak(x' = x)", "[]<>(x = 1)".into(), refused));
+        rows.push((bound, "I!Weak(x' = x)", "[]<>(x = 5)".into(), refused));
+    }
+    // Nothing from outside the instance reads the next state here. Trace
+    // replay refuses an `ENABLED` beside a configured definition that reads
+    // variables, so the violated claims come without one.
+    let violated = "liveness-violation";
+    for bound in ["x", "D", "Dv"] {
+        for (assumed, property, verdict) in [
+            ("TRUE", "[]<>I!Can(x = 0)", "success"),
+            ("TRUE", "<>[]~I!Can(x = 0)", violated),
+            ("TRUE", "[]<>I!Inner", "success"),
+            ("TRUE", "[]<>~I!Inner", violated),
+            ("I!Weak(x < 9)", "[]<>(x = 1)", "success"),
+            ("I!Weak(x < 9)", "[]<>(x = 5)", violated),
+        ] {
+            if verdict != violated || bound != "Dv" {
+                rows.push((bound, assumed, property.into(), verdict));
             }
         }
+    }
+    for (bound, assumed, property, verdict) in rows {
+        let configured = if verdict == violated {
+            ""
+        } else {
+            "CONSTANT Dv <- D\nCONSTANT Same <- Arg\n"
+        };
+        std::fs::write(
+            &config,
+            format!("SPECIFICATION Spec\nPROPERTY Prop\n{configured}"),
+        )
+        .unwrap();
+        std::fs::write(
+            &module,
+            format!(
+                "---- MODULE M ----\nEXTENDS Integers\nVARIABLE x\nD == x\nDv == 1\nArg == x' = x\nSame == TRUE\n\
+                 I == INSTANCE G WITH v <- {bound}\nJ == INSTANCE G WITH v <- x\nH == INSTANCE Outer WITH m <- x\n\
+                 Init == x = 0\nNext == x' = 1 - x\nSpec == Init /\\ [][Next]_x /\\ WF_x(Next) /\\ {assumed}\n\
+                 Prop == {property}\n====\n"
+            ),
+        )
+        .unwrap();
+        let what = format!("v <- {bound}, {assumed}, {property}");
+        answers(&module, &config, verdict, None, &what);
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// Models of a random search in which a mapping writes two unknowns out as
+/// one, or binds one to an expression. TLC gives these verdicts, and gives
+/// them too with `ENABLED` written as `\E`.
+#[test]
+fn mapped_fairness_beside_an_initial_conjunct_agrees_with_tlc() {
+    let directory = std::env::temp_dir().join(format!("dive-beside-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let (module, config) = (directory.join("M.tla"), directory.join("M.cfg"));
+    std::fs::write(
+        &config,
+        "SPECIFICATION Spec\nINVARIANT TypeInvariant\nPROPERTY Q\nCHECK_DEADLOCK FALSE\n",
+    )
+    .unwrap();
+    for (claim, bound, init, next, fair, verdict) in [
+        (
+            r"w # 0 /\ SF_<<v, w>>(v' = (v + 1) % 3 /\ w' = w)",
+            "v <- x, w <- (x + 1) % 2",
+            r"x = 0 /\ y = 0",
+            r"x' \in 0..1 /\ y' = 2",
+            "",
+            "liveness-violation",
+        ),
+        (
+            r"v = w /\ (SF_<<v, w>>(v' = (v + 1) % 3 /\ w' = w) => []<>(v = 1))",
+            "v <- 0, w <- x",
+            r"x = 0 /\ y = 1",
+            r"x = 2 /\ x' = 0 /\ y' = 1",
+            r"/\ SF_<<x, y>>(Next)",
+            "success",
+        ),
+        (
+            r"v = w /\ []<>(ENABLED (v' = (v + 1) % 3 /\ w' = w))",
+            "v <- x, w <- x",
+            r"x = 2 /\ y = 2",
+            r"(y' = (y + 1) % 3 /\ x' = x) \/ (x' = (x + 1) % 3 /\ y' = y)",
+            r"/\ SF_<<x, y>>(Next)",
+            "success",
+        ),
+    ] {
+        std::fs::write(
+            directory.join("G.tla"),
+            format!("---- MODULE G ----\nEXTENDS Integers\nVARIABLES v, w\nP == {claim}\n====\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            &module,
+            format!(
+                r"---- MODULE M ----
+EXTENDS Integers
+VARIABLES x, y
+I == INSTANCE G WITH {bound}
+TypeInvariant == x \in 0..2 /\ y \in 0..2
+Init == {init}
+Next == {next}
+Spec == Init /\ [][Next]_<<x, y>> {fair}
+Q == I!P
+====
+"
+            ),
+        )
+        .unwrap();
+        answers(&module, &config, verdict, Some(JOINED), claim);
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+const TURNS: &str = r"---- MODULE G ----
+EXTENDS Integers
+VARIABLE v
+Up == v = 0 /\ v' = 2
+Fair == WF_v(Up)
+Weak == v < 9 /\ WF_v(Up)
+Rises == v < 9 /\ (v = 0 ~> v = 2)
+Falls == v < 9 /\ (v = 2 ~> v = 0)
+====
+";
+
+/// The behavior is fair to an action of one instance and the property is read
+/// through another. Each fairness formula keeps its own mapping: `I` turns
+/// the values of `x` around, so its `Up` is the step from 2 to 0.
+#[test]
+fn fairness_of_an_instance_action_meets_a_mapped_property() {
+    let directory = std::env::temp_dir().join(format!("dive-both-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("G.tla"), TURNS).unwrap();
+    let (module, config) = (directory.join("M.tla"), directory.join("M.cfg"));
+    std::fs::write(
+        &config,
+        "SPECIFICATION Spec\nINVARIANT TypeInvariant\nPROPERTY Prop\n",
+    )
+    .unwrap();
+    let (holds, fails) = ("success", "liveness-violation");
+    for (fair, claim, verdict) in [
+        ("I!Fair", "D!Falls", holds),
+        ("I!Fair", "D!Rises", fails),
+        ("I!Fair", "I!Rises", holds),
+        ("I!Fair", "I!Weak", holds),
+        ("I!Fair", "D!Weak", fails),
+        ("WF_x(D!Up)", "I!Falls", holds),
+        ("WF_x(D!Up)", "I!Rises", fails),
+        ("WF_x(D!Up)", "I!Weak", fails),
+        ("WF_x(D!Up)", "D!Weak", holds),
+        (r"I!Fair /\ WF_x(D!Up)", "I!Weak", holds),
+        (r"I!Fair /\ WF_x(D!Up)", "I!Falls", holds),
+    ] {
+        std::fs::write(
+            &module,
+            format!(
+                r"---- MODULE M ----
+EXTENDS Integers
+VARIABLE x
+I == INSTANCE G WITH v <- 2 - x
+D == INSTANCE G WITH v <- x
+TypeInvariant == x \in 0..2
+Init == x = 0
+Next == (x = 0 /\ x' = 2) \/ (x = 2 /\ x' = 0)
+Spec == Init /\ [][Next]_x /\ {fair}
+Prop == {claim}
+====
+"
+            ),
+        )
+        .unwrap();
+        answers(&module, &config, verdict, None, &format!("{fair} {claim}"));
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// The instance's own state does not separate an unknown of the root module
+/// from the variable of the same name that the instance shares. These
+/// questions stay refused.
+#[test]
+fn unknowns_the_own_state_does_not_separate_are_refused() {
+    let directory = std::env::temp_dir().join(format!("dive-inseparable-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(
+        directory.join("G.tla"),
+        r"---- MODULE G ----
+EXTENDS Integers
+VARIABLES v, w
+Weak(p) == v < 9 /\ WF_v(v' = 1 - v /\ p)
+Never(p) == v < 9 /\ []<>~ENABLED (v' = 1 - v /\ p)
+====
+",
+    )
+    .unwrap();
+    let (module, config) = (directory.join("M.tla"), directory.join("M.cfg"));
+    std::fs::write(
+        &config,
+        "SPECIFICATION Spec\nINVARIANT TypeInvariant\nPROPERTY Prop\n",
+    )
+    .unwrap();
+    for claim in ["I!Weak(v' = v)", "I!Never(v' = v)"] {
+        std::fs::write(
+            &module,
+            format!(
+                r"---- MODULE M ----
+EXTENDS Integers
+VARIABLES v, y
+I == INSTANCE G WITH w <- 1 - y
+TypeInvariant == v \in 0..1 /\ y \in 0..1
+Init == v = 0 /\ y = 0
+Next == v' = 1 - v /\ y' = y
+Spec == Init /\ [][Next]_<<v, y>> /\ WF_<<v, y>>(Next)
+Prop == {claim}
+====
+"
+            ),
+        )
+        .unwrap();
+        answers(&module, &config, "unsupported", Some(CAPTURED), claim);
     }
     std::fs::remove_dir_all(directory).unwrap();
 }
@@ -1102,10 +1404,16 @@ fn a_captured_primed_name_is_refused_under_compat_tlc() {
         "CapturedNotArgument",
         "CapturedLet",
         "CapturedNotLet",
+        "RenamedNamed",
+        "RenamedNotNamed",
     ] {
         for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
             let mut request = CheckRequest::new(
-                directory.join("Captured.tla"),
+                directory.join(if model.starts_with("Captured") {
+                    "Captured.tla"
+                } else {
+                    "Renamed.tla"
+                }),
                 directory.join(format!("{model}.cfg")),
                 strategy.clone(),
             );
@@ -1120,6 +1428,185 @@ fn a_captured_primed_name_is_refused_under_compat_tlc() {
             );
         }
     }
+}
+
+/// Definitions of a module, the question, whether it holds, and whether TLC
+/// can take a primed name in it for another variable.
+type PrimedName = (&'static str, &'static str, bool, bool);
+
+const PRIMED_NAMES: [PrimedName; 17] = [
+    (
+        "Both(p) == ENABLED (p' = 0 /\\ v' = 1)",
+        "Both(v)",
+        false,
+        true,
+    ),
+    (
+        "Low(p) == ENABLED (p' = 0 /\\ v' = 1)\nHigh(q) == Low(q)",
+        "High(v)",
+        false,
+        true,
+    ),
+    (
+        "Set(q) == q' = 0\nBoth(p) == ENABLED (Set(p) /\\ v' = 1)",
+        "Both(v)",
+        false,
+        true,
+    ),
+    ("", "LET s == v IN ENABLED (s' = 0 /\\ v' = 1)", false, true),
+    (
+        "Both(p) == LET s == p IN ENABLED (s' = 0 /\\ v' = 1)",
+        "Both(v)",
+        false,
+        true,
+    ),
+    (
+        "Both(p) == ENABLED (LET s == p IN s' = 0 /\\ v' = 1)",
+        "Both(v)",
+        false,
+        true,
+    ),
+    (
+        "Both(p) == ENABLED (UNCHANGED p /\\ v' = 1 - v)",
+        "Both(v)",
+        false,
+        true,
+    ),
+    (
+        "Both(p) == ENABLED (v' = 1 - v /\\ [FALSE]_p)",
+        "Both(v)",
+        false,
+        true,
+    ),
+    ("Both(p) == ENABLED <<v' = v>>_p", "Both(v)", false, true),
+    ("W(p) == WF_v(p' = p /\\ v' = 1 - v)", "W(v)", true, true),
+    ("W(p) == WF_p(v' = v)", "W(v)", true, true),
+    (
+        "Now(p) == ENABLED (p \\in 0..1 /\\ v' = 1)",
+        "Now(v)",
+        true,
+        false,
+    ),
+    (
+        "Now(p) == WF_v(p \\in 0..1 /\\ v' = v)",
+        "Now(v)",
+        true,
+        false,
+    ),
+    (
+        "Set(p) == p' = 0",
+        "ENABLED (Set(v) /\\ v' = 1)",
+        false,
+        false,
+    ),
+    ("Set(p) == p' = p", "WF_v(Set(v))", true, false),
+    (
+        "Both(p) == LET A == p' = 0 /\\ v' = 1 IN ENABLED A",
+        "Both(v)",
+        false,
+        true,
+    ),
+    (
+        "",
+        "LET s == v IN LET A == s' = 0 IN ENABLED (A /\\ v' = 1)",
+        false,
+        true,
+    ),
+];
+
+/// The same when the name stands for a variable and is primed itself, as in
+/// `Both(v)` with `Both(p) == ENABLED (p' = 0 /\ v' = 1)`. TLC reads that `p'`
+/// as the next value of what the instance binds `v` to and the `v'` beside it
+/// as another unknown, so `Both(v)` is true there. With `--compat=tlc` the
+/// engines gave the answers of the default profile. A name that is only read
+/// now, or given inside the question, is answered in both profiles.
+#[test]
+fn a_name_that_is_primed_is_refused_under_compat_tlc() {
+    let directory = std::env::temp_dir().join(format!("dive-primed-name-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let (module, config) = (directory.join("M.tla"), directory.join("M.cfg"));
+    std::fs::write(&config, "SPECIFICATION Spec\nPROPERTY Prop\n").unwrap();
+    for (definitions, question, holds, taken) in PRIMED_NAMES {
+        let inner = format!(
+            "---- MODULE G ----\nEXTENDS Integers\nVARIABLE v\n{definitions}\nQ == {question}\n====\n"
+        );
+        std::fs::write(directory.join("G.tla"), inner).unwrap();
+        let fair = definitions.contains("WF_") || question.contains("WF_");
+        let often = if fair { "" } else { "[]<>" };
+        for (not, holds) in [("", holds), ("~", !holds)] {
+            let text = format!(
+                "---- MODULE M ----\nEXTENDS Integers\nVARIABLE x\nI == INSTANCE G WITH v <- x\n\
+                 Init == x = 0\nNext == x' = 1 - x\nSpec == Init /\\ [][Next]_x\n\
+                 Prop == {often}{not}I!Q\n====\n"
+            );
+            std::fs::write(&module, text).unwrap();
+            let verdict = if holds {
+                "success"
+            } else {
+                "liveness-violation"
+            };
+            let what = format!("{definitions} {not}{question}");
+            answers(&module, &config, verdict, taken.then_some(CAPTURED), &what);
+            if !taken {
+                for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+                    let mut request =
+                        CheckRequest::new(module.clone(), config.clone(), strategy.clone());
+                    request.compat_tlc = true;
+                    let mut rows = Vec::new();
+                    symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+                    let row = rows.pop().unwrap();
+                    let found = row.get("verdict").and_then(Json::as_str);
+                    assert_eq!(found, Some(verdict), "{what} {strategy:?} {row:?}");
+                }
+            }
+        }
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// A name that a `LET` around the question gives to a variable, primed beside
+/// another name. In the first an engine found a counterexample that did not hold
+/// up in TLC's reading.
+#[test]
+fn a_let_name_that_is_primed_is_refused_under_compat_tlc() {
+    let directory = std::env::temp_dir().join(format!("dive-primed-let-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let (module, config) = (directory.join("M.tla"), directory.join("M.cfg"));
+    std::fs::write(&config, "SPECIFICATION Spec\nPROPERTY Prop\n").unwrap();
+    for (definitions, question, holds) in [
+        (
+            "B(p) == LET s == v IN ENABLED (p' = 0 /\\ s' = 1)",
+            "B(v)",
+            false,
+        ),
+        (
+            "",
+            "LET s == v IN LET t == w IN ENABLED (s' = 0 /\\ t' = 1)",
+            true,
+        ),
+    ] {
+        let inner = format!(
+            "---- MODULE G ----\nEXTENDS Integers\nVARIABLES v, w\n{definitions}\nQ == {question}\n====\n"
+        );
+        std::fs::write(directory.join("G.tla"), inner).unwrap();
+        for (not, holds) in [("", holds), ("~", !holds)] {
+            let text = format!(
+                "---- MODULE M ----\nEXTENDS Integers\nVARIABLES x, y\n\
+                 I == INSTANCE G WITH v <- x, w <- y\nInit == x = 0 /\\ y = 0\n\
+                 Next == x' = 1 - x /\\ y' = y\nSpec == Init /\\ [][Next]_<<x, y>>\n\
+                 Prop == []<>{not}I!Q\n====\n"
+            );
+            std::fs::write(&module, text).unwrap();
+            let verdict = if holds {
+                "success"
+            } else {
+                "liveness-violation"
+            };
+            let what = format!("{definitions} {not}{question}");
+            answers(&module, &config, verdict, Some(CAPTURED), &what);
+        }
+    }
+    std::fs::remove_dir_all(directory).unwrap();
 }
 
 /// `UNCHANGED u` leaves `w'` free where an instance binds `u` and `w` to one

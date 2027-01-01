@@ -413,7 +413,7 @@ struct Refined {
 /// TLC takes a behavior or a property `Spec` of an instance apart and reads
 /// each part under the instance's substitution. A part under a second, nested
 /// substitution is refused.
-fn refined(m: &dive_model::Model) -> Result<Refined, ExportError> {
+fn refined(m: &dive_model::Model, specification: Option<&str>) -> Result<Refined, ExportError> {
     let mut ir = (*m.ir).clone();
     let mut around = |pred: &mut dive_model::Pred, what: &str| {
         if pred.location != pred.expr {
@@ -442,7 +442,7 @@ fn refined(m: &dive_model::Model) -> Result<Refined, ExportError> {
     };
     let inits = wrap(&m.implied_inits)?;
     let actions = wrap(&m.implied_actions)?;
-    let mixed = temporal::mixed(m, &mut ir)?;
+    let mixed = temporal::mixed(m, specification, &mut ir)?;
     Ok(Refined {
         ir,
         init,
@@ -507,7 +507,9 @@ const NOT_FIXED: dive_ir::Effects = dive_ir::Effects::IMPURE
 /// The constant operator of `decl` and the definition the configuration
 /// replaces it with (`Op <- D`), when the engines can apply `D` wherever
 /// `Op` is applied: `D` is a top-level constant-level pure definition of a
-/// module that is not instantiated, with `Op`'s number of parameters.
+/// module that is not instantiated, with `Op`'s number of parameters. A `D`
+/// that reads a variable would have to be judged by `unknowns` first, as a
+/// part from outside of each question about enabledness that applies `Op`.
 fn operator_constant(m: &dive_model::Model, decl: DeclId) -> Option<(ConstId, DefId)> {
     let declared = m.ir.decl(decl);
     let id = declared.constant?;
@@ -1125,7 +1127,8 @@ fn bind(
     // The engines read the bound IR, which carries the Java overrides TLC
     // loads (the pinned Hanoi `Bits.class`) in place of the module's TLA+
     // bodies.
-    let refined = refined(&m)?;
+    let specification = cfg.specification.as_ref().map(|name| name.text.as_str());
+    let refined = refined(&m, specification)?;
     let exported = exported(&refined.ir, &refined, &m, &cfg, overrides.as_ref().ok());
     let (ir, init) = initial(&m, &exported)?;
     let next = role(

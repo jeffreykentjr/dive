@@ -64,18 +64,23 @@ after the initial states and steps pass.
 It reports the configured property name once even when that property
 has several temporal conjuncts.
 
-For an abstract fairness action that sets a Boolean state predicate to
-`TRUE` and leaves the other variables of its subscript unchanged, the
-search can prove enabledness using a target outside the reachable graph.
-It checks actual occurrences separately on the graph. If a necessary
-witness is missing from the finite layout, the check refuses. It also
-refuses a violation whose trace replay cannot evaluate `ENABLED` of such
-an action. TLC stops with an error on these actions.
+An instance can bind a variable to an expression, as in
+`R == INSTANCE Reachable WITH pc <- pcBar`. `WF`, `SF` and `ENABLED` of an
+action of `R` then ask for a step of the instance's own state: `pc` starts at
+the value of `pcBar` and can become anything the action allows, whether or not
+a step of the specification leads there. Whether a step of the specification
+is a step of the action is read from the values of `pcBar` before and after
+it. The search refuses a violation whose trace replay cannot evaluate such an
+`ENABLED`. It also refuses the question when something written outside `R`
+reads the next state in it, as the argument of `R!Can(pc' = 1)` does: `pc'`
+there and in `R` could be one variable or two. With `--compat=tlc` an action
+of this kind is refused, except one that sets a Boolean state predicate or a
+scalar and has a witness in the finite layout.
 
 The scalar form `WF_x(G /\ x' = 1)` can read other variables in the
 source guard `G`. A step may change those variables too. A direct
 assignment can witness enabledness even for a target outside the finite
-layout. If a refinement mapping replaces `x` with a state expression,
+layout. Where the action primes a state expression, as in `(x + y)' = 1`,
 the search needs a witness for that expression. The same rules apply
 to `SF`. Direct temporal claims use the definitions selected by the
 configuration, including a replacement for a guard, target or action.
@@ -2025,9 +2030,9 @@ feature:
   operators, and also when its `Spec` is the `SPECIFICATION`. A named copy such as `I!F` also works when the module has
   nothing to substitute, including with `CONSTANT I!F <- G`.
   A binding that reads a parameter of the instance, as in
-  `I(p) == INSTANCE M WITH x <- p`, a substituted read under `ENABLED`
-  outside the isolated case below,
-  recursive or `LET` definitions under an instance, and more than 1,024
+  `I(p) == INSTANCE M WITH x <- p`, a read of a variable's substitute under
+  an `ENABLED` in an invariant or a constraint outside the isolated case below,
+  recursive definitions under an instance, and more than 1,024
   written-out definitions are refused;
 - the TLC profile with `--strategy finite-induction`;
 - option combinations that ask for two different checks, such as
