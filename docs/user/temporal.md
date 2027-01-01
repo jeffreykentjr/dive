@@ -549,11 +549,31 @@ sequence calls nothing, and only reached branches run.
 A callback can read the next state in an action: inside `ENABLED`, and in a
 step such as `[]<><<SelectSeq(q, LAMBDA y: y > x') = <<>>>>_x`.
 
-These refuse: definition value overrides, opaque stored functions, temporal
-callbacks, recursive operator callbacks, native or configured
-predicate targets and dynamic callback contexts. Unused captured bodies are
-checked too, so an empty domain cannot hide an effect.
-Other higher-order standard operators refuse.
+A temporal callback and a callback with an effect refuse. Unused captured
+bodies are checked too, so an empty domain cannot hide an effect.
+
+### Folds and recursion in a LET
+
+Temporal properties and fair actions can use the other operators of the
+standard modules that take an operator, such as `SumSet`, `FoldSet`,
+`FoldFunction`, `FoldSeq` or `SetToSortSeq`, and recursive operators defined in
+a `LET`:
+
+```tla
+Total == SumSet({x, 5})
+F(n) == LET RECURSIVE Fact(_)
+            Fact(k) == IF k = 0 THEN 1 ELSE k * Fact(k - 1)
+        IN Fact(n)
+Prop == <>(Total = 7) /\ <>(F(x) = 2)
+```
+
+They can read the next state in an action, stand in an `INSTANCE` with
+substitutions, and be passed to an operator, as in `Ap(F, x)` with
+`Ap(op(_), v) == op(v)`. dive looks at everything such a call can reach before
+it evaluates it. The call refuses by name when it can print, draw a random
+value, do I/O, read `TLCGet` or use `ENABLED`. TLC stops at some
+calls whose operator argument reads a variable; dive evaluates them
+([D-048](../tlc-differences.md#d-048-temporal-formulas-tlc-refuses-at-start-up)).
 
 ## Actions as arguments
 
@@ -598,10 +618,8 @@ An operator is also recursive when the configuration replaces it with one that
 calls it, as `CONSTANT Op <- B` does with
 `B(n) == IF n = 0 THEN 1 ELSE Op(n - 1)`. The same rules apply to it.
 
-Temporal bodies, runtime effects such as `PrintT`, action composition
-(`\cdot`), a recursive operator defined in a `LET`, and one from an `INSTANCE`
-with substitutions refuse. The message names
-the operator and gives its position. An evaluation error inside an atom refuses
+Temporal bodies, runtime effects such as `PrintT` and action composition
+(`\cdot`) refuse. The message names the operator and gives its position. An evaluation error inside an atom refuses
 with the error and the position of the atom.
 
 ## Finite local recursive functions
@@ -619,8 +637,7 @@ With `PermSeqsScope-2-Bad.cfg` it checks `[]<>(~done)` and reports a temporal
 violation with a validated word.
 
 The body and domains must be pure state expressions. Primed, action or temporal
-captures, configured recursive actuals, higher-order or opaque forwarding,
-native effects, infinite or opaque domains and exhausted bounds refuse. A
+captures, configured recursive actuals, native effects, infinite or opaque domains and exhausted bounds refuse. A
 configured target whose body builds a local recursive function also refuses.
 A recursive result cannot supply a temporal quantifier domain, because dive
 treats it as state-dependent. A recursive function gives no successor cover for

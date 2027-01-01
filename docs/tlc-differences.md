@@ -1593,10 +1593,9 @@ output without the requested fairness
 
 Temporal checking accepts `Len`, `Head` and `Cardinality` as operator arguments
 in pure constant and state predicates: TLC and dive both report exit 13 for
-`Use(F(_)) == []<>F(x); Live == Use(Head)` with `x=<<FALSE>>`. Known user
-operators passed as formals keep their caller scope and are inspected even when
-unused. Configured, opaque, effectful, native, recursive and higher-order
-targets refuse. Captured concrete values, such as
+`Use(F(_)) == []<>F(x); Live == Use(Head)` with `x=<<FALSE>>`. Operators
+passed as formals keep their caller scope and are inspected even when unused.
+One with an effect refuses. Captured concrete values, such as
 `<<[tag |-> "ok", vals |-> {a,b}], <<1,2>>>>` and configured string, model and
 set constants, are supported within the existing 50,000 and 128 bounds; opaque
 or cached providers, invalid namespaces and effects refuse. Rust callers must
@@ -2026,6 +2025,15 @@ TLC also refuses `~(\A i \in {} : []TRUE)` with 2214. This is a limit of TLC:
 nothing is in `{}`, so the `\A` is true, its negation is false, and every
 behavior violates the property. dive reports that violation in both profiles.
 TLC does the same for the equivalent `\E i \in {} : []TRUE`.
+
+TLC evaluates a part of a temporal formula at start-up when it takes the part
+for a constant. It misses a variable that only an operator argument reads: in
+`<>(Sum2(LAMBDA a : a * x, {1, 5}) = 6)`, where a recursive operator in a `LET`
+of `Sum2` applies the argument, or in `<>(Ap(Op, 2) = 3)`, where the
+configuration replaces `Op` with an operator that reads `x`. TLC then stops with
+"the identifier x is either undefined or not an operator" and exit 151, or with
+exit 255 from a library operator such as `FoldSet`. dive evaluates such a part
+in each state, also with `--compat=tlc`.
 
 ## D-050: One value per LET-bound draw
 

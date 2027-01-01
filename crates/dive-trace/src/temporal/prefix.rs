@@ -472,7 +472,11 @@ impl Word<'_> {
             {
                 return self.prefix_atom(expr, scope, depth);
             }
-            let (def, called) = self.parameter_call(scope, *local, args, depth + 1, &mut 0)?;
+            let Some((def, called)) =
+                self.parameter_call(expr, scope, *local, args, depth + 1, &mut 0)?
+            else {
+                return self.prefix_atom(expr, scope, depth);
+            };
             let body = self.model.ir.def(def).body;
             return self.under(true, |cx| cx.prefix(body, &called, depth + 1));
         }

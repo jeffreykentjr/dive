@@ -1075,7 +1075,8 @@ fn final_temporal_mode_preserves_safety_stops_and_refuses_incomplete_options() {
         supported["counterexample"]["states"][0]["values"]["x"],
         false
     );
-    // A genuinely temporal recursive operator actual stays a named refusal.
+    // A recursive operator is passed on and evaluated; this one never ends for
+    // FALSE, which is a named refusal.
     let higher = temp_file(
         "HigherTemporal.tla",
         "---- MODULE HigherTemporal ----\nVARIABLE x\nInit == x = FALSE\nNext == x' = ~x\nRECURSIVE T(_)\nT(p) == IF p THEN p ELSE T(p)\nH(F(_),p) == F(p)\nP == []<>H(T,x)\n====\n",
@@ -1100,7 +1101,10 @@ fn final_temporal_mode_preserves_safety_stops_and_refuses_incomplete_options() {
     assert!(rejected["counterexample"].is_null());
     assert!(rejected["statistics"].is_null());
     let message = rejected["message"].to_string();
-    assert!(message.contains("the recursive operator `T`"), "{rejected}");
+    assert!(
+        message.contains("nested more than 400 levels deep (recursion at line 6"),
+        "{rejected}"
+    );
 }
 
 #[test]

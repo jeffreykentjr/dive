@@ -195,11 +195,15 @@ fn unsupported_planning_never_executes_effects_or_guesses_a_scope() {
         model.take_output().is_empty(),
         "known forwarding must not print"
     );
-    for (name, reason) in [
-        ("Effect", "effects"),
-        ("Read", "TLCGet"),
-        ("Higher", "recursive"),
-    ] {
+    // A recursive operator that is passed on is evaluated whole.
+    let higher = lower(&model, &pred(&model, "Higher"), Limits::default()).expect("Higher");
+    let tableau = compile(&higher.formula, Limits::default()).expect("tableau");
+    assert!(accepts(&model, &higher, &tableau, &[Value::Bool(true)], 0));
+    assert!(
+        model.take_output().is_empty(),
+        "planning printed for Higher"
+    );
+    for (name, reason) in [("Effect", "effects"), ("Read", "TLCGet")] {
         let error = lower(&model, &pred(&model, name), Limits::default()).expect_err(name);
         assert_eq!(error.code(), "DIVE-L0020");
         let crate::plan::PlanningError::Unsupported(r) = &error else {
@@ -553,9 +557,8 @@ fn selectseq_callback_truth_and_capability_boundaries() {
             true,
             true,
         ),
-        ("LAMBDA y: y \\in Seq({x})", false, false),
         ("LAMBDA y: PrintT(y)", false, false),
-        ("LAMBDA y: ToString(y)=\"0\"", false, false),
+        ("LAMBDA y: ToString(y)=\"0\"", true, true),
         ("LAMBDA y: ENABLED (x'=y)", false, false),
         ("LAMBDA y: RandomElement({TRUE,FALSE})", false, false),
         (
@@ -719,7 +722,7 @@ fn selectseq_manual_prebound_atom_reports_the_callback_evaluation_error() {
 
 #[test]
 fn callback_source_failure_keeps_inner_cause_and_outer_request() {
-    let source = "---- MODULE InnerCause ----\nEXTENDS Naturals, Sequences\nVARIABLE x\nInit==x=0\nNext==x'=x\nLeaf==Nat\nAlias==Leaf\nKeep(v)==v \\in Alias\nP == [] (SelectSeq(<<x>>, Keep) = <<x>>)\n====\n";
+    let source = "---- MODULE InnerCause ----\nEXTENDS Naturals, Sequences, TLC\nVARIABLE x\nInit==x=0\nNext==x'=x\nLeaf==PrintT(1)\nAlias==Leaf\nKeep(v)==Alias\nP == [] (SelectSeq(<<x>>, Keep) = <<x>>)\n====\n";
     let analysis =
         dive_sema::analyze_source("InnerCause.tla", source, &dive_sema::Options::default());
     assert!(
@@ -738,20 +741,44 @@ fn callback_source_failure_keeps_inner_cause_and_outer_request() {
     ] {
         let model = dive_model::bind(ir.clone(), &config, &options).expect("bind");
         let request = pred(&model, "P");
-        let leaf = ir.def(ir.root_def("Leaf").expect("Leaf")).body;
+        let cause = ir.def(ir.root_def("Keep").expect("Keep")).body;
         let error = lower(&model, &request, Limits::default()).expect_err("same refusal");
         assert_eq!(error.code(), "DIVE-L0020");
         let crate::plan::PlanningError::Unsupported(refusal) = error else {
             panic!("unsupported callback")
         };
-        assert_eq!(refusal.cause.expr, leaf);
-        assert_eq!(refusal.cause.origin, ir.node(leaf).origin);
-        assert_eq!(refusal.cause.location, model.evaluator.location(leaf));
+        assert_eq!(refusal.cause.expr, cause);
+        assert_eq!(refusal.cause.origin, ir.node(cause).origin);
+        assert_eq!(refusal.cause.location, model.evaluator.location(cause));
         assert_eq!(refusal.request.expr, request.expr);
         assert_eq!(
             refusal.detail,
-            "unsupported: SelectSeq effect/provider/native callback"
+            "unsupported: effects in finite binding preflight"
         );
         assert_eq!(model.take_output(), Vec::<String>::new());
+    }
+}
+
+/// Only the operator given to `FoldSet` reads the argument, and no child
+/// expression shows it.
+#[test]
+fn an_atom_has_the_level_of_what_its_operator_arguments_read() {
+    let model = bound(
+        "---- MODULE OperatorLevel ----\nEXTENDS Integers, FiniteSetsExt\nVARIABLE x\nInit==x=0\nNext==x'=x\nD(a)==FoldSet(LAMBDA u, v : u + v + a, 0, {1, 5}) = 10\nState==D(x)\nAction==D(x')\n====\n",
+        "INIT Init\nNEXT Next\n",
+    );
+    for (name, kind) in [("State", AtomKind::State), ("Action", AtomKind::Action)] {
+        let call = pred(&model, name);
+        let (scope, def) = model
+            .evaluator
+            .scope_call(&call.scope, call.expr)
+            .expect("call");
+        let body = Pred::new(model.ir.def(def).body, scope);
+        let plan = lower(&model, &body, Limits::default()).expect("plan");
+        assert_eq!(
+            plan.atoms.iter().map(|atom| atom.kind).collect::<Vec<_>>(),
+            [kind],
+            "{name}"
+        );
     }
 }

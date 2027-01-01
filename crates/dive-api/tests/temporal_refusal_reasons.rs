@@ -75,7 +75,7 @@ fn registers_are_named() {
 
 #[test]
 fn recursion_in_a_let_is_named() {
-    let body = "A(n) == LET RECURSIVE B(_)\n            B(k) == IF k = 0 THEN x' = 0 ELSE B(k - 1)\n\
+    let body = "A(n) == LET RECURSIVE B(_)\n            B(k) == IF k = 0 THEN ENABLED (x' = 5) /\\ x' = 0 ELSE B(k - 1)\n\
                 \x20       IN B(n)\nSpec == Init /\\ [][Next]_x /\\ WF_x(A(x))";
     refuses(
         "let",
@@ -89,14 +89,14 @@ fn recursion_in_a_let_is_named() {
 #[test]
 fn recursion_from_an_instance_is_named() {
     let body = "---- MODULE Inner ----\nEXTENDS Integers\nVARIABLE v\nRECURSIVE A(_)\n\
-                A(k) == IF k = 0 THEN v' = 0 ELSE A(k - 1)\n====\nI == INSTANCE Inner WITH v <- x\n\
+                A(k) == IF k = 0 THEN ENABLED (v' = 5) /\\ v' = 0 ELSE A(k - 1)\n====\nI == INSTANCE Inner WITH v <- x\n\
                 Spec == Init /\\ [][Next]_x /\\ WF_x(I!A(x))";
     refuses(
         "instance",
         body,
         "",
-        &["the recursive operator `A` from an INSTANCE"],
-        Some(10),
+        &["ENABLED outside the Boolean spine"],
+        Some(12),
     );
 }
 
@@ -114,7 +114,7 @@ fn action_composition_is_named() {
 
 #[test]
 fn a_recursive_action_passed_as_an_operator_is_named() {
-    let body = "Do(F(_), v) == F(v)\nRECURSIVE A(_)\nA(k) == IF k = 0 THEN x' = 0 ELSE A(k - 1)\n\
+    let body = "Do(F(_), v) == F(v)\nRECURSIVE A(_)\nA(k) == IF k = 0 THEN ENABLED (x' = 5) /\\ x' = 0 ELSE A(k - 1)\n\
                 Spec == Init /\\ [][Next]_x /\\ WF_x(Do(A, x))";
     refuses(
         "argument",

@@ -91,9 +91,7 @@ fn retained_operator_formals_match_independent_words_and_closing_edges() {
     }
 }
 
-#[test]
-fn unused_opaque_effect_recursive_and_native_operators_do_not_gain_purity() {
-    let source = r"---- MODULE NegativeOperators ----
+const UNUSED_OPERATORS: &str = r"---- MODULE NegativeOperators ----
 EXTENDS TLC
 VARIABLE x
 Init==x=FALSE
@@ -109,22 +107,32 @@ Recursive==Unused(Loop)
 Native==Unused(PrintT)
 ====
 ";
-    let ir = input(source);
+
+#[test]
+fn an_unused_operator_with_an_effect_does_not_gain_purity() {
+    let ir = input(UNUSED_OPERATORS);
     let cfg = dive_config::parse("INIT Init\nNEXT Next\n")
         .into_config()
         .expect("cfg");
     for options in [BindOptions::tlc(), BindOptions::dive()] {
         let model = dive_model::bind(ir.clone(), &cfg, &options).expect("model");
         let states: Vec<dive_trace::State> = vec![Arc::from([Some(false.into())])];
-        for name in ["Effect", "Recursive", "Native"] {
+        // TLC answers `Recursive` without ever applying `Loop`.
+        for (name, value) in [
+            ("Effect", None),
+            ("Recursive", Some(vec![false])),
+            ("Native", None),
+        ] {
             let d = ir.root_def(name).expect("role");
             let pred = Pred::new(ir.def(d).body, model.evaluator.scope(d).expect("scope"));
-            assert!(
-                dive_liveness::plan::lower(&model, &pred, Limits::default().formula).is_err(),
+            assert_eq!(
+                dive_liveness::plan::lower(&model, &pred, Limits::default().formula).is_ok(),
+                value.is_some(),
                 "{name}"
             );
-            assert!(
-                dive_trace::temporal::evaluate_lasso(&model, &pred, &states, 0).is_err(),
+            assert_eq!(
+                dive_trace::temporal::evaluate_lasso(&model, &pred, &states, 0).ok(),
+                value,
                 "{name}"
             );
             assert_eq!(

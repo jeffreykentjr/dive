@@ -390,7 +390,8 @@ small or full populations. See the [compact qualification](internal/survey/data/
 The 2026-10-25 comparison at `92a33e3b` reports **six agreements and one
 refusal in each profile**. The three finite evaluation-error controls now match
 the pinned classes, physical status 255, counts and depth, with fresh independent
-error-endpoint validation. `StringConcatNames` remains refused. These isolated
+error-endpoint validation. `StringConcatNames` was refused then; the
+default profile now checks it with the pinned counts. These isolated
 results add no small- or full-tier agreement; see the
 [current qualification](internal/survey/data/temporal-row-errors-qualification-2026-10-25.json).
 Select this microcorpus explicitly with

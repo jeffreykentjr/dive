@@ -82,17 +82,21 @@ fn captured_hold_fail_and_empty_callback_keep_primary_counts() {
     }
 }
 
-/// TLC reports success; Core, like the retired reference analysis, does not
-/// plan the property's runtime string creation and refuses by name.
+/// TLC reports success, and so does the default profile. With TLC's order of
+/// strings Core does not create one while it evaluates the property.
 #[test]
-fn string_only_native_name_creation_stays_a_named_refusal() {
-    assert_eq!(primary("StringConcatNames")["result"]["verdict"], "success");
-    for compat_tlc in [true, false] {
-        let report = check("StringConcatNames", compat_tlc);
-        refused::assert_refused(
-            &report.to_json(),
-            report.exit_code(),
-            "Sequences!\\o, which can create a string",
-        );
-    }
+fn a_property_that_creates_a_string_is_checked_or_refused() {
+    let expected = primary("StringConcatNames");
+    assert_eq!(expected["result"]["verdict"], "success");
+    let json = check("StringConcatNames", false).to_json();
+    let counts = &expected["result"]["counts"];
+    assert_eq!(json["verdict"], "success", "{json}");
+    assert_eq!(json["statistics"]["distinct"], counts["distinct_states"]);
+    assert_eq!(json["statistics"]["generated"], counts["states_generated"]);
+    let report = check("StringConcatNames", true);
+    refused::assert_refused(
+        &report.to_json(),
+        report.exit_code(),
+        "created a name outside the proved startup domain",
+    );
 }

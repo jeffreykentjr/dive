@@ -724,3 +724,38 @@ P == {}(\A k \in 1..16 : (k \in active) ~> (x = ((1 \div 0) = 0)))
         "{err}"
     );
 }
+
+/// Only the operator given to `FoldSet` reads the argument, and no child
+/// expression shows it: a predicate of the step reads the next state.
+#[test]
+fn an_operator_argument_reads_a_step_that_a_name_stands_for() {
+    let model = bound(
+        "---- MODULE OperatorLevel ----\nEXTENDS Integers, FiniteSetsExt\nVARIABLE x\nInit==x=0\nNext==x'=x\n\
+         D(a)==FoldSet(LAMBDA u, v : u + v + a, 0, {1, 5}) = 10\nState==D(x)\nAction==D(x')\n\
+         G(a)==IF FoldSet(LAMBDA u, v : u + v + a, 0, {1, 5}) = 10 THEN []<>(x=2) ELSE <>[](x=0)\nStateIf==G(x)\nActionIf==G(x')\n====\n",
+        "INIT Init\nNEXT Next\n",
+    );
+    let states: Vec<State> = (0..3).map(|x| Arc::from([Some(Value::Int(x))])).collect();
+    let evaluate = |name: &str| {
+        let call = predicate(&model, name);
+        let (scope, def) = model
+            .evaluator
+            .scope_call(&call.scope, call.expr)
+            .expect("call");
+        let body = Pred::new(model.ir.def(def).body, scope);
+        evaluate_lasso(&model, &body, &states, 2)
+    };
+    for (name, expected) in [
+        ("State", [false, false, true]),
+        ("Action", [false, true, true]),
+    ] {
+        assert_eq!(evaluate(name).expect("truth"), expected, "{name}");
+    }
+    // The test of a temporal IF is a state predicate.
+    assert_eq!(evaluate("StateIf").expect("truth"), [false, false, true]);
+    let refused = evaluate("ActionIf").expect_err("refused").to_string();
+    assert!(
+        refused.contains("action-level conditional guards"),
+        "{refused}"
+    );
+}
