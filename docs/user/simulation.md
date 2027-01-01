@@ -530,8 +530,12 @@ The generator walks the Next disjunctions and bounded existential contexts in a
 seeded cyclic order and stops at the first complete candidate that passes the
 usual checks and constraints. Intervals are indexed directly, and finite sets
 already stored use their normalized members, so no step builds every successor
-to choose one. Disabled candidates and candidates outside the constraints are
-skipped. Partial assignments and errors reached are errors. Every source domain
+to choose one. A membership `x' \in S` chooses among the members of `S` in the
+same way. For a set of functions, records, tuples or subsets, each component is
+chosen by itself, so the set is not built. After a member that a later
+condition rejects, the components change in a random order, so no component
+keeps its first choice more often than another. Disabled candidates and candidates
+outside the constraints are skipped. Partial assignments and errors reached are errors. Every source domain
 of an existential binder is evaluated before its contexts, even when an earlier
 domain is empty.
 

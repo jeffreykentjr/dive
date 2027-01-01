@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- `dive simulate --generate` chooses among all members of `S` in `x' \in S`, and `--constructive-init` among those of `x \in S` in `Init`. They always took the first member, so a violation behind another one was never found. The traces of a given seed change with these two options.
+- `dive simulate --generate` can leave `v` unchanged in a conjunct `[A]_v` of `Next` also where `A` is enabled, as in `[x' = 5]_x /\ y' = 1`. It always took `A`, so it missed the states in which `v` keeps its value.
 - `dive simulate` reports an evaluation error in `Init`, an invariant or a safety property with exit 13, the name of the check, the number of the state and a validated trace to it, as in `Inv == n < 2 \/ n + "1" = 2`. It refused most of these errors with exit 3.
 - `dive simulate` no longer draws a member of an infinite set inside `ENABLED`, as in the invariant `ENABLED (\E i \in Nat : i < 0 /\ n' = i)`. One draw cannot show that `ENABLED` is false: such an invariant ended with an internal error (exit 4), and such a guard or constraint could leave out steps and end with exit 0. A run that needs the set now reports the error for it, as TLC does.
 - `dive check` accepts a recursive function `f[n \in S] == ...` as a value, as in `DOMAIN f`, `[f EXCEPT ![2] = 9]`, `Range(f)`, `f = g`, `Twice(f, x)` or `LET g == f IN g[x]`, also when a `LET` or an instance defines it. It also accepts `I!f[2]` of an instance `I`. It refused these with exit 3. An entry that has an error or no end is still refused when the whole function is used, because TLC may never evaluate it.

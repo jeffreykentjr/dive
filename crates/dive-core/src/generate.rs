@@ -8,6 +8,7 @@
 //! are saved and restored around every generator scope, so a continuation
 //! always runs with the bindings it was created under.
 
+use self::members::Members;
 use crate::Error;
 use crate::eval::{Decided, Machine, Open};
 use crate::handle::Handle;
@@ -16,6 +17,7 @@ use crate::plan::{Bind, Code, G, GNode, Node, P, Raw, Unch};
 mod composition;
 mod constructive;
 mod framed_choices;
+mod members;
 
 const NONE: u32 = u32::MAX;
 
@@ -388,21 +390,21 @@ impl Machine {
     }
 
     /// Runs `step`, which binds an element and continues the action, for each
-    /// element of `c`, a cursor over `set`. An element and the continuation's
+    /// element of `c`, the members of `set`. An element and the continuation's
     /// transients are freed once it returns: an `Init` over a large set would
     /// otherwise hold every candidate state until the level ends. Only when no
     /// thunk was forced to a transient meanwhile, whose slot may hold a value
     /// built after the mark; the cursor's own state predates the mark.
     fn each_choice(
         &mut self,
-        c: &mut crate::heap::Cursor,
+        c: &mut Members,
         set: Handle,
         mut step: impl FnMut(&mut Self, Handle) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let mut decided: Option<Decided> = None;
         loop {
             let before = self.heap.mark();
-            let Some(e) = self.work_next(c)? else {
+            let Some(e) = self.next_member(c)? else {
                 return self.chosen(Ok(decided.is_none()));
             };
             let forced = self.thunk_mark();
@@ -1312,6 +1314,12 @@ impl Machine {
             }
             GNode::Unchanged(_) => self.unchanged(code, g, 0, acts, sink),
             GNode::StepBox { action, .. } => {
+                // Constructive generation can choose the stuttering step also
+                // where the action is enabled.
+                if sink.constructive() && sink.generation_index(2)? == 1 {
+                    self.unchanged(code, g, 0, acts, sink)?;
+                    return self.gen_node(code, *action, acts, sink);
+                }
                 self.gen_node(code, *action, acts, sink)?;
                 self.unchanged(code, g, 0, acts, sink)
             }
@@ -1540,8 +1548,8 @@ impl Machine {
         {
             // A proven `SUBSET F` rewrite streams the subsets of `F`: they
             // are the filter's elements, in its order.
-            if let Some((mut c, base)) = self.subset_cursor(code, *subset)? {
-                return self.each_in(&mut c, base, code, var, acts, sink);
+            if let Some((c, base)) = self.subset_cursor(code, *subset)? {
+                return self.each_in(c, base, code, var, acts, sink);
             }
             // Enumerated without normalizing, so that a symbolic domain's
             // candidates are built one at a time.
@@ -1554,7 +1562,8 @@ impl Machine {
                 return self.each_written(code, var, s, acts, sink);
             }
             let path = self.path_mark();
-            let mut c = self.bound_cursor(dom)?;
+            let c = self.bound_cursor(dom)?;
+            let mut c = self.members(c, sink)?;
             let mark = self.save(bind.slots.iter().copied());
             // A rejected candidate is freed too, as in `Machine::filter`.
             let r = self.each_choice(&mut c, dom, |m, e| {
@@ -1604,7 +1613,7 @@ impl Machine {
         {
             self.restrict_function_choices(code, var, acts, &mut c)?;
         }
-        self.each_in(&mut c, s, code, var, acts, sink)
+        self.each_in(c, s, code, var, acts, sink)
     }
 
     /// `x' \in S` over an infinite `S`: one drawn member under a sampler,
@@ -1638,28 +1647,30 @@ impl Machine {
         acts: u32,
         sink: &mut dyn Sink,
     ) -> Result<(), Error> {
-        let (mut c, set) = match self.written(s) {
+        let (c, set) = match self.written(s) {
             Some(elems) => {
                 let set = self.heap.set_sorted(&elems);
                 (self.heap.cursor(set)?, set)
             }
             None => (self.work_cursor(s)?, s),
         };
-        self.each_in(&mut c, set, code, var, acts, sink)
+        self.each_in(c, set, code, var, acts, sink)
     }
 
     /// Binds `var` to each element of `c`, a cursor over `set`, in turn and
-    /// runs the continuation.
+    /// runs the continuation. Constructive generation takes the elements in a
+    /// seeded order.
     fn each_in(
         &mut self,
-        c: &mut crate::heap::Cursor,
+        c: crate::heap::Cursor,
         set: Handle,
         code: &Code,
         var: u16,
         acts: u32,
         sink: &mut dyn Sink,
     ) -> Result<(), Error> {
-        self.each_choice(c, set, |m, e| {
+        let mut c = self.members(c, sink)?;
+        self.each_choice(&mut c, set, |m, e| {
             m.bind_var(var, e);
             let r = m.cont(code, acts, sink);
             m.unbind_var(var);
@@ -1711,8 +1722,8 @@ impl Machine {
             Err(error) if error.kind() == crate::ErrorKind::Unsupported => {}
             Err(error) => return Err(error),
         }
-        let mut c = self.work_cursor(s)?;
-        self.each_in(&mut c, s, code, var, acts, sink)
+        let c = self.work_cursor(s)?;
+        self.each_in(c, s, code, var, acts, sink)
     }
 
     fn finite_elems(&mut self, h: Handle) -> Result<Vec<Handle>, Error> {

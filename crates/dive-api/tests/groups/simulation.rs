@@ -11,6 +11,8 @@ mod refused;
 
 #[path = "../dfid.rs"]
 mod dfid;
+#[path = "../generate_membership.rs"]
+mod generate_membership;
 #[path = "../generation.rs"]
 mod generation;
 #[path = "../mode_budgets.rs"]

@@ -8,7 +8,7 @@ use crate::node::Kind;
 use crate::plan::{Bind, Code, G};
 use crate::{Error, Handle};
 
-struct IndexOrder {
+pub(super) struct IndexOrder {
     len: u64,
     start: u64,
     index: u64,
@@ -17,7 +17,7 @@ struct IndexOrder {
 }
 
 impl IndexOrder {
-    fn new(len: u64, sink: &mut dyn Sink) -> Result<Self, Error> {
+    pub(super) fn new(len: u64, sink: &mut dyn Sink) -> Result<Self, Error> {
         let start = if len == 0 { 0 } else { draw(len, sink)? };
         let stride = if len <= 1 {
             1
@@ -34,12 +34,12 @@ impl IndexOrder {
         })
     }
 
-    fn current(&self) -> Option<u64> {
+    pub(super) fn current(&self) -> Option<u64> {
         (self.remaining != 0).then_some(self.index)
     }
 
     #[allow(clippy::cast_possible_truncation, reason = "modulus is a positive u64")]
-    fn advance(&mut self) -> bool {
+    pub(super) fn advance(&mut self) -> bool {
         self.remaining = self.remaining.saturating_sub(1);
         if self.remaining == 0 {
             self.index = self.start;
@@ -50,6 +50,17 @@ impl IndexOrder {
             ((u128::from(self.index) + u128::from(self.stride)) % u128::from(self.len)) as u64;
         true
     }
+}
+
+/// The numbers below `len` in a random order.
+pub(super) fn shuffled(len: usize, sink: &mut dyn Sink) -> Result<Vec<usize>, Error> {
+    let mut order: Vec<usize> = (0..len).collect();
+    for last in (1..len).rev() {
+        let at = usize::try_from(draw(last as u64 + 1, sink)?)
+            .map_err(|_| Error::unsupported("constructive component order"))?;
+        order.swap(last, at);
+    }
+    Ok(order)
 }
 
 fn draw(len: u64, sink: &mut dyn Sink) -> Result<u64, Error> {
@@ -70,7 +81,7 @@ fn gcd(mut a: u64, mut b: u64) -> u64 {
 }
 
 #[derive(Clone, Copy)]
-enum Domain {
+pub(super) enum Domain {
     Stored {
         set: Handle,
         len: u64,
@@ -87,7 +98,7 @@ enum Domain {
 }
 
 impl Domain {
-    fn len(self) -> u64 {
+    pub(super) fn len(self) -> u64 {
         match self {
             Self::Stored { len, .. }
             | Self::Interval { len, .. }
@@ -95,7 +106,7 @@ impl Domain {
         }
     }
 
-    fn at(self, machine: &mut Machine, index: u64) -> Result<Handle, Error> {
+    pub(super) fn at(self, machine: &mut Machine, index: u64) -> Result<Handle, Error> {
         match self {
             Self::Stored { set, len } if index < len => usize::try_from(index)
                 .ok()
