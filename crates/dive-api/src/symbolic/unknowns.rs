@@ -151,6 +151,21 @@ pub(super) fn merged(m: &dive_model::Model, specification: Option<&str>) -> Merg
     merged
 }
 
+/// Whether Core would answer an `ENABLED` of the configured properties or of
+/// the behavior `specification` otherwise than TLC: one that reads the next
+/// state through the name of a `LET` around it, in an instance that renames a
+/// variable. TLC reads the `v'` of that name as the variable the instance binds
+/// `v` to. Core's planner enters the `LET` first, which leaves it the
+/// instance's own.
+pub(crate) fn names_step(m: &dive_model::Model, specification: Option<&str>) -> bool {
+    let (walk, asked, endless) = questions(m, specification);
+    asked.into_iter().any(|(e, _, at)| {
+        matches!(m.ir.expr(e), Expr::Enabled(_))
+            && walk.renames(at)
+            && (endless || walk.named_step(e, at))
+    })
+}
+
 /// Each `ENABLED`, `WF` and `SF` of the configured properties and of the
 /// behavior `specification`, with its action and its instance, and whether
 /// some may be missing.
@@ -345,7 +360,7 @@ impl Walk<'_> {
             }
         }
         let outside = |place: &Place| !self.only_in(*place, (asked, at));
-        let brought = self.given_around(asked, at, outside);
+        let brought = self.given_around(asked, at, true, outside);
         let safe = !named
             || brought.is_empty()
             || !self.mixes(asked, at)
@@ -452,61 +467,157 @@ impl Walk<'_> {
     }
 
     /// Whether a `LET` written around the question `asked`, in an instance
-    /// that renames a variable, gives a name to a state value that reads a
-    /// variable while the question, an action named around it or an operator
-    /// passed to it primes a name, as in
+    /// that renames a variable, gives a name to a value that TLC can read as
+    /// something else. Safe are
+    /// - a value that reads the next state of variables only, where the
+    ///   instance just renames its variables, no name is primed, no argument
+    ///   reads the next state, and the question primes none of the same
+    ///   variables itself ([`Self::steps_apart`]),
+    /// - a value that primes only names, and
+    /// - a value in the current state that is constant, or beside which no name
+    ///   is primed ([`Self::named_state`]).
+    ///
+    /// None of them may apply an operator given to it where a next state is
+    /// read. A `LET` around a call is not one, since what the call passes
+    /// reaches the question as an argument, unless it passes an operator that
+    /// reads a name.
+    fn named_step(&self, asked: ExprId, at: usize) -> bool {
+        if self.named_state(asked, at) {
+            return true;
+        }
+        // Whether what comes from outside reads the next state.
+        let given = |lets| {
+            let given = self.given_around(asked, at, lets, |_| true);
+            given.iter().any(|(e, at)| self.primed(*e, *at))
+        };
+        let (passed, argued) = (given(true), given(false));
+        let own = (!argued).then(|| self.steps_apart(asked, at)).flatten();
+        // `apart`: whether a value that reads the next state is accepted.
+        let steps = |d: &DefId, at: usize, mixes: bool, apart: bool| {
+            let body = self.ir.def(*d).body;
+            let reaches = |found: fn(&Expr) -> bool| super::temporal::reaches(self.ir, body, found);
+            let primed = self.primed(body, at);
+            let named = primed && !apart && self.primes(body, at) != (true, false);
+            named || (mixes || primed || passed) && reaches(names_an_operator)
+        };
+        let mut seen = HashSet::new();
+        // With what the question and the values around it prime so far, and
+        // whether a value that reads the next state was accepted.
+        let mut pending = vec![((asked, at), self.primes(asked, at), false)];
+        while let Some((place, (mut name, mut variable), mut accepted)) = pending.pop() {
+            if !seen.insert((place, name, variable, accepted)) {
+                continue;
+            }
+            if let Expr::Let { defs, .. } = self.ir.expr(place.0) {
+                let (_, here) = place;
+                for d in defs {
+                    let primes = self.primes(self.ir.def(*d).body, here);
+                    (name, variable) = (name || primes.0, variable || primes.1);
+                }
+                let renames = self.renames(here);
+                let values = defs.iter().filter(|d| self.ir.def(**d).params.is_empty());
+                for d in values {
+                    if !renames {
+                        break;
+                    }
+                    let body = self.ir.def(*d).body;
+                    let apart = !name
+                        && self.primed(body, here)
+                        && self.renames_only(here)
+                        && own.as_ref().is_some_and(|own| {
+                            let value = self.steps_apart(body, here);
+                            value.is_some_and(|value| own.is_disjoint(&value))
+                        });
+                    if steps(d, here, name && variable, apart) {
+                        return true;
+                    }
+                    accepted |= apart;
+                }
+            }
+            if accepted && name {
+                return true;
+            }
+            for &(reader, at) in self.readers.get(&place).into_iter().flatten() {
+                if self.holds(reader, place.0) {
+                    pending.push(((reader, at), (name, variable), accepted));
+                } else if let Some(primes) = self.passes_a_name(reader, at) {
+                    let both = (name || primes.0, variable || primes.1);
+                    pending.push(((reader, at), both, accepted));
+                }
+            }
+        }
+        false
+    }
+
+    /// Whether a `LET` around the question `asked`, in an instance that renames
+    /// a variable, gives a name to a state value that is not constant, while
+    /// the question primes a name, as in
     /// `LET s == v IN ENABLED (s' = 0 /\ v' = 1)`. TLC reads that `s'` as the
-    /// variable the instance binds `v` to. Which name is primed is not looked
-    /// at, so `LET s == v IN ENABLED (s' = 0)` counts too. `LET s == p` for a
-    /// parameter `p` does not, nor does a `LET` around a call unless the call
-    /// passes an operator that reads a name: these are arguments.
+    /// variable the instance binds `v` to, whatever that is. A `LET` around a
+    /// call counts too if the call passes an operator or enters an instance that
+    /// binds one. One that passes values alone gives them to names of their
+    /// own, which TLC reads as the instance's. The question includes all that is given to a name around
+    /// it: which name is primed, and whether it stands for that value, is not
+    /// looked at.
     fn named_state(&self, asked: ExprId, at: usize) -> bool {
-        let mut read = vec![(asked, at)];
-        let mut entered = Vec::new();
-        let mut name = false;
+        let mut state = false;
         let mut seen = HashSet::new();
         let mut pending = vec![(asked, at)];
         while let Some(place) = pending.pop() {
+            if state {
+                break;
+            }
             if !seen.insert(place) {
                 continue;
             }
             let (e, here) = place;
-            if let Expr::Let { defs, .. } = self.ir.expr(e) {
-                for d in defs {
+            if let Expr::Let { defs, .. } = self.ir.expr(e)
+                && self.renames(here)
+            {
+                state = defs.iter().any(|d| {
                     let def = self.ir.def(*d);
-                    read.push((def.body, here));
-                    if def.params.is_empty()
-                        && self.renames(here)
+                    def.params.is_empty()
                         && !self.primed(def.body, here)
-                        && super::temporal::reaches(self.ir, def.body, reads_a_variable)
-                    {
-                        entered.push(here);
-                    }
-                }
+                        && self.follows(def.body, here, |node, _| {
+                            reads_a_variable(node) || names(node)
+                        })
+                });
             }
-            for &(reader, at) in self.readers.get(&place).into_iter().flatten() {
-                if self.holds(reader, e) {
-                    pending.push((reader, at));
-                } else if let Some(primes) = self.passes_a_name(reader, at) {
-                    name |= primes.0;
-                    pending.push((reader, at));
-                }
-            }
+            let readers = self.readers.get(&place).into_iter().flatten();
+            pending.extend(readers.filter(|(reader, _)| {
+                self.holds(*reader, e) || self.gives_an_operator(*reader, e)
+            }));
         }
-        !entered.is_empty()
-            && (name
-                || read.iter().any(|&(e, at)| {
-                    self.primes(e, at).0
-                        || entered
-                            .iter()
-                            .any(|&here| self.primes_a_binding(e, at, here))
-                }))
+        state
+            && (self.primes_a_name(asked, at)
+                || self
+                    .given_around(asked, at, true, |_| true)
+                    .iter()
+                    .any(|(e, at)| self.primes_a_name(*e, *at)))
     }
 
-    /// Whether `e` primes a variable that an instance entered from inside
-    /// `around` binds to something that reads a name, as `N(s)!Set` does with
-    /// `N(p) == INSTANCE M WITH u <- p` and `Set == u' = 0`.
-    fn primes_a_binding(&self, e: ExprId, at: usize, around: usize) -> bool {
+    /// Whether the call `reader` of a definition with the body `body` gives it
+    /// an operator: as an argument, or by an instance that binds one.
+    fn gives_an_operator(&self, reader: ExprId, body: ExprId) -> bool {
+        let given = |arg: &Arg| matches!(arg, Arg::Op { .. });
+        matches!(self.ir.expr(reader), Expr::Apply { args, .. } if args.iter().any(given))
+            || matches!(self.ir.expr(body), Expr::Subst { bindings, .. }
+                if bindings.iter().any(|binding| given(&binding.value)))
+    }
+
+    /// Whether `e` primes a local name or an operator given to it, also where
+    /// an instance binds a primed declaration to one, as `N(s)!Set` does with
+    /// `N(p) == INSTANCE M WITH u <- p` and `Set == u' = 0`. True where that
+    /// cannot be told.
+    fn primes_a_name(&self, e: ExprId, at: usize) -> bool {
+        self.primes(e, at).0 || self.follows(e, at, |node, primed| primed && names(node))
+    }
+
+    /// Whether `found` accepts something that evaluating `e` reads, given
+    /// whether it is read in the next state. A declaration that an instance
+    /// binds is given to `found`, and read as what it is bound to. True if an
+    /// instance was not entered.
+    fn follows(&self, e: ExprId, at: usize, found: impl Fn(&Expr, bool) -> bool) -> bool {
         let mut seen = HashSet::new();
         let mut pending = vec![(e, at, false)];
         while let Some((e, here, primed)) = pending.pop() {
@@ -514,27 +625,62 @@ impl Walk<'_> {
                 continue;
             }
             let node = self.ir.expr(e);
+            let inside = self.numbers.get(&(e, here)).copied();
+            if inside.is_none() && matches!(node, Expr::Subst { .. }) {
+                return true;
+            }
+            if found(node, primed) {
+                return true;
+            }
             if let Expr::SubstRef { decl, primed: own } = node
-                && (*own || primed)
-                && let Some((found, value, outer)) = self.binding(*decl, here)
-                && self.within(found, here, around)
+                && let Some((_, value, outer)) = self.binding(*decl, here)
             {
                 match value {
-                    Arg::Expr { expr, .. } => {
-                        if super::temporal::reaches(self.ir, *expr, names) {
-                            return true;
-                        }
-                        pending.push((*expr, outer, true));
-                    }
+                    Arg::Expr { expr, .. } => pending.push((*expr, outer, *own || primed)),
                     Arg::Op { .. } => return true,
                 }
+                continue;
             }
-            let inside = self.numbers.get(&(e, here)).copied();
             self.reads(e, here, inside, &mut |e, at, next| {
                 pending.push((e, at, primed || next));
             });
         }
         false
+    }
+
+    /// The variables of the root module that `e` primes. `None` if it primes a
+    /// name, enters an instance, asks about enabledness itself (apart from
+    /// being such a question) or primes anything that is no such variable.
+    fn steps_apart(&self, e: ExprId, at: usize) -> Option<BTreeSet<VarId>> {
+        if self.primes(e, at).0 {
+            return None;
+        }
+        let mut found = BTreeSet::new();
+        let mut seen = HashSet::new();
+        let mut pending = vec![(e, at, false)];
+        while let Some((read, here, primed)) = pending.pop() {
+            if !seen.insert((read, here, primed)) {
+                continue;
+            }
+            let node = self.ir.expr(read);
+            match node {
+                Expr::Subst { .. } => return None,
+                Expr::Enabled(_) | Expr::Wf { .. } | Expr::Sf { .. } if read != e => return None,
+                Expr::Var { var, primed: own } if *own || primed => {
+                    found.insert(*var);
+                }
+                Expr::SubstRef { decl, primed: own }
+                    if (*own || primed) && self.ir.decl(*decl).variable =>
+                {
+                    found.insert(self.root_variable(*decl, here)?);
+                }
+                _ => {}
+            }
+            self.reads(read, here, None, &mut |e, at, next| {
+                pending.push((e, at, primed || next));
+            });
+        }
+        Some(found)
     }
 
     /// Whether an operator that `e` passes primes a local name, and whether it
@@ -556,6 +702,53 @@ impl Walk<'_> {
             .map(|(body, at)| self.primes(body, at))
             .map(|(name, variable)| (name, name || variable))
             .reduce(|one, other| (one.0 || other.0, one.1 || other.1))
+    }
+
+    /// Whether the instance `at` binds its variables to different variables of
+    /// the root module, by their names or by definitions that are one.
+    fn renames_only(&self, at: usize) -> bool {
+        let Some(instance) = at.checked_sub(1).and_then(|i| self.instances.get(i)) else {
+            return true;
+        };
+        let Expr::Subst { bindings, .. } = self.ir.expr(instance.subst) else {
+            return false;
+        };
+        let mut found = HashSet::new();
+        bindings
+            .iter()
+            .filter(|binding| self.ir.decl(binding.decl).variable)
+            .all(|binding| {
+                self.root_variable(binding.decl, at)
+                    .is_some_and(|var| found.insert(var))
+            })
+    }
+
+    /// The variable of the root module that `decl` is in the instance `at`.
+    fn root_variable(&self, decl: DeclId, at: usize) -> Option<VarId> {
+        let (mut decl, mut at) = (decl, at);
+        while let Some((_, value, outer)) = self.binding(decl, at) {
+            let Arg::Expr { expr, .. } = value else {
+                return None;
+            };
+            let mut read = (*expr, outer);
+            let mut seen = HashSet::new();
+            while let Expr::Def(d) = self.ir.expr(read.0) {
+                let bodies: BTreeSet<Place> = self.bodies(*d, read.1).into_iter().collect();
+                if bodies.len() != 1 || !seen.insert(read) {
+                    return None;
+                }
+                read = bodies.into_iter().next()?;
+            }
+            match self.ir.expr(read.0) {
+                Expr::Var { var, primed: false } => return Some(*var),
+                Expr::SubstRef {
+                    decl: next,
+                    primed: false,
+                } => (decl, at) = (*next, read.1),
+                _ => return None,
+            }
+        }
+        self.ir.decl(decl).var
     }
 
     /// Whether `e` is written in `outer`: as an operand, or as what a `LET`
@@ -608,15 +801,16 @@ impl Walk<'_> {
     /// What a local name inside the question `asked` can stand for that was
     /// written outside it, or that it gives to an operator it is passed.
     fn brought(&self, asked: ExprId, at: usize) -> Vec<Place> {
-        self.given_around(asked, at, |_| true)
+        self.given_around(asked, at, true, |_| true)
     }
 
-    /// What the places around `asked` give a name to, and the applications in
-    /// [`Self::unfollowed`] that `counts`.
+    /// What the places around `asked` give a name to, a `LET` only with `lets`,
+    /// and the applications in [`Self::unfollowed`] that `counts`.
     fn given_around(
         &self,
         asked: ExprId,
         at: usize,
+        lets: bool,
         counts: impl Fn(&Place) -> bool,
     ) -> Vec<Place> {
         let unfollowed = self.unfollowed.iter().filter(|place| counts(place));
@@ -626,7 +820,9 @@ impl Walk<'_> {
         while let Some(place) = pending.pop() {
             for reader in self.readers.get(&place).into_iter().flatten() {
                 if seen.insert(*reader) {
-                    brought.extend(self.given(reader.0, reader.1));
+                    if lets || !matches!(self.ir.expr(reader.0), Expr::Let { .. }) {
+                        brought.extend(self.given(reader.0, reader.1));
+                    }
                     pending.push(*reader);
                 }
             }
