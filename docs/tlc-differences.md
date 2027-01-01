@@ -2759,8 +2759,10 @@ An error in a part of a temporal property or of a fairness condition, such as
 with the step where the part fails. TLC's behavior can end one state earlier,
 and its error can be another one. dive reports the error only when a property
 needs the value of that part: with `(n = 9) => <>P` and `n = 0` at the start,
-TLC reports an error in `P` and dive refuses by name (exit 3). `--compat=tlc`
-refuses all of these by name.
+TLC reports an error in `P` and dive refuses by name (exit 3). When the part
+fails first where no property needs it and later where one does, as in
+`(n = 1) ~> P`, dive reports the later state and TLC the first one.
+`--compat=tlc` refuses all of these by name.
 
 A specification with such an error can also have a deadlock or violate an
 invariant. With `x` in `{0, 1}` at the start, no step and the property

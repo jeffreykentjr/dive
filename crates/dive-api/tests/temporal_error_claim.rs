@@ -222,11 +222,102 @@ fn an_error_of_a_step_before_the_deciding_state_is_reported() {
     reported(&module("{a}", "WF_vars(Next)", &property), CONFIG, 4);
 }
 
+/// The part fails in every state, first where no property needs it.
+#[test]
+fn an_error_that_matters_only_in_a_later_state_is_reported() {
+    for (property, length) in [
+        ("(n = 1) ~> (@)", 2),
+        (r"[]((n = 4) => <>(@))", 5),
+        (r"[]((n = 2) => []<><<@>>_vars)", 4),
+        (r"\A i \in {9, 3} : (n = i) ~> (@)", 4),
+        // Another part than the one that fails first.
+        (r"((n = 9) ~> (@)) /\ ((n = 2) ~> (Head(<<>>) = n))", 3),
+    ] {
+        let source = module("{a}", "WF_vars(Next)", &property.replace('@', ERROR));
+        reported(&source, CONFIG, length);
+    }
+}
+
+/// The state and the path to it do not depend on the number of workers.
+#[test]
+fn a_later_error_has_one_trace_at_every_worker_count() {
+    let source = module(
+        "{a}",
+        "WF_vars(Next)",
+        &format!("(n = 1 /\\ s = {{b}}) ~> ({ERROR})"),
+    )
+    .replace(
+        "n' = n + 1 /\\ s' = s",
+        "n' \\in {n, n + 1} /\\ s' \\in {{a}, {b}, {a, b}}",
+    );
+    let trace = |workers| {
+        let (_, json) = check(&source, CONFIG, workers, false);
+        let word = &json["counterexample"];
+        assert_eq!(word["validation"], "valid", "{json}");
+        assert_eq!(word["length"], 2, "{json}");
+        word["trace"].clone()
+    };
+    let one = trace(1);
+    for workers in [2, 4, 8] {
+        assert_eq!(trace(workers), one, "{workers} workers");
+    }
+}
+
+/// The search for such a state is bounded.
+#[test]
+fn a_long_search_for_a_state_that_needs_the_part_is_refused_by_name() {
+    let source = module("{a}", "WF_vars(Next)", &format!("(n = 3000) ~> ({ERROR})"))
+        .replace("n < 5", "n < 3000");
+    for workers in [1, 4] {
+        let (exit, json) = check(&source, CONFIG, workers, false);
+        assert_eq!(exit, 3, "{json}");
+        assert!(json.to_string().contains("no property needs it"), "{json}");
+        assert!(json["counterexample"].is_null(), "{json}");
+    }
+}
+
+/// Counts subsets of `1..k`: many steps of a loop for one value.
+fn costly(k: usize) -> String {
+    format!(r"Cardinality({{t \in SUBSET (1..{k}) : Cardinality(t) = n}}) >= 0 /\ {ERROR}")
+}
+
+/// A costly part is evaluated once in each state of the paths, and what it
+/// costs counts toward the bound.
+#[test]
+fn a_costly_part_is_evaluated_once_in_each_state() {
+    let last = |n: usize, part: &str| {
+        module("{a}", "WF_vars(Next)", &format!("(n = {n}) ~> ({part})"))
+            .replace("n < 5", &format!("n < {n}"))
+            .replace("Sequences, TLC", "Sequences, FiniteSets, TLC")
+    };
+    reported(&last(60, &costly(9)), CONFIG, 61);
+    for workers in [1, 4] {
+        let (exit, json) = check(&last(400, &costly(13)), CONFIG, workers, false);
+        assert_eq!(exit, 3, "{json}");
+        assert!(json.to_string().contains("passed 1000000 steps"), "{json}");
+        assert!(json["counterexample"].is_null(), "{json}");
+    }
+}
+
+/// One state with many successors, each on a step where the part fails.
+#[test]
+fn a_step_part_is_tried_on_every_step_of_a_wide_state() {
+    let wide = |property: &str| {
+        module("{a}", "WF_vars(Next)", &property.replace('@', ERROR))
+            .replace("n' = n + 1", "n = 0 /\\ n' \\in 1..20000")
+    };
+    let (exit, json) = check(&wide(r"(n = 0 - 1) ~> []<><<@>>_vars"), CONFIG, 1, false);
+    assert_eq!(exit, 3, "{json}");
+    assert!(!json.to_string().contains("steps of evaluation"), "{json}");
+    assert!(json["counterexample"].is_null(), "{json}");
+}
+
 /// A part that no property needs is not an error of the property.
 #[test]
 fn an_error_of_a_part_that_no_property_needs_is_not_reported() {
     for property in [
         r"(n = 9) => <>((n = 2 => @) /\ n = 3)",
+        "(n = 9) ~> (@)",
         r"(n = 0) \/ <>((n = 2 => @) /\ n = 3)",
         r"<>(n = 1) \/ <>((n = 2 => @) /\ n = 3)",
         // The state the step leads to makes the property true.

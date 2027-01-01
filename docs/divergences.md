@@ -2242,7 +2242,10 @@ the state or step (`temporal-state` and `temporal-step` of
 `dive_trace::ErrorPlace`). The validator evaluates the formulas on that path in
 three-valued logic, with the failing part unknown, and accepts the claim only
 if the value of "the fairness conditions imply the property" depends on the
-part. Where it does not, TLC still reports the error and Core refuses. A graph
+part. Where it does not, Core tries the other states and steps of the graph in
+breadth-first order, up to 1,000,000 steps of evaluation; TLC reports the
+first error it meets. When no property needs a failing part anywhere, Core
+refuses. A graph
 reduced by `VIEW` or `SYMMETRY` has no such path and refuses, as does
 `--compat=tlc`. `tlc.verified` is false, and the behavior can be one state
 longer than TLC's, which checks a successor before it adds it.

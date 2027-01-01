@@ -233,8 +233,15 @@ impl Core {
         if dive_value::quiet_operation_active() {
             Ok(())
         } else {
-            self.host.check_control()
+            self.host.check_worked()
         }
+    }
+
+    /// Starts the intervals between two questions to the host again.
+    pub(crate) fn restart_work_count() {
+        LOOP_WORK.with(|counter| counter.set(1024));
+        APPLICATIONS.with(|counter| counter.set(0));
+        dive_value::stop::restart();
     }
 
     pub(crate) fn new(model: Model, opts: Options, sink: Arc<dyn PrintSink>) -> Self {

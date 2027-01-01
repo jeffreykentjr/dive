@@ -15,7 +15,7 @@ use dive_eval::{Ec, ErrorClass, EvalError, HostControl, St};
 use dive_model::{Model, Named};
 use dive_value::Value;
 
-use crate::temporal::{TemporalError, TemporalRole};
+use crate::temporal::{PartValues, TemporalError, TemporalRole};
 use crate::validate::TraceHost;
 use crate::{Check, ErrorEndpoint, ErrorPlace, Failure, State, Validation};
 
@@ -121,13 +121,47 @@ pub fn temporal_error_role(
     endpoint: &ErrorEndpoint,
     asks: &dyn Fn(usize) -> bool,
 ) -> Result<Option<TemporalRole>, TemporalError> {
+    role(model, states, ec, endpoint, asks, None)
+}
+
+/// [`temporal_error_matters`] for one of many paths through the same states.
+/// `ids` names the state at each position: equal numbers are equal states in
+/// every call with the same `values`, which keeps what each part of the
+/// properties gives in a state or on a step, so none is evaluated twice.
+///
+/// # Errors
+/// As [`temporal_error_matters`].
+pub fn temporal_error_matters_among(
+    model: &Model,
+    states: &[State],
+    ids: &[usize],
+    ec: &str,
+    endpoint: &ErrorEndpoint,
+    values: &mut PartValues,
+) -> Result<bool, TemporalError> {
+    if ids.len() != states.len() {
+        return Err(TemporalError::Invalid(
+            "a prefix with a state that has no number".into(),
+        ));
+    }
+    role(model, states, ec, endpoint, &|_| true, Some((ids, values))).map(|role| role.is_some())
+}
+
+fn role(
+    model: &Model,
+    states: &[State],
+    ec: &str,
+    endpoint: &ErrorEndpoint,
+    asks: &dyn Fn(usize) -> bool,
+    known: Option<(&[usize], &mut PartValues)>,
+) -> Result<Option<TemporalRole>, TemporalError> {
     let step = endpoint.place() == ErrorPlace::TemporalStep;
     let claims = |error: &EvalError| {
         error.class() == ErrorClass::Eval
             && error.ec().name() == ec
             && endpoint.matches(&model.ir, error)
     };
-    crate::temporal::demands(model, states, step, &claims, asks)
+    crate::temporal::demands(model, states, step, &claims, asks, known)
 }
 
 /// How far a list of checks that stops at the first false one gets.

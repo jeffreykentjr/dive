@@ -524,6 +524,13 @@ impl Evaluator {
         self.core.host.check_control()
     }
 
+    /// Starts this thread's count of evaluator work again, so that the calls of
+    /// [`HostControl::worked`] that follow do not depend on what the thread
+    /// evaluated before.
+    pub fn restart_work_count(&self) {
+        Core::restart_work_count();
+    }
+
     /// The installed host, if any.
     #[must_use]
     pub fn host(&self) -> Option<Arc<dyn Host>> {

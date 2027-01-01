@@ -10,7 +10,8 @@
 //! logic, so a definite answer holds for every extension: if `may` is false
 //! at position 0, no extension satisfies the formula.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 
 use dive_eval::{ErrorClass, EvalError, Scope, SlotView};
 use dive_ir::{Expr, ExprId, JunctionKind, Level, OpRef, QuantKind};
@@ -31,6 +32,48 @@ pub(super) struct Fault<'a> {
     step: bool,
     /// The latest error of a part of the formula.
     raised: &'a RefCell<Option<EvalError>>,
+    /// The values that earlier prefixes of the same graph found.
+    known: Option<&'a Known<'a>>,
+}
+
+/// The values of the parts of a model's temporal formulas in the states and on
+/// the steps of one graph ([`crate::temporal_error_matters_among`]).
+#[derive(Debug, Default)]
+pub struct PartValues {
+    /// The value of a part in a state, or on the step to a second state, or
+    /// the error the specification raises there.
+    values: HashMap<(Part, usize, Option<usize>), Result<bool, EvalError>>,
+    /// The states whose names are those of the model.
+    named: HashSet<usize>,
+}
+
+/// A part of a formula: the formula, how many parts the walk through it meets
+/// before this one, and whether the walk is about a step. The walk does not
+/// depend on the states.
+type Part = (usize, usize, bool);
+
+/// [`PartValues`] for one prefix.
+struct Known<'a> {
+    ids: &'a [usize],
+    values: RefCell<&'a mut PartValues>,
+    /// The formula and the part that the walk meets next.
+    at: Cell<(usize, usize)>,
+}
+
+impl Known<'_> {
+    fn formula(&self, index: usize) {
+        self.at.set((index, 0));
+    }
+
+    fn part(&self, step: bool) -> Part {
+        let (formula, part) = self.at.get();
+        self.at.set((formula, part + 1));
+        (formula, part, step)
+    }
+
+    fn named(&self, position: usize) -> bool {
+        self.values.borrow().named.contains(&self.ids[position])
+    }
 }
 
 impl Fault<'_> {
@@ -183,7 +226,7 @@ pub fn refutes_prefix(
     formula: &Pred,
     states: &[State],
 ) -> Result<bool, TemporalError> {
-    Ok(!truths(model, &[formula], states, None)?[0].may[0])
+    Ok(!truths(model, &[formula], 0, states, None)?[0].may[0])
 }
 
 /// A temporal formula of a model, by its index.
@@ -197,7 +240,8 @@ pub enum TemporalRole {
 
 /// The first temporal property of `model`, among those `asks` accepts, that
 /// depends on the prefix `states` on a part that raises an error `claims`
-/// accepts in the last state, or on the last step when `step` is set. The
+/// accepts in the last state, or on the last step when `step` is set. `known`
+/// numbers the states and keeps the values of the parts for later calls. The
 /// answer is the fairness condition when the part is in one. A property holds
 /// under the fairness conditions, so one that is already false on the prefix
 /// leaves nothing to depend on. A part that no property needs does not count:
@@ -212,12 +256,19 @@ pub(crate) fn demands(
     step: bool,
     claims: &dyn Fn(&EvalError) -> bool,
     asks: &dyn Fn(usize) -> bool,
+    known: Option<(&[usize], &mut PartValues)>,
 ) -> Result<Option<TemporalRole>, TemporalError> {
     let raised = RefCell::new(None);
     let at = states.len().checked_sub(if step { 2 } else { 1 });
     let at =
         at.ok_or_else(|| TemporalError::Invalid("a prefix without the claimed place".into()))?;
+    let known = known.map(|(ids, values)| Known {
+        ids,
+        values: RefCell::new(values),
+        at: Cell::new((0, 0)),
+    });
     let fault = Fault {
+        known: known.as_ref(),
         claims,
         at,
         step,
@@ -226,7 +277,7 @@ pub(crate) fn demands(
     let assumed: Vec<&Pred> = model.temporals.iter().map(|named| &named.pred).collect();
     let mut assumption = Tri::known(vec![true; states.len()]);
     let mut condition = None;
-    for (i, truth) in truths(model, &assumed, states, Some(fault))?
+    for (i, truth) in truths(model, &assumed, 0, states, Some(fault))?
         .iter()
         .enumerate()
     {
@@ -241,7 +292,8 @@ pub(crate) fn demands(
         if !asks(i) {
             continue;
         }
-        match truths(model, &[&property.pred], states, Some(fault)) {
+        let index = assumed.len() + i;
+        match truths(model, &[&property.pred], index, states, Some(fault)) {
             Ok(truth) if truth[0].dep[0] && !refuted.must[0] => {
                 return Ok(Some(TemporalRole::Property(i)));
             }
@@ -256,10 +308,12 @@ pub(crate) fn demands(
     refusal.map_or(Ok(None), Err)
 }
 
-/// The truth of each of `formulas` over the prefix.
+/// The truth of each of `formulas`, whose numbers in the model start at
+/// `first`, over the prefix.
 fn truths<'a>(
     model: &'a Model,
     formulas: &[&Pred],
+    first: usize,
     states: &'a [State],
     fault: Option<Fault<'a>>,
 ) -> Result<Vec<Tri>, TemporalError> {
@@ -289,8 +343,15 @@ fn truths<'a>(
             "a prefix state does not assign every variable".into(),
         ));
     }
-    for state in states {
+    let known = fault.and_then(|fault| fault.known);
+    for (i, state) in states.iter().enumerate() {
+        if known.is_some_and(|known| known.named(i)) {
+            continue;
+        }
         crate::trace::validate_state_names(model, state).map_err(TemporalError::Unsupported)?;
+        if let Some(known) = known {
+            known.values.borrow_mut().named.insert(known.ids[i]);
+        }
     }
     let guard = crate::enabled::ComposeGuard::install(model);
     // The last state's own successor stands in for its unknown one; every
@@ -311,12 +372,22 @@ fn truths<'a>(
     };
     let truth = formulas
         .iter()
-        .map(|formula| cx.prefix(formula.expr, &formula.scope, 0))
+        .enumerate()
+        .map(|(i, formula)| {
+            if let Some(known) = known {
+                known.formula(first + i);
+            }
+            cx.prefix(formula.expr, &formula.scope, 0)
+        })
         .collect::<Result<Vec<_>, _>>();
     if matches!(truth, Err(TemporalError::Interrupted(_))) {
         return truth;
     }
     if guard.composed() {
+        // A value found by a composition refuses every prefix that reads it.
+        if let Some(known) = known {
+            known.values.borrow_mut().values.clear();
+        }
         return Err(TemporalError::Unsupported(
             crate::COMPOSITION_UNSUPPORTED.to_owned(),
         ));
@@ -610,6 +681,33 @@ impl Word<'_> {
         let end = states.len() - usize::from(action);
         // Most parts have a value at every position before the claimed one.
         let mut tri = Tri::known(Vec::with_capacity(states.len()));
+        let claimed = |i: usize, error: &EvalError| {
+            i == fault.at && action == fault.step && (fault.claims)(error)
+        };
+        if let Some(known) = fault.known {
+            let part = known.part(fault.step);
+            for i in 0..end {
+                let key = (part, known.ids[i], action.then(|| known.ids[i + 1]));
+                let read = |value: &Result<bool, EvalError>| match value {
+                    Ok(value) => (Some(*value), false),
+                    Err(error) => (None, claimed(i, error)),
+                };
+                let kept = known.values.borrow().values.get(&key).map(read);
+                let (value, depends) = if let Some(kept) = kept {
+                    kept
+                } else {
+                    let value = within(i, i + 1)?.map(|values| values.first() == Some(&true));
+                    let found = read(&value);
+                    known.values.borrow_mut().values.insert(key, value);
+                    found
+                };
+                tri.push(value, depends);
+            }
+            if action {
+                tri.push(None, false);
+            }
+            return Ok(tri);
+        }
         if fault.at > 0
             && let Ok(values) = within(0, fault.at)?
         {
@@ -619,8 +717,7 @@ impl Word<'_> {
             match within(i, i + 1)? {
                 Ok(values) => tri.push(values.first().copied(), false),
                 Err(error) => {
-                    let claimed = i == fault.at && action == fault.step && (fault.claims)(&error);
-                    tri.push(None, claimed);
+                    tri.push(None, claimed(i, &error));
                 }
             }
         }

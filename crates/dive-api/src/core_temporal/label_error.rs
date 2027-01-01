@@ -1,18 +1,23 @@
 //! An error of a part of a temporal property, found while the behavior graph
 //! is labeled: the path to the state or step where the part fails.
 
-use std::collections::VecDeque;
+use std::collections::BTreeSet;
+use std::ops::Range;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use dive_eval::{ErrorClass, EvalError};
+use dive_eval::next::StateVals;
+use dive_eval::{Ec, ErrorClass, EvalError, HostControl, HostControlScope, Interrupted, St};
 use dive_liveness::analyze::periodic::PeriodicFailure;
 use dive_liveness::analyze::{DetailedFailure, LabelPosition};
+use dive_liveness::formula::AtomKind;
+use dive_liveness::plan::PredicateAtom;
 use dive_model::Model;
-use dive_runtime::budget::EvaluationControl;
+use dive_runtime::budget::{EvaluationControl, HoldPoint};
 use dive_runtime::capture::CsrTargetStorage;
 use dive_runtime::{CheckResult, Counterexample, ErrorSite, TraceState, Verdict};
 use dive_trace::temporal::TemporalError;
-use dive_trace::{ErrorEndpoint, ErrorPlace};
+use dive_trace::{ErrorEndpoint, ErrorPlace, PartValues};
 
 use crate::core_native_graph::{NativeGraph, poll, source_error};
 use crate::core_native_values::NativeValues;
@@ -48,76 +53,329 @@ impl LabelError {
     }
 }
 
-/// The error of a failed label, when a temporal property needs the part that
-/// raises it. `None` leaves the failure as it is: the error is not one of the
-/// specification, has no source position, or no property needs the part; or
-/// the graph's paths are not behaviors, because a `VIEW` or `SYMMETRY`
-/// reduces it.
+/// What the failed labels of a behavior graph say about its properties.
+pub(super) enum Found {
+    /// The error of a part that a property needs, with the path to it.
+    Error(LabelError),
+    /// No property needs a part that fails, as far as the graph goes, or the
+    /// failure is not one this search is about: the error is not one of the
+    /// specification or has no source position, or the graph's paths are not
+    /// behaviors, because a `VIEW` or `SYMMETRY` reduces it.
+    Nothing,
+    /// The search passed [`MAX_WORK`]. The text names the first part that
+    /// fails.
+    Limit(String),
+}
+
+/// The most work of one search: the predicates of temporal properties on the
+/// states and steps of the graph and along the paths to them, and the loop
+/// steps of evaluating them. It counts what is evaluated, so it is the same on
+/// every machine.
+const MAX_WORK: u64 = 1_000_000;
+
+/// The work between two calls of [`HostControl::worked`].
+const LOOP_STEPS: u64 = 1024;
+
+/// The run's own budget, and the work of the search.
+#[derive(Debug)]
+struct Work {
+    budget: Arc<EvaluationControl>,
+    done: AtomicU64,
+    most: u64,
+}
+
+impl Work {
+    fn new(budget: &Arc<EvaluationControl>, most: u64) -> Arc<Self> {
+        Arc::new(Self {
+            budget: Arc::clone(budget),
+            done: AtomicU64::new(0),
+            most,
+        })
+    }
+
+    fn add(&self, work: usize) {
+        self.done.fetch_add(
+            u64::try_from(work).unwrap_or(u64::MAX / 2),
+            Ordering::Relaxed,
+        );
+    }
+
+    fn passed(&self) -> bool {
+        self.done.load(Ordering::Relaxed) > self.most
+    }
+}
+
+impl HostControl for Work {
+    fn check(&self) -> Result<(), Interrupted> {
+        self.budget.check()
+    }
+
+    fn worked(&self) -> Result<(), Interrupted> {
+        self.budget.check()?;
+        self.done.fetch_add(LOOP_STEPS, Ordering::Relaxed);
+        if self.passed() {
+            Err(Interrupted::new(0))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn stopping(&self) -> Result<(), Interrupted> {
+        self.worked()
+    }
+}
+
+/// The first error of a failed label that a temporal property needs. The
+/// analysis stops at one failed label; when no property needs that one, the
+/// states and steps of the graph are tried in order of their distance from the
+/// initial states. In `(n = 1) ~> ([f |-> n].g = 1)` the right side fails
+/// everywhere and matters only after a state with `n = 1`.
 pub(super) fn find(
     model: &Model,
     graph: &NativeGraph,
     values: &mut NativeValues<'_>,
     failure: &DetailedFailure,
+    atoms: &[PredicateAtom],
     control: &Arc<EvaluationControl>,
-) -> Result<Option<LabelError>, Verdict> {
+) -> Result<Found, Verdict> {
     let Some((error, position)) = failed_label(failure) else {
-        return Ok(None);
+        return Ok(Found::Nothing);
     };
     let reduced = model.view.is_some()
         || (model.symmetry.is_some() && !model.symmetry_liveness().unreduced());
     if error.class() != ErrorClass::Eval || reduced {
-        return Ok(None);
+        return Ok(Found::Nothing);
     }
-    let (site, place) = if position.target.is_some() {
-        (ErrorSite::TemporalStep, ErrorPlace::TemporalStep)
-    } else {
-        (ErrorSite::TemporalState, ErrorPlace::TemporalState)
-    };
-    let Some(endpoint) = ErrorEndpoint::from_error(&model.ir, error, place) else {
-        return Ok(None);
-    };
     let input = graph.input();
-    let Some(path) = shortest_path(&input, position, control)? else {
-        return Err(inconsistent("a failed label has no path"));
+    let tree = Tree::new(&input, control)?;
+    let mut search = Search {
+        model,
+        graph,
+        values,
+        control,
+        atoms,
+        tree: &tree,
+        tried: Vec::new(),
+        parts: PartValues::default(),
+        // The error the analysis met takes one path, however long.
+        work: Work::new(control, u64::MAX),
     };
-    let mut states = Vec::with_capacity(path.len());
-    for &(vertex, _) in &path {
-        poll(control)?;
-        let row = input
+    let edge = position.target.and_then(|end| {
+        edges(&input, position.vertex).find(|&edge| target(&input, edge) == Some(end))
+    });
+    if let Some(found) = search.needed(error, position, edge)? {
+        return Ok(Found::Error(found));
+    }
+    control.release_held_time(HoldPoint::LabelSearch);
+    search.work = Work::new(control, MAX_WORK);
+    model.evaluator.restart_work_count();
+    match search.later()? {
+        Some(found) => Ok(Found::Error(found)),
+        None if search.work.passed() => Ok(Found::Limit(format!(
+            "a part of a temporal property that has no value where no property needs it, at {}: {error}; the search for a state where one does passed {MAX_WORK} steps of evaluation (core)",
+            error.origin().map_or_else(
+                || "an unknown position".to_owned(),
+                |origin| model.evaluator.location(origin)
+            ),
+        ))),
+        None => Ok(Found::Nothing),
+    }
+}
+
+struct Search<'a, 'v> {
+    model: &'a Model,
+    graph: &'a NativeGraph,
+    values: &'a mut NativeValues<'v>,
+    control: &'a Arc<EvaluationControl>,
+    atoms: &'a [PredicateAtom],
+    tree: &'a Tree<'a>,
+    /// The errors that no property needs at the first failed label, and at the
+    /// state or step the search is at.
+    tried: Vec<(LabelPosition, ErrorEndpoint, Ec)>,
+    /// What the parts of the properties give in the states and on the steps of
+    /// the paths, so that each is evaluated once.
+    parts: PartValues,
+    work: Arc<Work>,
+}
+
+impl Search<'_, '_> {
+    /// The first error that a property needs, over the graph's states and
+    /// steps, each visited once. It stops when the work passes [`MAX_WORK`] or
+    /// the run's budget ends.
+    fn later(&mut self) -> Result<Option<LabelError>, Verdict> {
+        let tree = self.tree;
+        for &vertex in &tree.order {
+            poll(self.control)?;
+            let before = self.state(vertex)?;
+            let here = St::state(before.clone());
+            if let Some(found) = self.place(AtomKind::State, &here, vertex, None)? {
+                return Ok(Some(found));
+            }
+            if self.atoms.iter().any(|atom| atom.kind == AtomKind::Action) {
+                let mut seen = BTreeSet::new();
+                for edge in edges(tree.input, vertex) {
+                    // The step that repeats the last state is not one of Next.
+                    let step = tree
+                        .input
+                        .actions
+                        .get(edge)
+                        .is_some_and(|id| (id as usize) < self.model.actions.len());
+                    let Some(next) = target(tree.input, edge) else {
+                        continue;
+                    };
+                    if !step || !seen.insert(next) {
+                        continue;
+                    }
+                    poll(self.control)?;
+                    let after = self.state(next)?;
+                    let here = St::action(before.clone(), after);
+                    if let Some(found) =
+                        self.place(AtomKind::Action, &here, vertex, Some((next, edge)))?
+                    {
+                        return Ok(Some(found));
+                    }
+                }
+            }
+            if self.work.passed() {
+                return Ok(None);
+            }
+        }
+        Ok(None)
+    }
+
+    /// The first error of a predicate at one state, or on `step` from it to a
+    /// target by an edge, that a property needs there.
+    fn place(
+        &mut self,
+        kind: AtomKind,
+        here: &St,
+        vertex: usize,
+        step: Option<(usize, usize)>,
+    ) -> Result<Option<LabelError>, Verdict> {
+        let position = LabelPosition {
+            vertex,
+            target: step.map(|(target, _)| target),
+        };
+        self.tried.truncate(1);
+        for atom in self.atoms.iter().filter(|atom| atom.kind == kind) {
+            self.work.add(1);
+            if self.work.passed() {
+                return Ok(None);
+            }
+            let value = {
+                let _scope = self.enter()?;
+                atom.evaluate(self.model, here)
+            };
+            let error = match value {
+                Err(error) if error.class() == ErrorClass::Eval => error,
+                Err(error)
+                    if !matches!(
+                        error.class(),
+                        ErrorClass::Unsupported | ErrorClass::ResourceLimit
+                    ) =>
+                {
+                    return self.stopped(&error);
+                }
+                _ => continue,
+            };
+            if let Some(found) = self.needed(&error, position, step.map(|(_, edge)| edge))? {
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Counts and bounds what the evaluator does until the scope ends.
+    fn enter(&self) -> Result<HostControlScope, Verdict> {
+        self.model
+            .evaluator
+            .host_control(Some(self.work.clone()))
+            .map_err(|error| inconsistent(&error.to_string()))
+    }
+
+    /// What `error`, not one of the specification, says about the search: no
+    /// error found when the work passed its bound, or how the run ends.
+    fn stopped(&self, error: &EvalError) -> Result<Option<LabelError>, Verdict> {
+        match self.control.verdict(error) {
+            Some(verdict) => Err(verdict),
+            None if error.class() == ErrorClass::Interrupted && self.work.passed() => Ok(None),
+            None => Err(inconsistent(&error.to_string())),
+        }
+    }
+
+    /// `error` at `position` with a shortest path to it, when a property needs
+    /// the part that raises it there. `edge` is the step to the target.
+    fn needed(
+        &mut self,
+        error: &EvalError,
+        position: LabelPosition,
+        edge: Option<usize>,
+    ) -> Result<Option<LabelError>, Verdict> {
+        let (model, control) = (self.model, self.control);
+        let (site, place) = if position.target.is_some() {
+            (ErrorSite::TemporalStep, ErrorPlace::TemporalStep)
+        } else {
+            (ErrorSite::TemporalState, ErrorPlace::TemporalState)
+        };
+        let Some(endpoint) = ErrorEndpoint::from_error(&model.ir, error, place) else {
+            return Ok(None);
+        };
+        let tried = (position, endpoint, error.ec());
+        if self.tried.contains(&tried) {
+            return Ok(None);
+        }
+        let Some(path) = self.tree.path(position, edge) else {
+            return Err(inconsistent("a failed label has no path"));
+        };
+        self.work.add(path.len().saturating_mul(self.atoms.len()));
+        let ids: Vec<usize> = path.iter().map(|&(vertex, _)| vertex).collect();
+        let mut states = Vec::with_capacity(path.len());
+        for &(vertex, _) in &path {
+            poll(control)?;
+            states.push(self.state(vertex)?);
+        }
+        let matters = {
+            let _scope = self.enter()?;
+            dive_trace::temporal_error_matters_among(
+                model,
+                &states,
+                &ids,
+                error.ec().name(),
+                &tried.1,
+                &mut self.parts,
+            )
+        };
+        match matters {
+            Ok(true) => {}
+            Err(TemporalError::Interrupted(error)) => return self.stopped(&error),
+            Err(TemporalError::Fault(message)) => return Err(Verdict::InternalError { message }),
+            Ok(false) | Err(_) => {
+                self.tried.push(tried);
+                return Ok(None);
+            }
+        }
+        let states = path
+            .iter()
+            .zip(&states)
+            .map(|(&(_, edge), state)| trace_state(model, self.tree.input, edge, state))
+            .collect::<Result<_, _>>()?;
+        Ok(Some(LabelError {
+            verdict: dive_runtime::class::temporal_error(error, site),
+            states,
+        }))
+    }
+
+    fn state(&mut self, vertex: usize) -> Result<StateVals, Verdict> {
+        let row = self
+            .tree
+            .input
             .representatives
             .get(vertex)
             .ok_or_else(|| inconsistent("a failed label has no state"))?;
-        states.push(
-            values
-                .read_retained(graph, *row as usize, control)
-                .map_err(source_error)?,
-        );
+        self.values
+            .read_retained(self.graph, *row as usize, self.control)
+            .map_err(source_error)
     }
-    let matters = {
-        let _scope = control
-            .enter(&model.evaluator)
-            .map_err(|error| inconsistent(&error.to_string()))?;
-        dive_trace::temporal_error_matters(model, &states, error.ec().name(), &endpoint)
-    };
-    match matters {
-        Ok(true) => {}
-        Err(TemporalError::Interrupted(error)) => {
-            return Err(control
-                .verdict(&error)
-                .unwrap_or_else(|| inconsistent(&error.to_string())));
-        }
-        Err(TemporalError::Fault(message)) => return Err(Verdict::InternalError { message }),
-        Ok(false) | Err(_) => return Ok(None),
-    }
-    let states = path
-        .iter()
-        .zip(&states)
-        .map(|(&(_, edge), state)| trace_state(model, &input, edge, state))
-        .collect::<Result<_, _>>()?;
-    Ok(Some(LabelError {
-        verdict: dive_runtime::class::temporal_error(error, site),
-        states,
-    }))
 }
 
 fn inconsistent(message: &str) -> Verdict {
@@ -140,76 +398,87 @@ fn failed_label(failure: &DetailedFailure) -> Option<(&EvalError, LabelPosition)
 /// The vertices of a path from an initial state, each with the edge into it.
 type Path = Vec<(usize, Option<usize>)>;
 
-/// A shortest path from an initial state to `position`.
-fn shortest_path(
-    input: &CsrTargetStorage<'_>,
-    position: LabelPosition,
-    control: &EvaluationControl,
-) -> Result<Option<Path>, Verdict> {
-    const UNSEEN: usize = usize::MAX;
-    const ROOT: usize = usize::MAX - 1;
-    // The source of the edge that first reaches each vertex, and that edge.
-    let mut reached = vec![(UNSEEN, 0_usize); input.representatives.len()];
-    let mut queue = VecDeque::new();
-    for &root in input.roots {
-        if let Some(entry) = reached.get_mut(root)
-            && entry.0 == UNSEEN
-        {
-            *entry = (ROOT, 0);
-            queue.push_back(root);
-        }
-    }
-    let edges = |vertex: usize| match (input.offsets.get(vertex), input.offsets.get(vertex + 1)) {
+const UNSEEN: usize = usize::MAX;
+const ROOT: usize = usize::MAX - 1;
+
+/// A shortest path to every vertex.
+struct Tree<'a> {
+    input: &'a CsrTargetStorage<'a>,
+    /// The source of the edge that first reaches each vertex, and that edge.
+    reached: Vec<(usize, usize)>,
+    /// The vertices, the closest to an initial state first.
+    order: Vec<usize>,
+}
+
+fn edges(input: &CsrTargetStorage<'_>, vertex: usize) -> Range<usize> {
+    match (input.offsets.get(vertex), input.offsets.get(vertex + 1)) {
         (Some(&start), Some(&end)) => start..end,
         _ => 0..0,
-    };
-    let target = |edge: usize| input.targets.get(edge).map(|target| target as usize);
-    let known = |reached: &[(usize, usize)], vertex: usize| {
-        reached.get(vertex).is_some_and(|entry| entry.0 != UNSEEN)
-    };
-    let mut visited = 0_usize;
-    while !known(&reached, position.vertex)
-        && let Some(vertex) = queue.pop_front()
-    {
-        if visited.is_multiple_of(1024) {
-            poll(control)?;
-        }
-        visited += 1;
-        for edge in edges(vertex) {
-            if let Some(next) = target(edge)
-                && let Some(entry) = reached.get_mut(next)
+    }
+}
+
+fn target(input: &CsrTargetStorage<'_>, edge: usize) -> Option<usize> {
+    input.targets.get(edge).map(|target| target as usize)
+}
+
+impl<'a> Tree<'a> {
+    fn new(input: &'a CsrTargetStorage<'a>, control: &EvaluationControl) -> Result<Self, Verdict> {
+        let mut reached = vec![(UNSEEN, 0_usize); input.representatives.len()];
+        let mut order = Vec::new();
+        for &root in input.roots {
+            if let Some(entry) = reached.get_mut(root)
                 && entry.0 == UNSEEN
             {
-                *entry = (vertex, edge);
-                queue.push_back(next);
+                *entry = (ROOT, 0);
+                order.push(root);
             }
         }
-    }
-    if !known(&reached, position.vertex) {
-        return Ok(None);
-    }
-    let mut path = Vec::new();
-    if let Some(end) = position.target {
-        let Some(edge) = edges(position.vertex).find(|&edge| target(edge) == Some(end)) else {
-            return Ok(None);
-        };
-        path.push((end, Some(edge)));
-    }
-    let mut vertex = position.vertex;
-    loop {
-        match reached[vertex] {
-            (ROOT, _) => {
-                path.push((vertex, None));
-                break;
+        let mut visited = 0_usize;
+        while let Some(&vertex) = order.get(visited) {
+            if visited.is_multiple_of(1024) {
+                poll(control)?;
             }
-            (source, edge) => {
-                path.push((vertex, Some(edge)));
-                vertex = source;
+            visited += 1;
+            for edge in edges(input, vertex) {
+                if let Some(next) = target(input, edge)
+                    && let Some(entry) = reached.get_mut(next)
+                    && entry.0 == UNSEEN
+                {
+                    *entry = (vertex, edge);
+                    order.push(next);
+                }
             }
         }
+        Ok(Self {
+            input,
+            reached,
+            order,
+        })
     }
-    path.reverse();
-    Ok(Some(path))
+
+    /// The path to `position`, whose step is `edge`.
+    fn path(&self, position: LabelPosition, edge: Option<usize>) -> Option<Path> {
+        let mut path = Vec::new();
+        if let Some(end) = position.target {
+            path.push((end, Some(edge?)));
+        }
+        let mut vertex = position.vertex;
+        loop {
+            match *self.reached.get(vertex)? {
+                (UNSEEN, _) => return None,
+                (ROOT, _) => {
+                    path.push((vertex, None));
+                    break;
+                }
+                (source, edge) => {
+                    path.push((vertex, Some(edge)));
+                    vertex = source;
+                }
+            }
+        }
+        path.reverse();
+        Some(path)
+    }
 }
 
 /// A state of the counterexample, labeled as the search labels its own.
