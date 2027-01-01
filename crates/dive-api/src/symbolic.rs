@@ -406,23 +406,33 @@ struct Refined {
     ir: Ir,
     init: Vec<dive_model::Pred>,
     next: Option<dive_model::Pred>,
+    invariants: Vec<dive_model::Named>,
     inits: Vec<dive_model::Named>,
     actions: Vec<dive_model::Named>,
     mixed: temporal::Mixed,
 }
 
 /// TLC takes a behavior or a property `Spec` of an instance apart and reads
-/// each part under the instance's substitution. A part under a second, nested
-/// substitution is refused.
+/// each part under the instance's substitution, and under those of the
+/// instances around it.
 fn refined(m: &dive_model::Model, specification: Option<&str>) -> Result<Refined, ExportError> {
     let mut ir = (*m.ir).clone();
     let mut around = |pred: &mut dive_model::Pred, what: &str| {
         if pred.location != pred.expr {
-            let (next, expr) = ir
-                .with_substitution(pred.location, pred.expr)
+            // Without instances the scope names, `location` must reach the
+            // expression directly.
+            let named = m.evaluator.scope_instances(&pred.scope);
+            let direct = named.is_none();
+            for instance in named.unwrap_or(vec![pred.location]).into_iter().rev() {
+                let (next, expr) = if direct {
+                    ir.with_substitution(instance, pred.expr)
+                } else {
+                    ir.under_substitution(instance, pred.expr)
+                }
                 .ok_or_else(|| unsupported(format!("{what} found under nested instances")))?;
-            ir = next;
-            pred.expr = expr;
+                ir = next;
+                pred.expr = expr;
+            }
         }
         Ok::<_, ExportError>(())
     };
@@ -441,6 +451,8 @@ fn refined(m: &dive_model::Model, specification: Option<&str>) -> Result<Refined
         }
         Ok::<_, ExportError>(out)
     };
+    // `[]P` of a property is one of them.
+    let invariants = wrap(&m.invariants)?;
     let inits = wrap(&m.implied_inits)?;
     let actions = wrap(&m.implied_actions)?;
     let mixed = temporal::mixed(m, specification, &mut ir)?;
@@ -448,6 +460,7 @@ fn refined(m: &dive_model::Model, specification: Option<&str>) -> Result<Refined
         ir,
         init,
         next,
+        invariants,
         inits,
         actions,
         mixed,
@@ -832,7 +845,7 @@ fn roots(
 ) -> Vec<ExprId> {
     let mut roots: Vec<_> = init.iter().map(|p| p.expr).collect();
     roots.extend(next.iter().map(|p| p.expr));
-    roots.extend(m.invariants.iter().map(|x| x.pred.expr));
+    roots.extend(refined.invariants.iter().map(|x| x.pred.expr));
     roots.extend(m.constraints.iter().map(|p| p.pred.expr));
     roots.extend(m.action_constraints.iter().map(|p| p.pred.expr));
     roots.extend(refined.inits.iter().map(|x| x.pred.expr));
@@ -1140,7 +1153,7 @@ fn bind(
             .as_ref()
             .ok_or_else(|| rejected("missing NEXT"))?,
     )?;
-    let invariants = named(&m, &exported, &m.invariants)?;
+    let invariants = named(&m, &exported, &refined.invariants)?;
     let (read, invariants) = view_obligation(&m, ir.clone(), invariants, viewed)?;
     let assumptions = assumptions(&ir, &m);
     let constraints = predicates(&m, &exported, &m.constraints)?;

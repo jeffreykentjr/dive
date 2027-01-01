@@ -20,7 +20,7 @@ use dive_ir::{Arg, ConstId, DefId, DefScope, Expr, ExprId, LocalRef, OpRef, Pass
 use dive_value::Value;
 
 use crate::Evaluator;
-use crate::env::{Dyn, Env, Ev, St, Sv, Thunk};
+use crate::env::{Dyn, Env, Ev, St, SubstLink, Sv, Thunk};
 use crate::error::{EvalError, Result};
 
 pub(crate) type BindingColumn = (Vec<usize>, bool, Arc<[Value]>);
@@ -1231,61 +1231,32 @@ impl Evaluator {
         })
     }
 
-    /// The instance whose substitution is the only one in force in `scope`,
-    /// entered where none was. `None` without a substitution, under nested
-    /// ones, and where a binding was evaluated on entry.
+    /// The instances whose substitutions are in force in `scope`, outermost
+    /// first: each was entered where only those before it were. `None` without
+    /// a substitution and where a binding other than a literal was evaluated
+    /// on entry.
     ///
     /// A consumer that writes an expression of `scope` out elsewhere puts
-    /// this substitution around it.
+    /// these substitutions around it, the last one innermost.
     #[must_use]
-    pub fn scope_instance(&self, scope: &Scope) -> Option<ExprId> {
+    pub fn scope_instances(&self, scope: &Scope) -> Option<Vec<ExprId>> {
         self.validate_scope(scope).ok()?;
-        let core = &self.core;
-        let instance = scope.wrapper?;
-        let Expr::Subst { bindings, .. } = &core.ir.nodes().get(instance.index())?.expr else {
-            return None;
-        };
-        // `wrapper` is not reset where a lazy actual leaves the instance, so
-        // each link must be what this node binds.
-        let mut link = scope.env.dynamic.subst.as_deref();
-        for binding in bindings.iter().rev() {
-            let bound = link?;
-            let same = match (&binding.value, &bound.val) {
-                (Arg::Expr { expr, .. }, Sv::Thunk(thunk)) => {
-                    thunk.expr == *expr && thunk.env.dynamic.subst.is_none()
-                }
-                (Arg::Op { op, .. }, Sv::Op(value)) => {
-                    use crate::env::OpVal;
-                    match (op, &**value) {
-                        (
-                            OpRef::Def(d),
-                            OpVal::Def {
-                                def, dynamic: None, ..
-                            },
-                        ) => core.redirect(*d) == *def,
-                        (OpRef::Std(a), OpVal::Std(b)) => a == b,
-                        (OpRef::Builtin(a), OpVal::Builtin(b)) => a == b,
-                        (OpRef::Const(a), OpVal::Const(b)) => a == b,
-                        (
-                            OpRef::Const(c),
-                            OpVal::Def {
-                                def, dynamic: None, ..
-                            },
-                        ) => matches!(
-                            self.constant_binding(*c),
-                            Some(crate::ConstBinding::Def(d)) if core.redirect(d) == *def
-                        ),
-                        _ => false,
-                    }
-                }
-                _ => false,
-            };
-            if !same || bound.decl != binding.decl {
-                return None;
-            }
-            link = bound.next.as_deref();
+        let nodes = self.core.ir.nodes();
+        let mut found = Vec::new();
+        let mut link = scope.env.dynamic.subst.as_ref();
+        while link.is_some() {
+            // `wrapper` is not reset where a lazy actual leaves the instance,
+            // so the links decide. Two instances that bind the same are one.
+            let (instance, outer) = scope
+                .wrapper
+                .into_iter()
+                .chain((0_u32..).zip(nodes).map(|(i, _)| ExprId(i)))
+                .find_map(|e| Some((e, self.entered(e, link)?)))?;
+            found.push(instance);
+            link = outer;
         }
-        link.is_none().then_some(instance)
+        found.reverse();
+        (!found.is_empty()).then_some(found)
     }
 
     /// The context of a call `apply` (an application of a user definition)
@@ -2086,6 +2057,96 @@ impl Evaluator {
             .and_then(|c| c.get())
             .cloned()
     }
+
+    /// The substitutions around the instance at `e`, when its bindings are
+    /// the innermost ones of `link` and each was made under those around it.
+    #[allow(
+        clippy::option_option,
+        reason = "no such instance, one around none and one around another are three cases"
+    )]
+    fn entered<'a>(
+        &self,
+        e: ExprId,
+        link: Option<&'a Arc<SubstLink>>,
+    ) -> Option<Option<&'a Arc<SubstLink>>> {
+        let Expr::Subst { bindings, .. } = &self.core.ir.nodes().get(e.index())?.expr else {
+            return None;
+        };
+        if bindings.is_empty() {
+            return None;
+        }
+        let mut outer = link;
+        for binding in bindings.iter().rev() {
+            let bound = outer?;
+            if bound.decl != binding.decl {
+                return None;
+            }
+            outer = bound.next.as_ref();
+        }
+        let within = |dynamic: &Dyn| match (&dynamic.subst, outer) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        };
+        let mut inner = link;
+        for binding in bindings.iter().rev() {
+            let bound = inner?;
+            let same = match (&binding.value, &bound.val) {
+                (Arg::Expr { expr, .. }, Sv::Thunk(thunk)) => {
+                    thunk.expr == *expr && within(&thunk.env.dynamic)
+                }
+                (Arg::Expr { expr, .. }, Sv::Val(value)) => self.is_literal(*expr, value),
+                (Arg::Op { op, .. }, Sv::Op(value)) => self.is_operator(op, value, outer, &within),
+                _ => false,
+            };
+            if !same {
+                return None;
+            }
+            inner = bound.next.as_ref();
+        }
+        Some(outer)
+    }
+
+    /// Whether `e` is a literal with the value `value`.
+    fn is_literal(&self, e: ExprId, value: &Value) -> bool {
+        matches!(self.core.lits.get(e.index()), Some(crate::core::Lit::Val(known)) if known == value)
+    }
+
+    /// Whether an instance entered under the substitutions `outer` binds the
+    /// operator `op` as `value`.
+    fn is_operator(
+        &self,
+        op: &OpRef,
+        value: &crate::env::OpVal,
+        outer: Option<&Arc<SubstLink>>,
+        within: &dyn Fn(&Dyn) -> bool,
+    ) -> bool {
+        use crate::env::OpVal;
+        match (op, value) {
+            (OpRef::Def(d), OpVal::Def { def, dynamic, .. }) => {
+                self.core.redirect(*d) == *def && dynamic.as_ref().is_none_or(within)
+            }
+            (OpRef::Std(a), OpVal::Std(b)) => a == b,
+            (OpRef::Builtin(a), OpVal::Builtin(b)) => a == b,
+            (OpRef::Const(a), OpVal::Const(b)) => a == b,
+            (OpRef::Const(c), OpVal::Def { def, .. }) => matches!(
+                self.constant_binding(*c),
+                Some(crate::ConstBinding::Def(d)) if self.core.redirect(d) == *def
+            ),
+            // It is passed on as the enclosing instance binds it.
+            (OpRef::Subst(decl), value) => {
+                let mut link = outer;
+                while let Some(bound) = link {
+                    if bound.decl == *decl {
+                        return matches!(&bound.val, Sv::Op(outer) if same_operator(outer, value));
+                    }
+                    link = bound.next.as_ref();
+                }
+                false
+            }
+            _ => false,
+        }
+    }
 }
 
 impl crate::core::Core {
@@ -2113,6 +2174,33 @@ impl crate::core::Core {
             env1.dynamic.push(b.decl, val);
         }
         Ok(env1)
+    }
+}
+
+/// Whether `a` and `b` are one operator passed from one context.
+fn same_operator(a: &crate::env::OpVal, b: &crate::env::OpVal) -> bool {
+    use crate::env::OpVal;
+    match (a, b) {
+        (
+            OpVal::Def { def, dynamic, .. },
+            OpVal::Def {
+                def: other,
+                dynamic: around,
+                ..
+            },
+        ) => {
+            let link = |dynamic: &Option<Dyn>| dynamic.as_ref().and_then(|d| d.subst.clone());
+            def == other
+                && match (link(dynamic), link(around)) {
+                    (None, None) => true,
+                    (Some(a), Some(b)) => Arc::ptr_eq(&a, &b),
+                    _ => false,
+                }
+        }
+        (OpVal::Std(a), OpVal::Std(b)) => a == b,
+        (OpVal::Builtin(a), OpVal::Builtin(b)) => a == b,
+        (OpVal::Const(a), OpVal::Const(b)) => a == b,
+        _ => false,
     }
 }
 
