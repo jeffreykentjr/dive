@@ -5691,19 +5691,35 @@ impl Machine {
         }
     }
 
+    /// The text of a string value. Its reading is charged by its length in
+    /// UTF-8, which bounds its length in UTF-16.
+    fn string_text(&mut self, s: Handle) -> Result<Option<std::sync::Arc<str>>, Error> {
+        let Some(id) = s.as_str_id() else {
+            return Ok(None);
+        };
+        let text = self
+            .heap
+            .store()
+            .strings()
+            .text(id)
+            .ok_or_else(|| Error::internal("unknown string"))?;
+        self.charge(text.len())?;
+        Ok(Some(text))
+    }
+
+    /// The UTF-16 units `begin..end` of `text`, which lie within it, as
+    /// Java's `substring` cuts them.
+    fn substring(&mut self, text: &str, begin: usize, end: usize) -> Result<Handle, Error> {
+        match dive_value::utf16_substring(text, begin, end) {
+            Some(part) => self.heap.string(part),
+            None => Err(Error::unsupported(dive_value::SPLIT_CHARACTER)),
+        }
+    }
+
     /// `Len(s)`: a sequence's length, or a string's in UTF-16 units, as
     /// Java counts.
     fn len(&mut self, s: Handle) -> Result<Handle, Error> {
-        if let Some(id) = s.as_str_id() {
-            let text = self
-                .heap
-                .store()
-                .strings()
-                .text(id)
-                .ok_or_else(|| Error::internal("unknown string"))?;
-            // UTF-8 byte length is O(1) and bounds UTF-16 traversal work.
-            // Charge before scanning; the returned length remains Java's.
-            self.charge(text.len())?;
+        if let Some(text) = self.string_text(s)? {
             return mk_int(i64::try_from(text.encode_utf16().count()).unwrap_or(i64::MAX));
         }
         // Only a compound handle has a node to view.
@@ -5760,6 +5776,12 @@ impl Machine {
                 }
             }
         }
+        if right.as_str_id().is_some()
+            && let Some(first) = self.string_text(left)?
+            && let Some(second) = self.string_text(right)?
+        {
+            return self.heap.string(&format!("{first}{second}"));
+        }
         let mut vals = self.seq_vals(left)?;
         vals.extend(self.seq_vals(right)?);
         Ok(self.heap.tuple(&vals))
@@ -5794,6 +5816,52 @@ impl Machine {
         }
     }
 
+    /// `Tail(s)` of a sequence or a string.
+    fn tail(&mut self, s: Handle) -> Result<Handle, Error> {
+        let empty = || eval_exc(2184, "Attempted to apply Tail to the empty sequence.");
+        if let Some(text) = self.string_text(s)? {
+            if text.is_empty() {
+                return Err(empty());
+            }
+            return self.substring(&text, 1, text.encode_utf16().count());
+        }
+        let vals = self.seq_vals(s)?;
+        let rest = vals.get(1..).ok_or_else(empty)?;
+        Ok(self.heap.tuple(rest))
+    }
+
+    /// `SubSeq(s, m, n)` of a sequence or a string.
+    fn sub_seq(&mut self, s: Handle, m: Handle, n: Handle) -> Result<Handle, Error> {
+        let text = self.string_text(s)?;
+        let vals = if text.is_some() {
+            Vec::new()
+        } else {
+            self.seq_vals(s)?
+        };
+        let (m, n) = (int_of(m)?, int_of(n)?);
+        if m > n {
+            return if text.is_some() {
+                self.heap.string("")
+            } else {
+                Ok(self.heap.tuple(&[]))
+            };
+        }
+        let len = text
+            .as_ref()
+            .map_or(vals.len(), |text| text.encode_utf16().count());
+        let (Ok(first), Ok(end)) = (usize::try_from(m), usize::try_from(n)) else {
+            return Err(eval_err("SubSeq indices out of range"));
+        };
+        if first == 0 || end > len {
+            return Err(eval_err("SubSeq indices out of range"));
+        }
+        let begin = first - 1;
+        match text {
+            Some(text) => self.substring(&text, begin, end),
+            None => Ok(self.heap.tuple(&vals[begin..end])),
+        }
+    }
+
     fn std(&mut self, code: &Code, f: StdFn, args: &[P]) -> Result<Handle, Error> {
         let mut a = Vec::with_capacity(args.len());
         for (index, &x) in args.iter().enumerate() {
@@ -5813,16 +5881,7 @@ impl Machine {
                     .copied()
                     .ok_or_else(|| eval_exc(2184, "Attempted to apply Head to the empty sequence."))
             }
-            StdFn::Tail => {
-                let vals = self.seq_vals(arg(0)?)?;
-                if vals.is_empty() {
-                    return Err(eval_exc(
-                        2184,
-                        "Attempted to apply Tail to the empty sequence.",
-                    ));
-                }
-                Ok(self.heap.tuple(&vals[1..]))
-            }
+            StdFn::Tail => self.tail(arg(0)?),
             StdFn::Append => {
                 let s = arg(0)?;
                 if s.as_str_id().is_some()
@@ -5836,24 +5895,7 @@ impl Machine {
                 Ok(self.heap.tuple(&vals))
             }
             StdFn::Concat => self.concat(arg(0)?, arg(1)?),
-            StdFn::SubSeq => {
-                let vals = self.seq_vals(arg(0)?)?;
-                let m = int_of(arg(1)?)?;
-                let n = int_of(arg(2)?)?;
-                if m > n {
-                    return Ok(self.heap.tuple(&[]));
-                }
-                let len = i64::try_from(vals.len()).unwrap_or(i64::MAX);
-                if m < 1 || n > len {
-                    return Err(eval_err("SubSeq indices out of range"));
-                }
-                #[allow(
-                    clippy::cast_sign_loss,
-                    clippy::cast_possible_truncation,
-                    reason = "checked range"
-                )]
-                Ok(self.heap.tuple(&vals[(m - 1) as usize..n as usize]))
-            }
+            StdFn::SubSeq => self.sub_seq(arg(0)?, arg(1)?, arg(2)?),
             StdFn::Cardinality => {
                 let s = match self.composite_cardinality(arg(0)?)? {
                     Ok(n) => return Ok(n),

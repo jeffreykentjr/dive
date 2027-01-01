@@ -731,7 +731,7 @@ impl Core {
                             "Attempted to apply Tail to the empty sequence.",
                         ));
                     }
-                    return Ok(Value::string(&self.names, &java_substring(text, 1, None)));
+                    return self.substring(text, 1, usize::MAX);
                 }
                 match self.to_tuple(s) {
                     Some([]) => Err(EvalError::eval_exception(
@@ -1196,6 +1196,13 @@ impl Core {
         Ok(print::print_value(v, self.ctx)?)
     }
 
+    /// The UTF-16 units `begin..end` of `text`, as Java's `substring`.
+    fn substring(&self, text: &str, begin: usize, end: usize) -> Result<Value> {
+        dive_value::utf16_substring(text, begin, end)
+            .map(|part| Value::string(&self.names, part))
+            .ok_or_else(|| EvalError::unsupported(dive_value::SPLIT_CHARACTER))
+    }
+
     /// `Sequences.SubSeq`.
     fn sub_seq(&self, s: &Value, m: &Value, n: &Value) -> Result<Value> {
         let string = match s {
@@ -1251,10 +1258,7 @@ impl Core {
             usize::try_from(e).unwrap_or(0),
         );
         match (string, tuple) {
-            (Some(text), _) => Ok(Value::string(
-                &self.names,
-                &java_substring(&text, bi, Some(ei)),
-            )),
+            (Some(text), _) => self.substring(&text, bi, ei),
             (None, Some(t)) => Ok(Value::tuple(t[bi..ei].to_vec())),
             _ => Err(EvalError::bug("SubSeq")),
         }
@@ -1790,14 +1794,6 @@ mod integer_exception_provenance {
             Value::int(Int::Small(i64::from(i32::MAX) + 1))
         );
     }
-}
-
-/// `String.substring` on UTF-16 code units, as Java counts them.
-fn java_substring(text: &str, begin: usize, end: Option<usize>) -> String {
-    let units: Vec<u16> = text.encode_utf16().collect();
-    let end = end.unwrap_or(units.len()).min(units.len());
-    let begin = begin.min(end);
-    String::from_utf16_lossy(&units[begin..end])
 }
 
 /// The class and name of an evaluating override's Java method.
