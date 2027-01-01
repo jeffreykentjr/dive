@@ -212,7 +212,7 @@ pub enum Captured {
 
 /// Whether a built-in operator is a function of its operands' values: neither
 /// an action nor a temporal operator.
-fn on_values(op: dive_ir::BuiltinOp) -> bool {
+pub(crate) fn on_values(op: dive_ir::BuiltinOp) -> bool {
     use dive_ir::BuiltinOp;
     !matches!(
         op,

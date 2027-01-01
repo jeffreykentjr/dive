@@ -558,6 +558,64 @@ impl Lower<'_> {
         level.unwrap_or(Level::Action)
     }
 
+    /// The level of `expr` in `scope`, where a call in it that cannot be
+    /// expanded is evaluated whole ([`dive_eval::Evaluator::scope_whole`]).
+    fn whole(&mut self, expr: ExprId, scope: &Scope) -> Option<Level> {
+        // What it reaches depends on the operators the scope holds.
+        self.memo.demands += 1;
+        let whole = self.model.evaluator.scope_whole(scope, expr)?;
+        if !whole.decided && self.undecided.is_some() {
+            self.undecided = Some(true);
+        }
+        Some(whole.level)
+    }
+
+    /// [`Self::whole`] for a call the purity walk meets, which `ENABLED` may
+    /// contain: there an action that a name stands for has no value.
+    fn whole_operand(&mut self, expr: ExprId, scope: &Scope, inside_query: bool) -> bool {
+        self.memo.demands += 1;
+        self.model
+            .evaluator
+            .scope_whole(scope, expr)
+            .is_some_and(|whole| !inside_query || whole.captured <= Level::State)
+    }
+
+    /// Whether a call of `def`, not a [`Self::recursive_leaf`], cannot be
+    /// expanded because it is recursive.
+    fn unexpanded(&self, def: DefId) -> bool {
+        let ev = &self.model.evaluator;
+        self.model.ir.def(def).std.is_none() && !ev.is_value_override(def) && ev.is_recursive(def)
+    }
+
+    /// Checks an operator that a call passes: whole, or by expanding it.
+    fn operator_argument(
+        &mut self,
+        expr: ExprId,
+        operator: &OpRef,
+        scope: &Scope,
+        depth: usize,
+    ) -> Result<(), PlanningError> {
+        let ev = &self.model.evaluator;
+        if ev.scope_whole_operator(scope, operator).is_some() {
+            return self.step();
+        }
+        self.operator_context(expr, operator, scope, depth)
+    }
+
+    /// Checks an argument of a call that applies an operator parameter: whole,
+    /// or by expanding it.
+    fn forwarded_argument(
+        &mut self,
+        expr: ExprId,
+        scope: &Scope,
+        depth: usize,
+    ) -> Result<(), PlanningError> {
+        if self.model.evaluator.scope_whole(scope, expr).is_some() {
+            return self.step();
+        }
+        self.forwarded_context(expr, scope, depth)
+    }
+
     // Constants remain value-bound. Pure state/action arguments stay lazy so priming
     // inside the callee still reads the caller's successor, not a frozen value.
     fn scoped_call(
@@ -590,7 +648,7 @@ impl Lower<'_> {
         for arg in args {
             let Arg::Expr { expr: arg, .. } = arg else {
                 if let Arg::Op { op, .. } = arg {
-                    self.operator_context(expr, op, scope, depth + 1)?;
+                    self.operator_argument(expr, op, scope, depth + 1)?;
                 }
                 constant = false;
                 continue;
@@ -808,6 +866,8 @@ impl Lower<'_> {
         Ok(Some(level))
     }
 
+    /// The body that applying the operator parameter `local` runs, or `None`
+    /// for an operator that is not expanded: the call is evaluated whole.
     fn parameter_call(
         &mut self,
         expr: ExprId,
@@ -815,18 +875,28 @@ impl Lower<'_> {
         local: dive_ir::LocalRef,
         args: &[Arg],
         depth: usize,
-    ) -> Result<(DefId, Scope), PlanningError> {
-        self.operator_context(expr, &OpRef::Param(local), scope, depth + 1)?;
+    ) -> Result<Option<(DefId, Scope)>, PlanningError> {
+        let operator = OpRef::Param(local);
+        let expanded = self
+            .model
+            .evaluator
+            .scope_operator_analysis(scope, &operator)
+            .map_err(|e| self.refused_evaluation(expr, e, ""))?;
+        if expanded.is_none() && self.whole(expr, scope).is_some() {
+            return Ok(None);
+        }
+        self.operator_argument(expr, &operator, scope, depth + 1)?;
         for arg in args {
             let Arg::Expr { expr: body, .. } = arg else {
                 return Err(self.refused(expr, "higher-order operator actual"));
             };
-            self.forwarded_context(*body, scope, depth + 1)?;
+            self.forwarded_argument(*body, scope, depth + 1)?;
         }
         self.model
             .evaluator
             .scope_apply_param(scope, local, args)
             .ok_or_else(|| self.refused(expr, "opaque operator parameter"))?
+            .map(Some)
             .map_err(|e| self.refused_evaluation(expr, e, ""))
     }
 
@@ -961,7 +1031,7 @@ impl Lower<'_> {
             if let Some((op, args)) = call {
                 for arg in args {
                     if let Arg::Op { op, .. } = arg {
-                        self.operator_context(e, op, &sc, depth + 1)?;
+                        self.operator_argument(e, op, &sc, depth + 1)?;
                     }
                 }
                 let op = match op {
@@ -989,13 +1059,19 @@ impl Lower<'_> {
                         {
                             continue;
                         }
-                        let (def, called) = self.parameter_call(e, &sc, local, args, depth + 1)?;
-                        todo.push((ir.def(def).body, called, depth + 1));
+                        if let Some((def, called)) =
+                            self.parameter_call(e, &sc, local, args, depth + 1)?
+                        {
+                            todo.push((ir.def(def).body, called, depth + 1));
+                        }
                         continue;
                     }
                     OpRef::Def(d) => {
                         let d = self.checked_definition(e, d)?;
                         let def = ir.def(d);
+                        if self.unexpanded(d) && self.whole(e, &sc).is_some() {
+                            continue;
+                        }
                         if ev.is_recursive(d) || ev.is_value_override(d) {
                             return Err(
                                 self.refused_use(e, "recursive/overridden forwarded temporal call")
@@ -1181,7 +1257,13 @@ impl Lower<'_> {
                 if let Some(level) = self.native_parameter(expr, scope, *local, args, depth + 1)? {
                     return Ok(level);
                 }
-                let (def, called) = self.parameter_call(expr, scope, *local, args, depth + 1)?;
+                let Some((def, called)) =
+                    self.parameter_call(expr, scope, *local, args, depth + 1)?
+                else {
+                    return self
+                        .whole(expr, scope)
+                        .ok_or_else(|| self.refused(expr, "opaque operator parameter"));
+                };
                 return self.scoped_level_mode(ir.def(def).body, &called, depth + 1, query_state);
             }
             Expr::Subst { body, .. } => {
@@ -1256,6 +1338,11 @@ impl Lower<'_> {
                     }
                     return Ok(level);
                 }
+                if self.unexpanded(d)
+                    && let Some(level) = self.whole(expr, scope)
+                {
+                    return Ok(level);
+                }
                 if ir.def(d).std.is_none() && !ev.is_value_override(d) && !ev.startup_fixed(d) {
                     let sc = self.scoped_call(expr, scope, d, args, depth + 1)?;
                     return self.scoped_level_mode(ir.def(d).body, &sc, depth + 1, query_state);
@@ -1300,10 +1387,15 @@ impl Lower<'_> {
         }
         if let Expr::Apply { callee, args } = &node.expr {
             let mut work = self.limits.expansion_steps.saturating_sub(self.steps);
-            if let Some((sequence, bodies)) = ev
-                .scope_collection_predicate(scope, callee, args, &mut work)
-                .map_err(|error| self.refused_evaluation(expr, error, ""))?
-            {
+            let search = match ev.scope_collection_predicate(scope, callee, args, &mut work) {
+                Ok(search) => search,
+                Err(error) => {
+                    return self
+                        .whole(expr, scope)
+                        .ok_or_else(|| self.refused_evaluation(expr, error, ""));
+                }
+            };
+            if let Some((sequence, bodies)) = search {
                 self.steps = self.limits.expansion_steps - work;
                 let mut level = node.level.max(self.scoped_level_mode(
                     sequence,
@@ -1319,6 +1411,12 @@ impl Lower<'_> {
                     }
                     level = level.max(callback_level);
                 }
+                return Ok(level);
+            }
+            // An operator argument is no child expression.
+            if args.iter().any(|arg| matches!(arg, Arg::Op { .. }))
+                && let Some(level) = self.whole(expr, scope)
+            {
                 return Ok(level);
             }
         }
@@ -1735,6 +1833,12 @@ impl Lower<'_> {
                         let d = self.checked_definition(e, d)?;
                         let def = ir.def(d);
                         // A configured or start-up-fixed value is a leaf.
+                        if !leaf
+                            && self.unexpanded(d)
+                            && self.whole_operand(e, &scope, inside_query)
+                        {
+                            continue;
+                        }
                         if !ev.is_value_override(d) && !ev.startup_fixed(d) && def.std.is_none() {
                             let sc = if inspect_only {
                                 if ev.is_recursive(d)
@@ -1794,8 +1898,14 @@ impl Lower<'_> {
                         {
                             continue;
                         }
-                        let (def, called) =
-                            self.parameter_call(e, &scope, local, args, depth + 1)?;
+                        let Some((def, called)) =
+                            self.parameter_call(e, &scope, local, args, depth + 1)?
+                        else {
+                            if self.whole_operand(e, &scope, inside_query) {
+                                continue;
+                            }
+                            return Err(self.refused(e, "captured primed ENABLED source"));
+                        };
                         todo.push((
                             ir.def(def).body,
                             called,
@@ -1815,6 +1925,11 @@ impl Lower<'_> {
                 };
                 if standard == Some(StdOp::TlcTLCGet) {
                     return Err(self.refused_use(e, "TLCGet requires the liveness search host"));
+                }
+                if args.iter().any(|arg| matches!(arg, Arg::Op { .. }))
+                    && self.whole_operand(e, &scope, inside_query)
+                {
+                    continue;
                 }
                 if inspect_only && args.iter().any(|arg| matches!(arg, Arg::Op { .. })) {
                     return Err(self.refused(e, "higher-order configured predicate argument"));
@@ -1980,6 +2095,7 @@ impl Lower<'_> {
         {
             let leaf = self.recursive_leaf(scope, *d);
             let d = self.checked_definition(expr, *d)?;
+            let leaf = leaf || self.unexpanded(d) && self.whole(expr, scope).is_some();
             // TLC does not expand a recursive call at most action level
             // (`Liveness.astToLive`); a leaf is an atom below.
             if ir.def(d).std.is_none() && !ev.is_value_override(d) && !ev.startup_fixed(d) && !leaf
@@ -2007,8 +2123,9 @@ impl Lower<'_> {
             && self
                 .native_parameter(expr, scope, *local, args, depth + 1)?
                 .is_none()
+            && let Some((def, called)) =
+                self.parameter_call(expr, scope, *local, args, depth + 1)?
         {
-            let (def, called) = self.parameter_call(expr, scope, *local, args, depth + 1)?;
             return self.under(true, |cx| cx.expr(ir.def(def).body, &called, depth + 1));
         }
         let level = self.scoped_level(expr, scope, depth)?;

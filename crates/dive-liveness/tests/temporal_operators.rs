@@ -37,8 +37,8 @@ fn exact_operator_fields() {
     complete_fields(
         "native-sequence-operators",
         "capture-projection.json",
-        9,
-        24,
+        29,
+        4,
     );
     complete_fields(
         "native-temporal-operators",
@@ -94,14 +94,6 @@ fn complete_fields(
         let model =
             dive_model::bind(ir, &config, &dive_model::BindOptions::tlc()).expect("binding");
         let projection = project(&model, Limits::default());
-        if family == "native-sequence-operators" && !name.contains("Append") {
-            refused += 1;
-            assert!(
-                projection.is_err(),
-                "{name} runtime-name/native capture stays refused"
-            );
-            continue;
-        }
         if family == "native-temporal-operators" && row["exit"] != 0 {
             refused += 1;
             if name == "NativePrintUnused" {
@@ -117,7 +109,7 @@ fn complete_fields(
             }
             continue;
         }
-        if name.contains("Effect") {
+        if name.contains("Effect") && family != "native-sequence-operators" {
             refused += 1;
             assert!(projection.is_err(), "{name} actual reference failure");
             continue;

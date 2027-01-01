@@ -104,14 +104,13 @@ fn genuine_primary_lassos_and_init_edge_loop_property_mutations_are_independent(
 }
 
 #[test]
-fn recursive_primed_effect_native_and_forwarded_configured_boundaries_stay_refused() {
+fn recursive_primed_effect_native_and_configured_boundaries_stay_refused() {
     for (expression, extra, config) in [
         ("F(x')", "", ""),
         ("F(PrintT(0))", "", ""),
         ("F(RandomElement({TRUE}))", "", ""),
         ("F(TLCGet(\"level\")=0)", "", ""),
         ("F(ENABLED (x'=TRUE))", "", ""),
-        ("Pass(F,x)", "Pass(H(_),v)==H(v)", ""),
         ("C(x)", "CONSTANT C(_)", "CONSTANT C <- F\n"),
     ] {
         let source = format!(

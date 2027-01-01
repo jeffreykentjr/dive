@@ -1481,7 +1481,11 @@ one-state bad prefix (2116, exit 12), as TLC does for `\E i \in {} : []TRUE`.
 Under `--compat=tlc`, Core reports TLC's error class, code, message and exit
 255 before any ASSUME and before the SYMMETRY refusal, at every worker count;
 all 28 corpus models agree at 1 and 4 workers. `TfpNotEmptyForall` is a
-registered compat gap: dive checks it as in the default profile. Conversion stops at the first
+registered compat gap: dive checks it as in the default profile. So is an atom
+that TLC takes for a constant because only an operator argument reads a
+variable, as `Sum2(LAMBDA a : a * x, {1, 5}) = 6` or `Ap(Op, 2) = 3` with a
+configured `Op`: TLC evaluates it at start-up without a state and exits 151 or
+255 (`crates/dive-api/tests/operator_arguments_everywhere.rs`). Conversion stops at the first
 temporal-level `<=>`, so a later formula dive cannot plan does not hide it.
 Under a bounded `\E` the 2213 location is the outermost enclosing `\E`, as
 TLC names it. Temporal `CASE` and action-guarded temporal `IF` are refused by

@@ -135,7 +135,7 @@ fn either_append_operand_refuses_hidden_providers_namespace_order_and_work() {
 }
 
 #[test]
-fn append_configured_unused_effect_and_action_actuals_keep_refusals() {
+fn append_beside_a_configured_use_is_planned_and_effect_and_action_actuals_keep_refusals() {
     use dive_model::Pred;
     let sources = [
         (
@@ -143,21 +143,24 @@ fn append_configured_unused_effect_and_action_actuals_keep_refusals() {
             "Use(F(_,_))==[]<>(F(x,TRUE) = <<TRUE,TRUE>>)\nLive==Use(Append)\n",
             "CONSTANT K <- Append\n",
             "Live",
+            true,
         ),
         (
             "",
             "Use(F(_,_),G(_))==[]<>(F(x,TRUE) = <<TRUE,TRUE>>)\nLive==Use(Append,PrintT)\n",
             "",
             "Live",
+            false,
         ),
         (
             "",
             "Use(F(_,_))==F(x',TRUE) = <<TRUE,TRUE>>\nActual==Use(Append)\n",
             "",
             "Actual",
+            false,
         ),
     ];
-    for (constant, body, extra_cfg, name) in sources {
+    for (constant, body, extra_cfg, name, planned) in sources {
         let source = format!(
             "---- MODULE AppendBoundary ----\nEXTENDS Sequences, TLC\n{constant}VARIABLE x\nInit==x = <<TRUE>>\nNext==UNCHANGED x\n{body}====\n"
         );
@@ -175,17 +178,16 @@ fn append_configured_unused_effect_and_action_actuals_keep_refusals() {
             let model = dive_model::bind(ir.clone(), &cfg, &options).expect("model");
             let d = ir.root_def(name).expect("predicate");
             let pred = Pred::new(ir.def(d).body, model.evaluator.scope(d).expect("scope"));
-            assert!(
-                dive_liveness::plan::lower(
-                    &model,
-                    &pred,
-                    dive_liveness::formula::Limits::default()
-                )
-                .is_err()
+            let lowered = dive_liveness::plan::lower(
+                &model,
+                &pred,
+                dive_liveness::formula::Limits::default(),
             );
+            assert_eq!(lowered.is_ok(), planned, "{body}");
             let states: Vec<dive_trace::State> =
                 vec![Arc::from([Some(Value::tuple(vec![true.into()]))])];
-            assert!(dive_trace::temporal::evaluate_lasso(&model, &pred, &states, 0).is_err());
+            let replayed = dive_trace::temporal::evaluate_lasso(&model, &pred, &states, 0);
+            assert_eq!(replayed.ok(), planned.then(|| vec![true]), "{body}");
             assert_eq!(model.evaluator.take_output(), Vec::<String>::new());
         }
     }

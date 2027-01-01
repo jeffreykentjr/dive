@@ -468,9 +468,11 @@ excluding binder or value-constructor syntax. `Evaluator::recursive_leaf` is
 the stricter proof that a call is a state expression; any other call is planned
 as an action. Calls retain their caller's argument context and are
 computed by the ordinary evaluator. Bodies may use `ENABLED`, operator
-arguments and configured definitions. Temporal bodies, effects, action
-composition, `LET`-local recursion and `INSTANCE` substitutions retain explicit
-refusals. Value-bound constants are permitted. `Evaluator::is_recursive` also
+arguments and configured definitions. Temporal bodies, effects and action
+composition retain explicit refusals. A call that cannot be expanded, such as
+`LET`-local recursion, a recursive operator of an `INSTANCE` with substitutions
+or a library operator with an operator argument, is evaluated whole after
+`Evaluator::scope_whole` has walked everything it can reach. Value-bound constants are permitted. `Evaluator::is_recursive` also
 counts a definition that a configured replacement makes call itself, which
 planning and validation must not expand either. Admission does
 not prove termination or suppress ordinary evaluation errors/resource limits.

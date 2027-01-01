@@ -236,7 +236,7 @@ fn direct_configured_limits_and_original_evaluation_errors_remain_errors() {
 }
 
 #[test]
-fn configured_native_captured_recursive_temporal_and_effectful_targets_stay_refused() {
+fn configured_native_recursive_temporal_and_effectful_targets_stay_refused() {
     let prefix = "---- MODULE ConfiguredRefusals ----\nEXTENDS Naturals, Sequences, TLC\nCONSTANT Op(_)\nVARIABLE x\nInit==x=0\nNext==x'=x\n";
     let cases = [
         ("", "Op(<<0>>)=1", "Len"),
@@ -249,11 +249,6 @@ fn configured_native_captured_recursive_temporal_and_effectful_targets_stay_refu
         ("Effect(v)==PrintT(v)\n", "Op(x)", "Effect"),
         ("Enable(v)==ENABLED(x'=v)\n", "Op(x)", "Enable"),
         ("Ignore(v)==TRUE\n", "Op(PrintT(0))", "Ignore"),
-        (
-            "Identity(v)==v\nForward(H(_),v)==H(v)\n",
-            "Forward(Op,x=0)",
-            "Identity",
-        ),
     ];
     for options in [CheckOptions::tlc(0, 0), CheckOptions::dive(0)] {
         for (definitions, call, target) in cases {

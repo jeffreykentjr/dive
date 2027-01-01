@@ -560,7 +560,11 @@ impl Word<'_> {
             {
                 return self.leaf(expr, scope);
             }
-            let (def, called) = self.parameter_call(scope, *local, args, depth + 1, &mut 0)?;
+            let Some((def, called)) =
+                self.parameter_call(expr, scope, *local, args, depth + 1, &mut 0)?
+            else {
+                return self.leaf(expr, scope);
+            };
             let body = self.model.ir.def(def).body;
             return self.under(true, |cx| cx.eval(body, &called, depth + 1));
         }
@@ -1028,6 +1032,50 @@ impl Word<'_> {
             .unwrap_or(Level::Action)
     }
 
+    /// The level of `expr` in `scope`, where a call in it that cannot be
+    /// expanded is evaluated whole ([`dive_eval::Evaluator::scope_whole`]).
+    fn whole(&self, expr: ExprId, scope: &Scope) -> Option<Level> {
+        let whole = self.model.evaluator.scope_whole(scope, expr)?;
+        Some(whole.level)
+    }
+
+    /// Whether a call of `def`, not a [`Self::recursive_leaf`], cannot be
+    /// expanded because it is recursive.
+    fn unexpanded(&self, def: DefId) -> bool {
+        let ev = &self.model.evaluator;
+        self.model.ir.def(def).std.is_none() && !ev.is_value_override(def) && ev.is_recursive(def)
+    }
+
+    /// Checks an operator that a call passes: whole, or by expanding it.
+    fn operator_argument(
+        &self,
+        operator: &OpRef,
+        scope: &Scope,
+        depth: usize,
+        steps: &mut usize,
+    ) -> Result<(), TemporalError> {
+        let ev = &self.model.evaluator;
+        if ev.scope_whole_operator(scope, operator).is_some() {
+            return Ok(());
+        }
+        self.operator_context(operator, scope, depth, steps)
+    }
+
+    /// Checks an argument of a call that applies an operator parameter: whole,
+    /// or by expanding it.
+    fn forwarded_argument(
+        &self,
+        expr: ExprId,
+        scope: &Scope,
+        depth: usize,
+        steps: &mut usize,
+    ) -> Result<(), TemporalError> {
+        if self.whole(expr, scope).is_some() {
+            return Ok(());
+        }
+        self.forwarded_context(expr, scope, depth, steps)
+    }
+
     fn checked_definition(&self, def: DefId) -> Result<DefId, TemporalError> {
         if self.model.ir.defs().get(def.index()).is_none() {
             return Err(TemporalError::bug("missing scoped temporal definition"));
@@ -1149,7 +1197,7 @@ impl Word<'_> {
         for arg in args {
             let Arg::Expr { expr, .. } = arg else {
                 if let Arg::Op { op, .. } = arg {
-                    self.operator_context(op, scope, depth + 1, steps)?;
+                    self.operator_argument(op, scope, depth + 1, steps)?;
                 }
                 constant = false;
                 continue;
@@ -1300,27 +1348,40 @@ impl Word<'_> {
         Ok(Some(level))
     }
 
+    /// The body that `expr`, applying the operator parameter `local`, runs, or
+    /// `None` for an operator that is not expanded: the call is evaluated whole.
     fn parameter_call(
         &self,
+        expr: ExprId,
         scope: &Scope,
         local: dive_ir::LocalRef,
         args: &[Arg],
         depth: usize,
         steps: &mut usize,
-    ) -> Result<(DefId, Scope), TemporalError> {
-        self.operator_context(&OpRef::Param(local), scope, depth + 1, steps)?;
+    ) -> Result<Option<(DefId, Scope)>, TemporalError> {
+        let operator = OpRef::Param(local);
+        let expanded = self
+            .model
+            .evaluator
+            .scope_operator_analysis(scope, &operator)
+            .map_err(TemporalError::from)?;
+        if expanded.is_none() && self.whole(expr, scope).is_some() {
+            return Ok(None);
+        }
+        self.operator_argument(&operator, scope, depth + 1, steps)?;
         for arg in args {
             let Arg::Expr { expr, .. } = arg else {
                 return Err(TemporalError::Unsupported(
                     "higher-order operator actual".into(),
                 ));
             };
-            self.forwarded_context(*expr, scope, depth + 1, steps)?;
+            self.forwarded_argument(*expr, scope, depth + 1, steps)?;
         }
         self.model
             .evaluator
             .scope_apply_param(scope, local, args)
             .ok_or_else(|| TemporalError::Unsupported("opaque operator parameter".into()))?
+            .map(Some)
             .map_err(TemporalError::from)
     }
 
@@ -1468,7 +1529,7 @@ impl Word<'_> {
             if let Some((op, args)) = call {
                 for arg in args {
                     if let Arg::Op { op, .. } = arg {
-                        self.operator_context(op, &sc, depth + 1, steps)?;
+                        self.operator_argument(op, &sc, depth + 1, steps)?;
                     }
                 }
                 let op = match op {
@@ -1496,14 +1557,19 @@ impl Word<'_> {
                         {
                             continue;
                         }
-                        let (def, called) =
-                            self.parameter_call(&sc, local, args, depth + 1, steps)?;
-                        todo.push((ir.def(def).body, called, depth + 1));
+                        if let Some((def, called)) =
+                            self.parameter_call(e, &sc, local, args, depth + 1, steps)?
+                        {
+                            todo.push((ir.def(def).body, called, depth + 1));
+                        }
                         continue;
                     }
                     OpRef::Def(d) => {
                         let d = self.checked_definition(d)?;
                         let def = ir.def(d);
+                        if self.unexpanded(d) && self.whole(e, &sc).is_some() {
+                            continue;
+                        }
                         if ev.is_recursive(d) || ev.is_value_override(d) {
                             return Err(TemporalError::Unsupported(
                                 "recursive/overridden forwarded temporal call".into(),
@@ -1713,7 +1779,13 @@ impl Word<'_> {
                 if let Some(level) = self.native_parameter(scope, *local, args, depth + 1, steps)? {
                     return Ok(level);
                 }
-                let (def, called) = self.parameter_call(scope, *local, args, depth + 1, steps)?;
+                let Some((def, called)) =
+                    self.parameter_call(expr, scope, *local, args, depth + 1, steps)?
+                else {
+                    return self.whole(expr, scope).ok_or_else(|| {
+                        TemporalError::Unsupported("opaque operator parameter".into())
+                    });
+                };
                 return self.scoped_level_mode(
                     ir.def(def).body,
                     &called,
@@ -1804,6 +1876,11 @@ impl Word<'_> {
                     }
                     return Ok(level);
                 }
+                if self.unexpanded(d)
+                    && let Some(level) = self.whole(expr, scope)
+                {
+                    return Ok(level);
+                }
                 if ir.def(d).std.is_none() && !ev.is_value_override(d) {
                     let sc = self.scoped_call(scope, d, args, depth + 1, steps)?;
                     return self.scoped_level_mode(
@@ -1872,10 +1949,15 @@ impl Word<'_> {
         }
         if let Expr::Apply { callee, args } = &node.expr {
             let mut work = 100_000_usize.saturating_sub(*steps);
-            if let Some((sequence, bodies)) = ev
-                .scope_collection_predicate(scope, callee, args, &mut work)
-                .map_err(TemporalError::from)?
-            {
+            let search = match ev.scope_collection_predicate(scope, callee, args, &mut work) {
+                Ok(search) => search,
+                Err(error) => {
+                    return self
+                        .whole(expr, scope)
+                        .ok_or_else(|| TemporalError::from(error));
+                }
+            };
+            if let Some((sequence, bodies)) = search {
                 *steps = 100_000 - work;
                 let mut level = node.level.max(self.scoped_level_mode(
                     sequence,
@@ -1894,6 +1976,12 @@ impl Word<'_> {
                     }
                     level = level.max(callback_level);
                 }
+                return Ok(level);
+            }
+            // An operator argument is no child expression.
+            if args.iter().any(|arg| matches!(arg, Arg::Op { .. }))
+                && let Some(level) = self.whole(expr, scope)
+            {
                 return Ok(level);
             }
         }
@@ -2251,6 +2339,9 @@ impl Word<'_> {
                         let leaf = self.recursive_leaf(&scope, d);
                         let d = self.checked_definition(d)?;
                         let def = ir.def(d);
+                        if !leaf && self.unexpanded(d) && self.whole(e, &scope).is_some() {
+                            continue;
+                        }
                         if !ev.is_value_override(d) && def.std.is_none() {
                             let sc = if inspect_only {
                                 if ev.is_recursive(d)
@@ -2306,9 +2397,11 @@ impl Word<'_> {
                         {
                             continue;
                         }
-                        let (def, called) =
-                            self.parameter_call(&scope, local, args, depth + 1, steps)?;
-                        todo.push((ir.def(def).body, called, depth + 1));
+                        if let Some((def, called)) =
+                            self.parameter_call(e, &scope, local, args, depth + 1, steps)?
+                        {
+                            todo.push((ir.def(def).body, called, depth + 1));
+                        }
                         continue;
                     }
                     OpRef::Const(constant) if inspect_only => {
@@ -2338,6 +2431,11 @@ impl Word<'_> {
                 };
                 if !reads_composition(ir, standard, args) {
                     Self::check_native(standard)?;
+                }
+                if args.iter().any(|arg| matches!(arg, Arg::Op { .. }))
+                    && self.whole(e, &scope).is_some()
+                {
+                    continue;
                 }
                 if inspect_only && args.iter().any(|arg| matches!(arg, Arg::Op { .. })) {
                     return Err(TemporalError::Unsupported(
