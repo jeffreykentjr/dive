@@ -306,8 +306,11 @@ changes neither report/trace versions nor old corpus qualification claims.
 ## Constructive traversal
 
 `Options::generation` (default false) and `simulate --generate` select seeded
-Next disjunction/existential traversal and stop at the first admitted complete
-successor. Intervals are indexed directly; stored finite sets retain ordinary
+Next disjunction/existential/membership traversal and stop at the first
+admitted complete successor. `x' \in S` can start at every member of `S`.
+The components of a set of functions, records, tuples or subsets move in an
+order drawn for each choice.
+Intervals are indexed directly; stored finite sets retain ordinary
 normalization. Constraints, checks, partial assignments and errors keep their
 actual evaluation order. Init, predicate quantifiers, CHOOSE and ENABLED do not
 inherit this stream. CASE/action composition and unproved domains refuse.
