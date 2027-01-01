@@ -1032,6 +1032,7 @@ including initial and safety checks, uses full state identities and reports
 unreduced counts. `SYMMETRY` stays in the configuration and report but is not
 applied. Warning 2279 explains that symmetry reduction can hide liveness
 violations and that the check uses the full state space.
+A `SYMMETRY` that the specification does not define is an error with exit 151.
 The warning follows any constant-invariant warnings, including when a false
 or failing `ASSUME` prevents the search from starting.
 A `PROPERTY` that binds to initial, invariant or implied-action roles
