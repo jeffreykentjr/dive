@@ -55,9 +55,13 @@ pub fn names_successor(ir: &Ir) -> bool {
 /// asks.
 #[must_use]
 pub fn reads_successor(cx: &Cx<'_>, expr: ExprId, env: &Env) -> bool {
-    if !cx.model.has_queries {
-        return false;
-    }
+    cx.model.has_queries && depends_on_successor(cx, expr, env)
+}
+
+/// As [`reads_successor`], for any specification. One without `ENABLED` is
+/// read by its levels alone.
+#[must_use]
+pub fn depends_on_successor(cx: &Cx<'_>, expr: ExprId, env: &Env) -> bool {
     let ir = cx.ir;
     let mut seen: HashSet<(ExprId, *const Env)> = HashSet::new();
     // Each expression with the depth of the frame it stands in and the
