@@ -1272,6 +1272,13 @@ impl Core {
                 pairs.push((d, x.clone()));
             }
         }
+        // The assumed reading decides which arguments are one, whatever kinds
+        // they are written as. TLC's constructor would compare them itself.
+        if crate::eq3::reading_active()
+            && let Ok(v) = crate::tla_cmp::reading_fcn(pairs.clone(), self.ctx)
+        {
+            return Ok(v);
+        }
         match Value::fcn(pairs, self.ctx) {
             Ok(v) => Ok(v),
             Err(err) if err.kind() == dive_value::ErrorKind::Incomparable => {

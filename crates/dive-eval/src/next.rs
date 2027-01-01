@@ -2699,7 +2699,7 @@ impl Core {
         let mut inside = Vec::new();
         let mut updated = None;
         for ex in f.excepts.iter().rev() {
-            if dive_value::tlc::equals(ex.current(), arg, self.ctx)? {
+            if self.equals(ex.current(), arg)? {
                 if ex.is_last() {
                     updated = Some(ex.value.clone());
                     break;

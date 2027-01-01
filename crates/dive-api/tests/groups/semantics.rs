@@ -124,6 +124,8 @@ mod receiver_comparison_provenance;
 mod recursive_configured;
 #[path = "../reference_finiteness_demand.rs"]
 mod reference_finiteness_demand;
+#[path = "../replay_argument_keys.rs"]
+mod replay_argument_keys;
 #[path = "../report_schema.rs"]
 mod report_schema;
 #[path = "../seen_invariant_property.rs"]
