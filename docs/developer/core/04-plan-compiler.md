@@ -739,7 +739,7 @@ applies it there. The compiler reproduces this by inlining.
   - std operators applied to operator arguments (`FoldSet(LAMBDA ...)`),
     which belong to the stdlib (stream 1).
 
-**For the stdlib.** `Compiler::op_fn(arg, env, arity)` compiles an operator
+**For the stdlib.** `Compiler::op_fn(arg, env, arity, mode)` compiles an operator
 argument as a function of `arity` fresh frame slots: the slots, and the body
 with the operator's parameters bound to them. The operator is resolved as
 `apply_param` resolves it. It is the entry point for the standard modules'
@@ -750,29 +750,18 @@ and built-in operators passed as the argument (`FoldSet(+, 0, S)`) are
 refused for now. `Node::LibHo` is built (§9); `stdlib::op_arity` says which
 arguments are operators and at what arity.
 
-**`SelectSeq` under prime.** `lib_ho` admits only
-`Sequences!SelectSeq` in `Mode::Primed`, and still compiles its sequence
-argument in that mode. Its callback continues through `op_fn` in plain mode,
-but is admitted only when the compiled body's `Info` has no unprimed or primed
-state reads, effects, unknown calls, or free slots other than the callback's
-formal parameters. Resolved constants and locally bound expressions are
-allowed. Configuration redirects and `INSTANCE` substitutions are resolved
-before this check: their actual state reads and effects therefore contribute
-to the same metadata. A lexical capture contributes its free slot. Unknown
-calls remain conservatively refused.
-
-For this subset, the callback receives only each element of the successor's
-sequence; changing the surrounding state context cannot change its result or
-error. No closure context is moved or made eager. The existing `SelectSeq`
-runtime still checks its sequence first, applies the callback in sequence
-order, and never applies it to an empty sequence. Other higher-order operators
-under prime and state-dependent callbacks retain their refusals; free/double
-primes still undergo the existing frontend/compiler checks.
+**Under a prime.** `lib_ho` compiles the value arguments and the operator
+arguments in the mode of the call, so in `Mode::Primed` the callback's body
+reads the successor, and so do its captures: an aliased or lazy argument is
+compiled again in that mode, and flat slots hold values. `op_fn` refuses a
+primed callback whose body has an effect or calls a function that may have one,
+as other primed calls do.
 
 `core_primed_selectseq.rs` consumes the compact official-harness facts in
 `crates/dive-api/tests/fixtures/core-primed-selectseq/oracle.json`: direct,
-configured/formal/LET and EWD-shaped refinement positives, a validated violated
-step, demand/error-order controls, and state/capture/effect/prime boundaries.
+configured/formal/LET and EWD-shaped refinement positives, callbacks that read
+the state or a captured name, a validated violated step, demand/error-order
+controls, and effect/prime boundaries.
 The adjacent README records the one unclassified oracle negative and the
 separate final-expansion word obligation; neither earns agreement credit.
 The original pinned `EWD998Chan` config enters core search in both profiles

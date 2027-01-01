@@ -1,4 +1,4 @@
-//! Only state-independent `SelectSeq` callbacks are admitted beneath a prime.
+//! `SelectSeq` and `SortSeq` beneath a prime, and the callbacks they refuse.
 #![allow(clippy::expect_used, reason = "test fixtures")]
 
 use std::path::{Path, PathBuf};
@@ -85,12 +85,12 @@ fn validate_bad_step(file: &Path, compat_tlc: bool, report: &dive_api::CheckRepo
 }
 
 #[test]
-fn primed_sequence_and_pure_predicates_match_oracle_and_reference() {
+fn primed_sequences_and_their_operators_match_oracle_and_reference() {
     let oracle = oracle();
     let cases = oracle["cases"].as_object().expect("cases");
     assert_eq!(
         cases.values().filter(|e| e["core"] == "admitted").count(),
-        8
+        14
     );
     for (name, expected) in cases {
         if expected["core"] != "admitted" {
@@ -131,7 +131,7 @@ fn primed_sequence_and_pure_predicates_match_oracle_and_reference() {
 }
 
 #[test]
-fn state_captures_effects_and_other_higher_order_operators_stay_refused() {
+fn effects_and_double_primes_stay_refused() {
     let oracle = oracle();
     let cases = oracle["cases"].as_object().expect("cases");
     assert_eq!(
@@ -139,7 +139,7 @@ fn state_captures_effects_and_other_higher_order_operators_stay_refused() {
             .values()
             .filter(|e| e["core"] == "unsupported")
             .count(),
-        9
+        3
     );
     for (name, expected) in cases {
         if expected["core"] != "unsupported" {
@@ -156,11 +156,16 @@ fn state_captures_effects_and_other_higher_order_operators_stay_refused() {
                     assert_eq!(doc["engine"], "core");
                     assert_eq!(doc["verdict"], "unsupported", "{name}/{opts}: {doc:#}");
                     assert_eq!(core.exit_code(), 3);
+                    let named = if name == "ConfiguredPrime" {
+                        "a doubly primed variable"
+                    } else {
+                        "under a prime"
+                    };
                     assert!(
                         doc["message"]
                             .as_str()
                             .expect("refusal reason")
-                            .contains("under a prime"),
+                            .contains(named),
                         "{name}: {doc:#}"
                     );
                 }

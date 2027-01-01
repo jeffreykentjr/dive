@@ -6,7 +6,7 @@
   "harness_sha256": "3604013c96cecbb39fcfc4b231c07e99b427f8306740951fffc111bbd5419b98",
   "cases": {
     "CapturedLocal": {
-      "core": "unsupported",
+      "core": "admitted",
       "verdict": "action-property-violation",
       "property": "Prop",
       "code": 2112,
@@ -28,7 +28,7 @@
       "depth": 2
     },
     "ConfiguredState": {
-      "core": "unsupported",
+      "core": "admitted",
       "verdict": "action-property-violation",
       "property": "Prop",
       "code": 2112,
@@ -83,7 +83,7 @@
       "depth": null
     },
     "GlobalState": {
-      "core": "unsupported",
+      "core": "admitted",
       "verdict": "action-property-violation",
       "property": "Prop",
       "code": 2112,
@@ -94,7 +94,7 @@
       "depth": 2
     },
     "InstanceOpState": {
-      "core": "unsupported",
+      "core": "admitted",
       "verdict": "action-property-violation",
       "property": "Prop",
       "code": 2112,
@@ -105,7 +105,7 @@
       "depth": 2
     },
     "InstanceState": {
-      "core": "unsupported",
+      "core": "admitted",
       "verdict": "action-property-violation",
       "property": "Prop",
       "code": 2112,
@@ -116,7 +116,7 @@
       "depth": 2
     },
     "OtherHigherOrder": {
-      "core": "unsupported",
+      "core": "admitted",
       "verdict": "success",
       "property": null,
       "code": 2193,

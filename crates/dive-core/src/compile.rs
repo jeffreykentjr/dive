@@ -7207,17 +7207,20 @@ impl Compiler<'_> {
     /// - through `INSTANCE` substitutions.
     ///
     /// A `LAMBDA` or `LET` operator's body is compiled in the environment
-    /// where it was written, so it reads the caller's locals.
+    /// where it was written, so it reads the caller's locals. Under a prime
+    /// (`mode`) it reads the next state, as the whole call does.
     ///
     /// # Errors
-    /// Unsupported for a std or built-in operator passed as the argument
-    /// (`FoldSet(+, 0, S)`), a recursive operator, or an expression
-    /// argument; internal for an arity mismatch.
+    /// Unsupported for an operator that may have an effect under a prime, a
+    /// std or built-in operator passed as the argument (`FoldSet(+, 0, S)`),
+    /// a recursive operator, or an expression argument; internal for an arity
+    /// mismatch.
     pub(crate) fn op_fn(
         &mut self,
         a: &Arg,
         env: usize,
         arity: usize,
+        mode: Mode,
     ) -> Result<(Box<[u32]>, P), Error> {
         let Arg::Op { op, .. } = a else {
             return Err(Error::unsupported(
@@ -7300,7 +7303,14 @@ impl Compiler<'_> {
             }
             slots.push(slot);
         }
-        let b = self.p(body, inner, Mode::Plain)?;
+        let b = self.p(body, inner, mode)?;
+        if mode == Mode::Primed
+            && (self.info[b as usize].effect || self.calls_act(b, Some(def.effects)))
+        {
+            return Err(Error::unsupported(
+                "an operator argument that may have an effect under a prime (M1 core)",
+            ));
+        }
         self.enclosing_op_body(b, enclosing, Some(def.effects))?;
         Ok((slots.into(), b))
     }
@@ -7424,11 +7434,17 @@ impl Compiler<'_> {
     /// that can have an effect. `Info` does not follow the call; `effects`,
     /// those of the source, do.
     fn note_calls(&mut self, p: P, effects: Option<dive_ir::Effects>) {
+        self.late_calls |= self.calls_act(p, effects);
+    }
+
+    /// Whether `p` calls a compiled function that can have an effect, as
+    /// far as [`Self::note_calls`] knows.
+    fn calls_act(&self, p: P, effects: Option<dive_ir::Effects>) -> bool {
         let acts = dive_ir::Effects::IMPURE
             .union(dive_ir::Effects::LIVE_TLCGET)
             .union(dive_ir::Effects::OPEN);
-        self.late_calls |= self.info[p as usize].calls
-            && (!self.h.redirects.is_empty() || effects.is_none_or(|e| e.intersects(acts)));
+        self.info[p as usize].calls
+            && (!self.h.redirects.is_empty() || effects.is_none_or(|e| e.intersects(acts)))
     }
 
     /// Applies an operator parameter: the operator argument bound to it.
@@ -8064,36 +8080,11 @@ impl Compiler<'_> {
     /// (`Node::LibHo`): each operator argument is compiled with
     /// [`Self::op_fn`] at the arity the library expects.
     fn lib_ho(&mut self, op: StdOp, args: &[Arg], env: usize, mode: Mode) -> Result<P, Error> {
-        if mode == Mode::Primed && op != StdOp::SequencesSelectSeq {
-            return Err(Error::unsupported(format!(
-                "{} under a prime (M1 core)",
-                op.qualified_name()
-            )));
-        }
         let mut out = Vec::with_capacity(args.len());
         for (i, a) in args.iter().enumerate() {
             match (crate::stdlib::op_arity(op, i), a) {
                 (Some(arity), _) => {
-                    let (params, body) = self.op_fn(a, env, arity)?;
-                    if mode == Mode::Primed {
-                        // `op_fn` compiles the callback in Plain mode. That is
-                        // unchanged by the surrounding prime only when its
-                        // sole inputs are its element parameters. In
-                        // particular, neither a state read hidden behind an
-                        // INSTANCE/configured operator nor a lexical capture
-                        // may retain the source-state context here.
-                        let info = &self.info[body as usize];
-                        if info.vars != 0
-                            || info.primed != 0
-                            || info.effect
-                            || info.calls
-                            || info.free.iter().any(|s| !params.contains(s))
-                        {
-                            return Err(Error::unsupported(
-                                "Sequences!SelectSeq under a prime with a state-dependent, captured or effectful predicate (M1 core)",
-                            ));
-                        }
-                    }
+                    let (params, body) = self.op_fn(a, env, arity, mode)?;
                     if crate::stdlib::takes_op_value(op)
                         && matches!(self.code.nodes.get(body as usize), Some(Node::Const(_)))
                     {
