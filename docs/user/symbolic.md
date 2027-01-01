@@ -160,6 +160,9 @@ its left have assigned: `Init == x \in 0..2 /\ ENABLED (x' = 1 /\ x = 1)` has
 one initial state. An `ENABLED` that reads a variable `Init` assigns only later
 is refused by name, where TLC stops with an error.
 
+An `ENABLED` under a prime, as in `(ENABLED A)'`, is refused by name, also when
+the prime stands on an operator, an argument or a `LET` value that contains it.
+
 A recursive Boolean expression can stop at a short-circuiting operand.
 For example, `R(k) == k = 0 \/ R(k - 1)` ends at zero when read as an
 invariant. A disjunction used to generate successors still explores every
