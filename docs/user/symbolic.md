@@ -709,10 +709,14 @@ of `G`. While a successor variable remains unassigned, a guard such as
 `G == \E i \in 1..2 : TRUE` contributes two witnesses through `K`, even
 when a direct use of `G` reads a single Boolean. The same rule applies
 when `K[x]` applies a function supplied by the configuration.
-After all successor variables are assigned, a guard over the current
-state is one test. For example, if `x` is the only variable,
+After all successor variables are assigned, the rest of the action is one
+test, over the current state, the next one or both, such as
+`\A q \in P \ {p} : log'[q] = log[q]`. `<<A>>_v`, and `[A]_v` inside another
+test, are refused by name. For example, if `x` is the only variable,
 `x' = ~x /\ (x \/ TRUE)` generates one successor even when both arms
-hold. Moving that disjunction before the assignment generates two
+hold. A test of the next state that can hold in several ways, such as
+`x' > 0 \/ y > 0`, must stand after the last assignment; earlier it is refused
+by name. Moving the disjunction `x \/ TRUE` before the assignment generates two
 successors when `x` is true.
 The transition form used for SMT keeps these alternatives separate.
 In `Init`, a direct replacement can supply several witnesses, but a

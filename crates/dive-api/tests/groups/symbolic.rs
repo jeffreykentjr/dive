@@ -216,6 +216,8 @@ mod symbolic_predicates;
 mod symbolic_prime;
 #[path = "../symbolic_primed_membership.rs"]
 mod symbolic_primed_membership;
+#[path = "../symbolic_primed_tests.rs"]
+mod symbolic_primed_tests;
 #[path = "../symbolic_proof_edits.rs"]
 mod symbolic_proof_edits;
 #[path = "../symbolic_proof_oracles.rs"]

@@ -14,7 +14,7 @@ use crate::dialect::{self, Binder, EmitBranch};
 use crate::error::{Error, require};
 use crate::eval;
 use crate::eval::families::recursion;
-use crate::model::{Cx, Env, Lazy};
+use crate::model::{Assigned, Cx, Env, Lazy};
 use crate::ops;
 use crate::value::Value;
 
@@ -44,8 +44,8 @@ pub(super) fn walk(
 
 /// `[A]_v` as a conjunct or disjunct of an action: the witnesses of `A`, then
 /// that of `UNCHANGED v`. TLC walks both, so a step that satisfies both counts
-/// twice, also where the variables are assigned already and an arm only tests
-/// them.
+/// twice. Once every variable has a value the conjunct is one test, which
+/// holds where either does.
 fn step_or_unchanged(
     cx: &mut Cx<'_>,
     call: &Call<'_>,
@@ -53,6 +53,21 @@ fn step_or_unchanged(
     sub: ExprId,
     emit: &mut EmitBranch<'_>,
 ) -> Result<(), Error> {
+    if call.action_conjunct && call.assigned.len() == cx.model.names.len() && cx.model.query == 0 {
+        let tested = Call {
+            expr: action,
+            ..call.clone()
+        };
+        let mut holds = Vec::new();
+        let mut test = |_: &mut Cx<'_>, guard, _: &Assigned| {
+            holds.push(guard);
+            Ok(())
+        };
+        cx.nested(|cx| dialect::branches(cx, &tested, &mut test))?;
+        unchanged(cx, call, sub, &mut test)?;
+        let holds = cx.manager.any(&holds)?;
+        return emit(cx, holds, call.assigned);
+    }
     let taken = Call {
         expr: action,
         action_conjunct: false,
