@@ -19,7 +19,7 @@ use crate::schedule::Forward;
 use crate::witness::Trace;
 
 pub(super) fn step(cx: &mut Cx<'_>) -> Result<(Row, Option<Trace>), Error> {
-    if eligible(cx) {
+    if eligible(cx)? {
         cx.model.complete = None;
         match search(cx) {
             Ok(Some(row)) => return Ok((row, None)),
@@ -35,11 +35,11 @@ pub(super) fn step(cx: &mut Cx<'_>) -> Result<(Row, Option<Trace>), Error> {
     step_observed(cx, &mut |_, _| Ok(()))
 }
 
-fn eligible(cx: &Cx<'_>) -> bool {
-    let model = &cx.model;
+fn eligible(cx: &mut Cx<'_>) -> Result<bool, Error> {
+    let model = &*cx.model;
     // Value-permutation models have no index roles. Limit comparisons
     // to narrow lanes: their BDD can grow exponentially with lane width.
-    cx.adaptive_layers
+    let suited = cx.adaptive_layers
         && model.symmetry
         && model.doc.symmetry.is_some()
         && (4..=6).contains(&model.roles.len())
@@ -53,12 +53,13 @@ fn eligible(cx: &Cx<'_>) -> bool {
         && model.init_properties.is_empty()
         && model.excluded_effects.is_empty()
         && !model.refining
-        && !model.has_invalid(cx.manager)
         && model.no_partials(cx.manager)
         && model
             .properties
             .iter()
-            .all(|(name, _)| name != VIEW_OBLIGATION)
+            .all(|(name, _)| name != VIEW_OBLIGATION);
+    let every = cx.manager.constant(true);
+    Ok(suited && !model.leaves_layout(cx.manager, &every)?)
 }
 
 fn search(cx: &mut Cx<'_>) -> Result<Option<Row>, Error> {

@@ -16,7 +16,7 @@ use dive_bdd::{BddNode, Var};
 
 use super::checked::{Checks, Failure};
 use super::permutation;
-use super::program::{Action, Dag, Edge, Node, Program, Property};
+use super::program::{Action, Dag, Edge, Escape, Node, Program, Property};
 use super::rank;
 use super::search::MEMORY_EXHAUSTED;
 use super::word::{Packed, Wide};
@@ -28,7 +28,7 @@ use crate::encode::{INIT_LIMIT, TOO_MANY_INITIAL};
 use crate::error::{Error, StopReason, require};
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
-use crate::model::{Bound, Cx, Effect};
+use crate::model::{Bound, Cx, Effect, Escaped};
 use crate::ordered::OrderedMap;
 use crate::symmetry::permuted::{self, Permuted};
 
@@ -158,6 +158,22 @@ pub fn may_leave(cx: &mut Cx<'_>) -> Result<bool, Error> {
 
 /// The nodes up to which [`joined`] puts terms into one diagram.
 const JOINED_NODES: usize = 1024;
+
+/// The rows where `guard` and `predicate` both hold, when these two and their
+/// join have at most [`JOINED_NODES`] nodes each.
+fn within(manager: &mut Manager, guard: &Bdd, predicate: &Bdd) -> Result<Option<Bdd>, Error> {
+    if manager.is_true(guard) {
+        return Ok(Some(predicate.clone()));
+    }
+    for part in [guard, predicate] {
+        if manager.dag_size_within(part, JOINED_NODES)?.is_none() {
+            return Ok(None);
+        }
+    }
+    let both = manager.and(guard, predicate)?;
+    let size = manager.dag_size_within(&both, JOINED_NODES)?;
+    Ok(size.map(|_| both))
+}
 
 /// Diagrams that hold together where one of `terms` holds. Neighbors share
 /// one while it stays small, so that a row reads few of them. One diagram
@@ -301,6 +317,48 @@ impl Lowering {
         let mut dag = Dag::default();
         let holds = self.edge(manager, f, &mut OrderedMap::new(), &mut dag)?;
         Ok((dag, holds))
+    }
+
+    /// The rows where the guard and the predicate of one of `terms` hold. A
+    /// pair whose join is small ([`within`]) becomes part of a diagram that
+    /// other terms share, since each row reads every diagram. The predicates
+    /// under any other guard are read only where it holds.
+    fn escapes(&mut self, manager: &mut Manager, terms: Escaped) -> Result<Vec<Escape>, Error> {
+        let mut whole = Vec::new();
+        let mut guarded: OrderedMap<Bdd, Vec<Bdd>> = OrderedMap::new();
+        for (guard, predicate) in terms {
+            match within(manager, &guard, &predicate)? {
+                Some(both) if manager.is_false(&both) => {}
+                Some(both) => whole.push(both),
+                None => guarded.get_or_insert_with(guard, Vec::new).push(predicate),
+            }
+        }
+        let mut escapes = Vec::new();
+        if !whole.is_empty() {
+            escapes.push(Escape {
+                guard: None,
+                outside: self.outside(manager, whole)?,
+            });
+        }
+        for (guard, outside) in guarded.iter() {
+            escapes.push(Escape {
+                guard: Some(self.predicate(manager, guard)?),
+                outside: self.outside(manager, outside.clone())?,
+            });
+        }
+        Ok(escapes)
+    }
+
+    /// Diagrams of the rows where one of `predicates` holds.
+    fn outside(
+        &mut self,
+        manager: &mut Manager,
+        predicates: Vec<Bdd>,
+    ) -> Result<Vec<(Dag, Edge)>, Error> {
+        joined(manager, predicates)?
+            .iter()
+            .map(|predicate| self.predicate(manager, predicate))
+            .collect()
     }
 
     fn checks<W: Packed>(
@@ -759,11 +817,7 @@ pub(super) fn lower_program<W: Packed>(
     } else {
         Some(lowering.predicate(manager, &model.constraint)?)
     };
-    let mut escape = Vec::new();
-    let terms = model.invalid_terms(manager);
-    for sources in joined(manager, terms)? {
-        escape.push(lowering.predicate(manager, &sources)?);
-    }
+    let escape = lowering.escapes(manager, model.invalid_terms(manager))?;
     let lane = model
         .roles
         .first()

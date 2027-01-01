@@ -14,7 +14,7 @@
 )]
 
 use std::any::Any;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use dive_bdd::Var;
@@ -623,30 +623,41 @@ fn back(cx: &mut Cx<'_>, reverse: &Bits, f: &Bdd) -> Result<Bdd, Error> {
 /// Whether the renaming keeps the set of `legal` states a step leaves the
 /// layout from. The set is a union of terms, and so is its renaming, of the
 /// renamed terms: the two are equal when each term of one lies within the
-/// other. Mostly a renamed term is another term.
+/// other. Mostly a renamed term is another term. A term is a pair, the
+/// states where both hold, and is joined only where it is no other term.
 fn same_escapes(cx: &mut Cx<'_>, reverse: &Bits, legal: &Bdd) -> Result<bool, Error> {
     let mut terms = Vec::new();
     let mut renamed = Vec::new();
-    for term in cx.model.invalid_terms(cx.manager) {
-        let term = cx.manager.and(&term, legal)?;
-        renamed.push(back(cx, reverse, &term)?);
-        terms.push(term);
+    let mut guards: HashMap<Bdd, Bdd> = HashMap::new();
+    for (guard, predicate) in cx.model.invalid_terms(cx.manager) {
+        let guard = cx.manager.and(&guard, legal)?;
+        let moved = match guards.get(&guard) {
+            Some(moved) => moved.clone(),
+            None => back(cx, reverse, &guard)?,
+        };
+        guards.insert(guard.clone(), moved.clone());
+        renamed.push((moved, back(cx, reverse, &predicate)?));
+        terms.push((guard, predicate));
     }
     Ok(within(cx, &renamed, &terms)? && within(cx, &terms, &renamed)?)
 }
 
 /// Whether each of `parts` lies within the union of `whole`, which is not
-/// built.
-fn within(cx: &mut Cx<'_>, parts: &[Bdd], whole: &[Bdd]) -> Result<bool, Error> {
-    let known: HashSet<&Bdd> = whole.iter().collect();
+/// built. A pair stands for the states where both of it hold.
+fn within(cx: &mut Cx<'_>, parts: &[(Bdd, Bdd)], whole: &[(Bdd, Bdd)]) -> Result<bool, Error> {
+    let known: HashSet<&(Bdd, Bdd)> = whole.iter().collect();
     for part in parts.iter().filter(|part| !known.contains(part)) {
-        let mut rest = part.clone();
-        for term in whole {
+        let mut rest = cx.manager.and(&part.0, &part.1)?;
+        for (guard, predicate) in whole {
             if cx.manager.is_false(&rest) {
                 break;
             }
-            let outside = cx.manager.not(term)?;
-            rest = cx.manager.and(&rest, &outside)?;
+            let covered = cx.manager.and(&rest, guard)?;
+            let covered = cx.manager.and(&covered, predicate)?;
+            if !cx.manager.is_false(&covered) {
+                let outside = cx.manager.not(&covered)?;
+                rest = cx.manager.and(&rest, &outside)?;
+            }
         }
         if !cx.manager.is_false(&rest) {
             return Ok(false);

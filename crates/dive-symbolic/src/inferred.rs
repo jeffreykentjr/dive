@@ -18,7 +18,7 @@ use crate::bind::SEARCH_BIT_LIMIT;
 use crate::error::{Error, LayoutExit, require};
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
-use crate::model::{Bound, Cx, Path};
+use crate::model::{Bound, Cx, Path, paired};
 use crate::ordered::OrderedMap;
 use crate::packed::lower::{CHECKED_BIT_LIMIT, STATE_BIT_LIMIT};
 use crate::path::{self, InferredPathDialect, Refused, Trial};
@@ -29,17 +29,19 @@ use crate::symmetry::permuted::Renamings;
 use crate::temporal;
 use crate::witness::Trace;
 
-/// Values outside one trial's layout, indexed by the exact sources
-/// emitting them. Several fields can leave on the same guard.
+/// Values outside one trial's layout, by the guard of the assignment that
+/// takes them: under each guard, the states where the assigned value is that
+/// one. Several fields can leave on the same guard.
 #[derive(Debug, Default)]
 pub(crate) struct Growth {
-    by_source: OrderedMap<Bdd, OrderedMap<(String, Key), ()>>,
+    by_guard: OrderedMap<Bdd, OrderedMap<(String, Key), Vec<Bdd>>>,
 }
 
 impl Growth {
     /// An encoded state only matters if it occurs in a reached layer.
     /// Keep the terms separate, without building their union or testing
-    /// each one against the Cartesian product of all the fields.
+    /// each one against the Cartesian product of all the fields. A large
+    /// guard is not joined with the values either ([`paired`]).
     pub(crate) fn record(
         &mut self,
         cx: &mut Cx<'_>,
@@ -53,18 +55,20 @@ impl Growth {
         let Some(Key::Model(name)) = path.first() else {
             return Err(Error::Bug("a layout path without its variable".to_owned()));
         };
+        let any = cx.manager.any(outside.values())?;
+        cx.model.record_outside(cx.manager, guard, &any)?;
         for (key, predicate) in outside.iter() {
-            let sources = cx.manager.and(guard, predicate)?;
-            if cx.manager.is_false(&sources) {
+            let Some((guard, predicate)) = paired(cx.manager, guard, predicate)? else {
                 continue;
+            };
+            let key = (name.clone(), infer::escape_key(cx, path, key));
+            let taken = self
+                .by_guard
+                .get_or_insert_with(guard, OrderedMap::new)
+                .get_or_insert_with(key, Vec::new);
+            if !taken.contains(&predicate) {
+                taken.push(predicate);
             }
-            let entries = self
-                .by_source
-                .get_or_insert_with(sources.clone(), OrderedMap::new);
-            if entries.is_empty() {
-                cx.model.record_escaped(cx.manager, sources);
-            }
-            entries.insert((name.clone(), infer::escape_key(cx, path, key)), ());
         }
         Ok(())
     }
@@ -73,15 +77,25 @@ impl Growth {
     /// layout, including those of steps whose destination is excluded.
     pub(crate) fn at(&self, manager: &mut Manager, layer: &Bdd) -> Result<infer::Escapes, Error> {
         let mut alternatives: OrderedMap<String, OrderedMap<Key, ()>> = OrderedMap::new();
-        for (sources, values) in self.by_source.iter() {
-            let hit = manager.and(layer, sources)?;
+        for (guard, values) in self.by_guard.iter() {
+            let hit = manager.and(layer, guard)?;
             if manager.is_false(&hit) {
                 continue;
             }
-            for (name, key) in values.keys() {
-                alternatives
-                    .get_or_insert_with(name.clone(), OrderedMap::new)
-                    .insert(key.clone(), ());
+            for ((name, key), taken) in values.iter() {
+                let known = alternatives.get(name);
+                if known.is_some_and(|keys| keys.contains_key(key)) {
+                    continue;
+                }
+                for predicate in taken {
+                    let emitted = manager.and(&hit, predicate)?;
+                    if !manager.is_false(&emitted) {
+                        alternatives
+                            .get_or_insert_with(name.clone(), OrderedMap::new)
+                            .insert(key.clone(), ());
+                        break;
+                    }
+                }
             }
         }
         Ok(alternatives

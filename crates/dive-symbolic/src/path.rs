@@ -177,8 +177,7 @@ impl Dialect for PathDialect {
             return Ok(false);
         };
         let invalid = cx.manager.any(outside.values())?;
-        let emitted = cx.manager.and(guard, &invalid)?;
-        cx.model.record_escaped(cx.manager, emitted);
+        cx.model.record_outside(cx.manager, guard, &invalid)?;
         Ok(true)
     }
 }
@@ -421,8 +420,7 @@ impl Dialect for InferredPathDialect {
             && let Some(guard) = guard
         {
             let invalid = cx.manager.any(outside.values())?;
-            let sources = cx.manager.and(guard, &invalid)?;
-            cx.model.record_escaped(cx.manager, sources);
+            cx.model.record_outside(cx.manager, guard, &invalid)?;
             return Ok(true);
         }
         let Some(guard) = guard else {
@@ -432,9 +430,8 @@ impl Dialect for InferredPathDialect {
             growth.borrow_mut().record(cx, path, outside, guard)?;
             return Ok(true);
         }
-        for sources in infer::escape(cx, &self.domain, &self.escapes, path, outside, guard, false)?
-        {
-            cx.model.record_escaped(cx.manager, sources);
+        for states in infer::escape(cx, &self.domain, &self.escapes, path, outside, guard)? {
+            cx.model.record_outside(cx.manager, guard, &states)?;
         }
         Ok(true)
     }

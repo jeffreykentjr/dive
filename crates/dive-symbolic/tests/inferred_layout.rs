@@ -15,7 +15,7 @@ use dive_symbolic::bdd::{Bit, Manager};
 use dive_symbolic::input::{InputFormat, NamedExpr, SymbolicInput};
 use dive_symbolic::model::{Bound, Cx, Model};
 use dive_symbolic::packed::checked::CheckedProgram;
-use dive_symbolic::packed::lower::CHECKED_NODE_LIMIT;
+use dive_symbolic::packed::lower::{CHECKED_NODE_LIMIT, lower_weighted};
 use dive_symbolic::packed::search::{BITSET_EXHAUSTED, Outcome as Found};
 use dive_symbolic::packed::word::{Packed, Wide};
 use dive_symbolic::property::infer;
@@ -383,6 +383,140 @@ fn a_packed_layout_is_sized_before_the_actions_are_bound() -> Outcome<()> {
         // A layout that fits is refused for what `Next` does.
         let fits = refusal(most, reached)?;
         assert!(!fits.contains("finite layout"), "{fits}");
+    }
+    Ok(())
+}
+
+/// The states that take the step have `y = 1`, so `mark` never takes 2. A
+/// layout grown by what a layer reaches leaves 2 out, although the guard
+/// holds in a reached state. One grown by every encoded state holds it.
+#[test]
+fn a_layout_grows_by_the_values_reached_under_a_guard() -> Outcome<()> {
+    let input = document(
+        "---- MODULE Reached ----\nEXTENDS Naturals\nVARIABLES x, y, mark\n\
+         Init == x \\in {0, 1} /\\ y \\in {0, 1} /\\ x + y = 1 /\\ mark = 0\n\
+         Next == x = 0 /\\ mark = 0 /\\ mark' = 2 + y /\\ UNCHANGED <<x, y>>\n\
+         Safe == mark # 2\n====\n",
+    )?;
+    let limits = Limits::default();
+    let search = |cx: &mut Cx<'_>| {
+        let (found, _) = CheckedProgram::<u64>::lower(cx)?.search_growing(cx, 1, 100)?;
+        let outside = cx.model.invalid_union(cx.manager)?;
+        let bits: Vec<_> = cx.model.variables().collect();
+        let outside = cx.manager.sat_count(&outside, &bits)?;
+        let initial = cx.model.initial.clone();
+        let every = cx.manager.constant(true);
+        let leaves = [initial, every].map(|states| cx.model.leaves_layout(cx.manager, &states));
+        Ok(((cx.model.width, found), outside, leaves))
+    };
+    let reached = dive_symbolic::over_reached_packed_layouts(&input, &limits, search);
+    let encoded = dive_symbolic::over_packed_layouts(&input, &limits, search);
+    // The one state that writes 2 is `x = 0 /\ y = 0 /\ mark = 0`. It is
+    // not an initial state, though the guard and the predicate each hold in
+    // one.
+    for (answer, width, writes) in [(reached, 3, true), (encoded, 4, false)] {
+        let ((bits, found), outside, leaves) =
+            answer.map_err(|unanswered| text(unanswered.error))?;
+        assert_eq!(bits, width);
+        assert!(matches!(found, Found::Success(_)), "{found:?}");
+        assert_eq!(outside, u32::from(writes).into());
+        assert_eq!(leaves, [Ok(false), Ok(writes)]);
+    }
+    Ok(())
+}
+
+/// The same with a guard and predicates too large to join: the program then
+/// tests the two one after the other. In every reached state where the guard
+/// `a = b` holds, `c` and `d` differ in all 8 positions, so only `mark = 9`
+/// is reached and the 8 values left out must not count as an exit.
+#[test]
+fn a_large_guard_alone_is_no_exit() -> Outcome<()> {
+    let input = document(
+        "---- MODULE Large ----\nEXTENDS Integers, FiniteSets\n\
+         VARIABLES a, c, b, d, mark\n\
+         Rows == {[i \\in 1..8 |-> (i + k) % 2] : k \\in 0..1}\n\
+         Init == /\\ a \\in Rows /\\ b \\in Rows /\\ c \\in Rows /\\ d \\in Rows\n\
+         \x20        /\\ mark = 0 /\\ (a # b \\/ c # d)\n\
+         Next == /\\ mark = 0 /\\ a = b\n\
+         \x20        /\\ mark' = 1 + Cardinality({i \\in 1..8 : c[i] # d[i]})\n\
+         \x20        /\\ UNCHANGED <<a, b, c, d>>\n\
+         Safe == mark # 1\n====\n",
+    )?;
+    let answer = dive_symbolic::over_reached_packed_layouts(&input, &Limits::default(), |cx| {
+        let (found, _) = CheckedProgram::<u64>::lower(cx)?.search_growing(cx, 1, 100)?;
+        let outside = cx.model.invalid_union(cx.manager)?;
+        let left = cx.manager.and(&cx.model.initial, &outside)?;
+        assert!(cx.manager.is_false(&left) && !cx.manager.is_false(&outside));
+        Ok((cx.model.width, found))
+    });
+    let (bits, found) = answer.map_err(|unanswered| text(unanswered.error))?;
+    // Each function is a sequence: a length and 8 elements.
+    assert_eq!(bits, 4 * (4 + 8) + 1);
+    let Found::Success(counts) = found else {
+        return Err(format!("{found:?}"));
+    };
+    // 12 initial states; the 4 with `a = b` take the step.
+    assert_eq!(
+        (counts.distinct, counts.generated, counts.depth),
+        (16, 16, 2)
+    );
+    Ok(())
+}
+
+/// Each step leaves the layout under a guard of its own, which takes more
+/// nodes together with its predicate than apart. Every row reads every
+/// diagram of the exits, so small ones are one diagram all the same.
+#[test]
+fn small_exits_share_a_diagram() -> Outcome<()> {
+    // 162 of the 256 functions have 1 to 4 elements TRUE, and 84 of these have
+    // `f[1] # f[8]` and change `x`. In the second model no reached state does:
+    // 30 and 12 are excluded, and of the 214 others 26 have 3 elements and 16
+    // have 2. Of those with 3, 14 do have `f[2] # f[7]`.
+    let models = [
+        (
+            "TRUE",
+            "\\E k \\in 1..4 : Size = k /\\ x' = IF f[1] # f[8] THEN k ELSE 0",
+            (256 + 84, 256 + 162 + 84, 2),
+            vec![(vec![(false, 1)], true), (vec![], false)],
+        ),
+        (
+            "(Size = 3 => f[1] = f[8]) /\\ (Size = 2 => f[2] = f[7])",
+            "\\/ Size = 3 /\\ x' = IF f[1] # f[8] THEN 3 ELSE 0\n\
+             \x20       \\/ Size = 2 /\\ x' = IF f[2] # f[7] THEN 2 ELSE 0",
+            (214, 214 + 26 + 16, 1),
+            vec![(vec![(false, 1)], false)],
+        ),
+    ];
+    for (start, steps, expected, layouts) in models {
+        let input = document(&format!(
+            "---- MODULE Small ----\nEXTENDS Integers, FiniteSets\nVARIABLES f, x\n\
+             Size == Cardinality({{i \\in 1..8 : f[i]}})\n\
+             Init == f \\in [1..8 -> BOOLEAN] /\\ x = 0 /\\ {start}\n\
+             Step == {steps}\n\
+             Next == Step /\\ UNCHANGED f\n\
+             Safe == x < 5\n====\n"
+        ))?;
+        // The exits of each layout, and whether an initial state takes one.
+        let exits = std::cell::RefCell::new(Vec::new());
+        let answer = dive_symbolic::over_reached_packed_layouts(&input, &Limits::default(), |cx| {
+            let program = lower_weighted(cx)?;
+            let groups = program.replay_program().escape.iter();
+            let groups: Vec<_> = groups
+                .map(|exit| (exit.guard.is_some(), exit.outside.len()))
+                .collect();
+            let initial = cx.model.initial.clone();
+            let leaves = cx.model.leaves_layout(cx.manager, &initial)?;
+            exits.borrow_mut().push((groups, leaves));
+            let (found, _) = CheckedProgram::<u64>::lower(cx)?.search_growing(cx, 1, 1000)?;
+            Ok(found)
+        });
+        let found = answer.map_err(|unanswered| text(unanswered.error))?;
+        let Found::Success(counts) = found else {
+            return Err(format!("{start}: {found:?}"));
+        };
+        let counts = (counts.distinct, counts.generated, counts.depth);
+        assert_eq!(counts, expected, "{start}");
+        assert_eq!(exits.into_inner(), layouts, "{start}");
     }
     Ok(())
 }

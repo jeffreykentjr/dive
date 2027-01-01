@@ -90,6 +90,26 @@ pub(crate) fn support<D: Dag>(dag: &D, root: D::Edge) -> Vec<u32> {
     vars
 }
 
+/// [`dag_size`] up to `limit`: `None` for a larger diagram, of which only
+/// that many nodes are read.
+pub(crate) fn dag_size_within<D: Dag>(dag: &D, root: D::Edge, limit: usize) -> Option<usize> {
+    let mut seen = IdSet::default();
+    let mut stack = vec![dag.regular(root)];
+    while let Some(edge) = stack.pop() {
+        let Some((_, low, high)) = dag.expand(edge) else {
+            continue;
+        };
+        if seen.insert(dag.key(edge)) {
+            if seen.len() >= limit {
+                return None;
+            }
+            stack.push(dag.regular(low));
+            stack.push(high);
+        }
+    }
+    (limit > 0).then(|| seen.len() + 1)
+}
+
 /// The number of nodes below `root`, counting the terminal.
 pub(crate) fn dag_size<D: Dag>(dag: &D, root: D::Edge) -> usize {
     for_each_node(dag, root, |_| {}) + 1

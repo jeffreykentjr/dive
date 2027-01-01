@@ -680,6 +680,16 @@ impl Manager {
         Ok(self.native.dag_size(f)?)
     }
 
+    /// [`Manager::dag_size`] when it is at most `limit`, else `None`, which
+    /// takes no longer for a larger diagram.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Bug`] for a handle of another manager.
+    pub(crate) fn dag_size_within(&self, f: &Bdd, limit: usize) -> Result<Option<usize>, Error> {
+        Ok(self.native.dag_size_within(f, limit)?)
+    }
+
     /// The top decision of `f`: `f.var`, `f.low` and `f.high`, with the
     /// complement of the edge to `f` already applied to both children.
     ///

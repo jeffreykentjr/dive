@@ -539,15 +539,11 @@ impl Dialect for Property {
         if !self.infer_layout {
             return Ok(false);
         }
-        for sources in infer::escape(
-            cx,
-            &self.layout_domain,
-            &self.escapes,
-            path,
-            outside,
-            guard,
-            true,
-        )? {
+        let domain = &self.layout_domain;
+        for states in infer::escape(cx, domain, &self.escapes, path, outside, guard)? {
+            let encoded = infer::encoded_states(cx, domain)?;
+            let sources = cx.manager.and(guard, &states)?;
+            let sources = cx.manager.and(&sources, &encoded)?;
             cx.model.add_invalid(cx.manager, &sources)?;
         }
         Ok(true)
