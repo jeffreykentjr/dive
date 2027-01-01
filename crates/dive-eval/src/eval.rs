@@ -3603,7 +3603,7 @@ impl Core {
         let mut rest: Vec<Except> = Vec::new();
         let mut result: Option<Ev> = None;
         for ex in f.excepts.iter().rev() {
-            if tlc::equals(ex.current(), arg, self.ctx)? {
+            if self.equals(ex.current(), arg)? {
                 if ex.is_last() {
                     result = Some(ex.value.clone());
                     break;
@@ -3840,10 +3840,23 @@ impl Core {
             Err(error)
                 if error.interruption().is_none() && self.opts.comparisons == Comparisons::Tla =>
             {
-                if !self.keys_differ(&f.iter().map(|(k, _)| k).collect::<Vec<_>>())? {
-                    return Err(error);
+                let keys: Vec<Value> = f.iter().map(|(k, _)| k).collect();
+                if let Some(v) = f.apply(arg) {
+                    return if self.keys_differ(&keys)? {
+                        Ok(Some(v.clone()))
+                    } else {
+                        Err(error)
+                    };
                 }
-                f.apply(arg).map_or(Err(error), |v| Ok(Some(v.clone())))
+                // `arg` is no key where it certainly differs from every key.
+                for key in &keys {
+                    match self.equals(key, arg) {
+                        Ok(false) => {}
+                        Err(stop) if stop.interruption().is_some() => return Err(stop),
+                        _ => return Err(error),
+                    }
+                }
+                Ok(None)
             }
             answer => answer,
         }
@@ -3934,6 +3947,14 @@ impl Core {
         match f {
             Ev::F(lf) => self.select_lazy(lf, arg),
             Ev::V(Value::Fcn(fv)) => {
+                // The entry that the assumed reading makes `arg` name, as in
+                // `take_except` and `apply_fcn`.
+                if crate::eq3::reading_active()
+                    && fv.apply(arg).is_none()
+                    && let Some(key) = crate::eq3::reading_key(fv, arg, self.ctx)?
+                {
+                    return Ok(fv.apply(&key).cloned().map(Ev::V));
+                }
                 // No key is in an empty domain, whatever its kind. TLC stops
                 // where the function is a tuple or its domain an interval
                 // (D-078).
@@ -4014,7 +4035,7 @@ impl Core {
         }
         let mut rest: Vec<Except> = Vec::new();
         for ex in f.excepts.iter().rev() {
-            if tlc::equals(ex.current(), arg, self.ctx)? {
+            if self.equals(ex.current(), arg)? {
                 if ex.is_last() {
                     let mut v = ex.value.clone();
                     rest.reverse();
