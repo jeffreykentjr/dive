@@ -61,9 +61,6 @@ pub const UNCONFIRMED_WORD: &str =
 /// The comparison that several pinned models stop at.
 pub const RECORD_WITH_TUPLE: &str =
     "Attempted to check equality of record:\n[a |-> 0]\nwith non-record\n<<0, 0>>";
-/// An evaluation error whose TLC context Core does not reproduce.
-pub const UNREPRODUCED_ERROR: &str =
-    "an evaluation error that independent validation does not reproduce";
 
 /// Asserts that `report` is an evaluation error at `site` (a temporal
 /// property's part) whose message contains `cause`, with a trace that
