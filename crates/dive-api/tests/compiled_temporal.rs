@@ -553,6 +553,66 @@ Arrives == <>(x = 255 /\ y = 255)
     std::fs::remove_dir_all(directory).unwrap();
 }
 
+/// `10 \div y` has no value in states of the declared layout that no behavior
+/// reaches. The property is read over the reached states alone after a refusal.
+#[test]
+fn an_error_in_unreached_states_does_not_refuse_a_property() {
+    let directory =
+        std::env::temp_dir().join(format!("dive-compiled-unreached-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let (module, config) = (
+        directory.join("Unreached.tla"),
+        directory.join("Unreached.cfg"),
+    );
+    std::fs::write(
+        &module,
+        r"---- MODULE Unreached ----
+EXTENDS Integers
+VARIABLES x, z, y
+Top == 100
+TypeInvariant == x \in 0..Top /\ z \in 0..Top /\ y \in 0..1
+Init == x = 0 /\ z = 0 /\ y = 1
+Next == \/ x < Top /\ x' = x + 1 /\ UNCHANGED <<z, y>>
+        \/ z < Top /\ z' = z + 1 /\ UNCHANGED <<x, y>>
+Spec == Init /\ [][Next]_<<x, z, y>>
+Divides == <>[](10 \div y = 10)
+Fails == <>[](10 \div y = 9)
+====
+",
+    )
+    .unwrap();
+    for (property, exit) in [("Divides", 0), ("Fails", 13)] {
+        std::fs::write(
+            &config,
+            format!(
+                "SPECIFICATION Spec\nINVARIANT TypeInvariant\nPROPERTY {property}\n\
+                 CHECK_DEADLOCK FALSE\n"
+            ),
+        )
+        .unwrap();
+        let request = CheckRequest::new(module.clone(), config.clone(), Strategy::compiled(1));
+        let (row, _, code) = run(&request);
+        assert_eq!(code, exit, "{property} {row:?}");
+        assert_eq!(number(&row, "distinct"), Some(101 * 101), "{property}");
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// The limit leaves room for 2.6 million decision nodes. Over the 12 reached
+/// states the steps of `Same` need 1.7 million in all, and over every state
+/// with `a = b` more than 3 million at once.
+#[test]
+fn a_property_is_read_over_the_states_with_smaller_steps() {
+    for (model, exit) in [("Same/SameHolds", 0), ("Same/SameFails", 13)] {
+        let mut limited = request("compiled-temporal", model, 1);
+        limited.budget.max_memory = Some(120 << 20);
+        // Only the nodes count, and not the size of the process.
+        limited.budget.memory_base = Some(u64::MAX);
+        let (row, _, code) = run(&limited);
+        assert_eq!(code, exit, "{model} {row:?}");
+    }
+}
+
 /// A long behavior that ends in a cycle is reported when it fits the memory
 /// limit. Otherwise the check stops and names the limit.
 #[test]
