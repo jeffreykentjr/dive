@@ -1796,7 +1796,8 @@ tested. This can either reveal an initial invariant violation or remove
 one, depending on whether the invariant requires the action to be
 disabled or enabled. See the [seven cases](divergences.md#d-027-hidden-successors-in-enabled).
 The check requires a closed action with distinct variables and a single
-consistent mapping. `--compat=tlc` refuses a nonidentity instance mapping
+consistent mapping. A constant of the instance can have any constant value,
+as in `INSTANCE Y WITH x <- n, L <- 2`. `--compat=tlc` refuses a nonidentity instance mapping
 under `ENABLED`. Trace validation checks each profile's own answer.
 
 ## D-028: Canonical finite sets

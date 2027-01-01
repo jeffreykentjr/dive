@@ -100,7 +100,9 @@ or performance qualification. It introduces no result-changing default.
 ## D-027: Hidden successors in ENABLED
 
 Core and the symbolic strategies isolate the successor of a closed
-`ENABLED` action with one injective variable mapping. Each candidate
+`ENABLED` action with one injective variable mapping. The instance can also
+give constants a value that no state changes, as in `WITH x <- n, L <- 2`.
+Each candidate
 supplies the primed values used by lazy actuals and `LET` definitions.
 TLC's root-variable cache can reuse a previous hidden value (B2 and B4
 in the [Core contract](developer/core/02-semantic-contract.md)). The
