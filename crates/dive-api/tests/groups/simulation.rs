@@ -25,6 +25,8 @@ mod simulate_cdot_switch;
 mod simulate_check_errors;
 #[path = "../simulate_finite_choices.rs"]
 mod simulate_finite_choices;
+#[path = "../simulate_output.rs"]
+mod simulate_output;
 #[path = "../simulate_print.rs"]
 mod simulate_print;
 #[path = "../simulate_random_init.rs"]

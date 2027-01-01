@@ -420,6 +420,7 @@ pub(crate) fn preflight_report(outcome: Outcome) -> Report {
         generated: 0,
         initial_candidates: 0,
         pending_violation: None,
+        incomplete: None,
         traces_started: 0,
         traces: Vec::new(),
         action_flow: None,

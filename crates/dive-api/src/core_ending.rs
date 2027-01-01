@@ -261,46 +261,63 @@ fn reproduce(
     }
 }
 
+/// The names of the variables without a value, by index.
+pub(crate) fn unassigned(model: &Model, empty: impl Fn(usize) -> bool) -> Vec<String> {
+    let vars = model.ir.vars().iter().enumerate();
+    vars.filter(|(i, _)| empty(*i))
+        .map(|(_, &var)| model.ir.decl(var).name.clone())
+        .collect()
+}
+
+/// TLC's message for an initial state that leaves variables unassigned.
+pub(crate) fn incomplete_initial(model: &Model, state: &[Option<Value>]) -> String {
+    format!(
+        "current state is not a legal state\nWhile working on the initial state:\n{}",
+        state_text(model, state)
+    )
+}
+
+/// TLC's message for a successor by `action` that leaves `variables`
+/// unassigned.
+pub(crate) fn incomplete_successor(
+    model: &Model,
+    action: Option<usize>,
+    variables: &[String],
+) -> String {
+    let are = if variables.len() > 1 { "s are" } else { " is" };
+    let list = variables.join(", ");
+    if model.actions.len() == 1 {
+        return format!(
+            "Successor state is not completely specified by the next-state action. The following variable{are} not defined: {list}."
+        );
+    }
+    let a = action.and_then(|i| model.actions.get(i));
+    let name = a
+        .and_then(|a| crate::core_engine::action_name(model, a))
+        .or_else(|| {
+            a.map(|a| {
+                a.label()
+                    .trim_start_matches('<')
+                    .split(' ')
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+        })
+        .unwrap_or_default();
+    format!(
+        "Successor state is not completely specified by action {name} of the next-state relation. The following variable{are} not defined: {list}."
+    )
+}
+
 /// TLC's verdict for a state that leaves variables unassigned
 /// (`ModelChecker.doNextSetErr`).
 fn incomplete(model: &Model, f: &Failure, t: &[Option<Value>]) -> Verdict {
-    let variables: Vec<String> = t
-        .iter()
-        .enumerate()
-        .filter(|(_, v)| v.is_none())
-        .map(|(i, _)| model.ir.decl(model.ir.vars()[i]).name.clone())
-        .collect();
+    let variables = unassigned(model, |i| t.get(i).is_some_and(Option::is_none));
     let message = if f.initial {
-        format!(
-            "current state is not a legal state\nWhile working on the initial state:\n{}",
-            state_text(model, t)
-        )
+        incomplete_initial(model, t)
     } else {
-        let are = if variables.len() > 1 { "s are" } else { " is" };
-        let list = variables.join(", ");
-        if model.actions.len() == 1 {
-            format!(
-                "Successor state is not completely specified by the next-state action. The following variable{are} not defined: {list}."
-            )
-        } else {
-            let a = f.action.and_then(|i| model.actions.get(i));
-            let name = a
-                .and_then(|a| crate::core_engine::action_name(model, a))
-                .or_else(|| {
-                    a.map(|a| {
-                        a.label()
-                            .trim_start_matches('<')
-                            .split(' ')
-                            .next()
-                            .unwrap_or_default()
-                            .to_owned()
-                    })
-                })
-                .unwrap_or_default();
-            format!(
-                "Successor state is not completely specified by action {name} of the next-state relation. The following variable{are} not defined: {list}."
-            )
-        }
+        incomplete_successor(model, f.action, &variables)
     };
     Verdict::NotCompletelySpecified {
         initial: f.initial,

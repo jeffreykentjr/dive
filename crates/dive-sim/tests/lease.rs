@@ -38,6 +38,7 @@ fn backend_report() -> Report {
         generated: 1,
         initial_candidates: 1,
         pending_violation: None,
+        incomplete: None,
         traces_started: 1,
         traces: Vec::new(),
         action_flow: None,

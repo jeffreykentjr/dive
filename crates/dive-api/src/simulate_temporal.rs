@@ -89,7 +89,8 @@ pub(crate) enum Verdict {
     Coverage(Vec<Option<Unchecked>>),
 }
 
-/// A counterexample: states in order, the action into each next state, how
+/// A counterexample: states in order, the action into each next state (for a
+/// lasso, also the one that closes the loop), how
 /// the word continues, and the configured properties false on it.
 #[derive(Clone)]
 pub(crate) struct Word {
@@ -1194,7 +1195,9 @@ impl Cx<'_> {
                 checker.claims[searched].name
             ))));
         }
-        let actions = (0..states.len() - 1)
+        // A loop's closing step comes last; stuttering takes no action.
+        let steps = states.len() - usize::from(stuttering);
+        let actions = (0..steps)
             .filter_map(|i| self.graph.edges[edges[i]].2)
             .collect();
         Ok(Word {

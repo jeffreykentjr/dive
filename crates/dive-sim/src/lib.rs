@@ -215,7 +215,8 @@ pub struct Trace {
     /// For each step, the index into the model's `actions` of the action
     /// that produced it: `actions[k]` leads from `states[k]` to
     /// `states[k + 1]`. Shorter than the steps only when a trace ends at a
-    /// violating candidate, whose action is the last entry.
+    /// violating candidate, whose action is the last entry. For a lasso the
+    /// last entry is the action of the closing step.
     pub actions: Vec<usize>,
     /// States this trace generated: its successor candidates, and under
     /// constructive Init its initial candidates.
@@ -421,6 +422,10 @@ pub struct Report {
     pub initial_candidates: u64,
     /// Observed violation whose complete trace could not be retained.
     pub pending_violation: Option<PendingViolation>,
+    /// After an [`Outcome::Error`] for a successor that leaves a variable
+    /// unassigned: that successor, a step from the last trace's last state,
+    /// and the index of its action in the model's `actions`.
+    pub incomplete: Option<(StateVals, usize)>,
     /// Traces committed in id order, including the deciding trace.
     pub traces_started: u64,
     /// The kept traces in id order: the [`Options::keep_traces`] lowest ids
@@ -532,6 +537,7 @@ fn refused_runtime(reason: &str) -> Report {
         generated: 0,
         initial_candidates: 0,
         pending_violation: None,
+        incomplete: None,
         traces_started: 0,
         traces: Vec::new(),
         action_flow: None,
@@ -555,6 +561,7 @@ fn with_host(
             generated: 0,
             initial_candidates: 0,
             pending_violation: None,
+            incomplete: None,
             traces_started: 0,
             traces: Vec::new(),
             action_flow: None,
@@ -575,6 +582,7 @@ fn with_host(
             generated: 0,
             initial_candidates: 0,
             pending_violation: None,
+            incomplete: None,
             traces_started: 0,
             traces: Vec::new(),
             action_flow: None,

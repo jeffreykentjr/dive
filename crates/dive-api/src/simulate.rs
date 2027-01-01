@@ -120,6 +120,8 @@ pub struct SimulateRequest {
 pub struct SimulateReport {
     document: Value,
     traces: Vec<crate::simulate_traces::Written>,
+    /// What the run found, for the text report.
+    found: Option<crate::simulate_found::Found>,
     exit: u8,
 }
 
@@ -285,6 +287,9 @@ impl SimulateReport {
             self.document["message"].as_str(),
         ) {
             let _ = writeln!(text, "{result}: {message}");
+        }
+        if let Some(found) = &self.found {
+            text.push_str(&found.render());
         }
         for property in self.document["statistics"]["properties"]
             .as_array()
@@ -580,6 +585,7 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
             Err((workers_used, message)) => {
                 return Ok(SimulateReport {
                     traces: Vec::new(),
+                    found: None,
                     exit: 4,
                     document: json!({
                         "schema_version": SIMULATE_SCHEMA_VERSION, "command": "simulate",
@@ -693,9 +699,28 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
     let mut verdicts = Vec::<TraceVerdict>::new();
     let mut error_unconfirmed = false;
     let startup = runtime.startup_draws();
+    let deciding = match &result.outcome {
+        Outcome::Violation { trace, .. } => Some(*trace),
+        Outcome::Evaluation { trace, .. } => *trace,
+        // The run ends at the trace that meets an error, and keeps it last.
+        Outcome::Error { .. } => sampled
+            .len()
+            .checked_sub(1)
+            .filter(|&last| sampled[last].id + 1 == first_trace + result.traces_started),
+        _ => None,
+    };
+    let mut found = None;
     for (number, trace) in sampled.into_iter().enumerate() {
         if stop() {
             break;
+        }
+        if deciding == Some(number) {
+            found = Some(crate::simulate_found::Found::new(
+                model.model(),
+                &result.outcome,
+                result.incomplete.as_ref(),
+                &trace,
+            ));
         }
         let source = crate::simulate_traces::SimStates::new(model.model(), &trace, &startup, &stop);
         let claim = match (&result.outcome, &confirmation) {
@@ -862,6 +887,9 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
     } else {
         (kind, code, message)
     };
+    if reported_kind != kind {
+        found = None;
+    }
     let mut exit = if internal {
         4
     } else if undecidable {
@@ -1056,6 +1084,7 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
     let mut report = SimulateReport {
         document,
         traces,
+        found,
         exit,
     };
     if let Some(bound) = req.max_report_bytes {
@@ -1092,6 +1121,7 @@ fn stopped_while_loading(
     budget.finish(&mut document, &mut exit, refusal.is_none())?;
     Ok(SimulateReport {
         traces: Vec::new(),
+        found: None,
         exit,
         document,
     })
