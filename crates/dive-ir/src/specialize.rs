@@ -23,6 +23,7 @@
 //! `ENABLED`, not that constant. An action that an `ENABLED` reads by a name,
 //! a `LET` value or an operator's argument, is written out where it is named,
 //! so the variables read in it must stay unknowns apart ([`Unknowns`]). A
+//! variable also counts where an operator primes the argument it is in. A
 //! `RECURSIVE` definition is not cloned. A clone has its own copies of the
 //! `LET` definitions and `LAMBDA`s written in it. Anything else is an
 //! [`Unspecialized`] reason, and at most
@@ -327,6 +328,48 @@ struct Visit {
     primed: bool,
     /// Whether it is read through a `LET` value.
     named: bool,
+}
+
+/// The trees [`Specializer::met`] reads again in the next state once it finds
+/// that what they are given to reads them there, as `w` in `Set(w, 1)` with
+/// `Set(q, k) == q' = k`.
+#[derive(Debug, Default)]
+struct Given {
+    /// The parameters read in the next state, by the definition and the slot.
+    primed: BTreeSet<(DefId, Slot)>,
+    /// What each other parameter stands for.
+    arguments: BTreeMap<(DefId, Slot), Vec<Visit>>,
+    /// The arguments of an operator that is itself an argument, and those of a
+    /// standard operator that applies one. Which operator that is has not been
+    /// traced, so they count as primed when any parameter is.
+    untraced: Vec<Visit>,
+    /// An operator that is not in the trees is applied, and can read its
+    /// argument in the next state.
+    primes_unseen: bool,
+    /// The functions that an `EXCEPT` updates.
+    updated: Vec<Visit>,
+    /// An `@` read in the next state.
+    primes_at: bool,
+}
+
+impl Given {
+    /// The trees to read again, each once.
+    fn again(&mut self) -> Vec<Visit> {
+        let mut out = Vec::new();
+        for slot in &self.primed {
+            out.extend(self.arguments.remove(slot).unwrap_or_default());
+        }
+        if self.primes_unseen || !self.primed.is_empty() {
+            out.append(&mut self.untraced);
+        }
+        if self.primes_at {
+            out.append(&mut self.updated);
+        }
+        for at in &mut out {
+            at.primed = true;
+        }
+        out
+    }
 }
 
 /// A tree under the bindings in force.
@@ -948,13 +991,131 @@ impl Specializer<'_> {
         true
     }
 
+    /// Whether the operator `env` binds `decl` to can read its argument in the
+    /// next state.
+    fn primes_arguments(&self, decl: DeclId, env: &Env) -> bool {
+        let mut stack = match env.get(&decl).map(|bound| bound.target) {
+            Some(Target::Std(_) | Target::Builtin(_)) => return false,
+            Some(Target::Def(def)) => vec![self.out.defs[def.index()].body],
+            _ => return true,
+        };
+        let mut seen = BTreeSet::new();
+        while let Some(e) = stack.pop() {
+            let node = &self.out.exprs[e.index()].expr;
+            if matches!(
+                node,
+                Expr::Prime(_)
+                    | Expr::Unchanged(_)
+                    | Expr::StepBox { .. }
+                    | Expr::StepAngle { .. }
+                    | Expr::Wf { .. }
+                    | Expr::Sf { .. }
+                    | Expr::Subst { .. }
+            ) || node
+                .op_refs()
+                .iter()
+                .any(|op| matches!(op, OpRef::Subst(_)))
+            {
+                return true;
+            }
+            let mut used = Vec::new();
+            referenced(node, &mut used);
+            for def in used.into_iter().filter(|def| seen.insert(*def)) {
+                stack.push(self.out.defs[def.index()].body);
+            }
+            node.for_each_child(|child| stack.push(child));
+        }
+        false
+    }
+
+    /// Notes what `args`, read at `at`, are given to. What is read in the next
+    /// state already is not noted.
+    fn given(
+        &self,
+        (callee, args): (&OpRef, &[Arg]),
+        at: Visit,
+        env: &Env,
+        outside: &BTreeSet<DefId>,
+        given: &mut Given,
+    ) {
+        if at.primed {
+            return;
+        }
+        let values = args.iter().enumerate().filter_map(|(i, arg)| match arg {
+            Arg::Expr { expr, .. } => Some((i, Visit { tree: *expr, ..at })),
+            Arg::Op { .. } => None,
+        });
+        match callee {
+            OpRef::Def(def) if self.original.defs[def.index()].std.is_none() => {
+                let slots: Vec<_> = (self.original.defs[def.index()].frame.iter().enumerate())
+                    .filter(|(_, slot)| slot.kind == SlotKind::Param)
+                    .filter_map(|(i, _)| u32::try_from(i).ok().map(Slot))
+                    .collect();
+                for (i, value) in values {
+                    match slots.get(i) {
+                        Some(slot) => given
+                            .arguments
+                            .entry((*def, *slot))
+                            .or_default()
+                            .push(value),
+                        None => given.untraced.push(value),
+                    }
+                }
+            }
+            OpRef::Param(local) => {
+                given.untraced.extend(values.map(|(_, value)| value));
+                given.primes_unseen |= self
+                    .slot(*local, at.within)
+                    .is_none_or(|(frame, _)| outside.contains(&frame));
+            }
+            OpRef::Subst(decl) if self.primes_arguments(*decl, env) => {
+                // The operator is read in the output, and not here.
+                given.untraced.extend(values.map(|(_, value)| value));
+                given.primes_unseen = true;
+            }
+            _ if args.iter().any(|arg| matches!(arg, Arg::Op { .. })) => {
+                given.untraced.extend(values.map(|(_, value)| value));
+            }
+            _ => {}
+        }
+    }
+
+    /// Notes in `met` the operators `node`, read at `at`, applies that are not
+    /// in the trees.
+    fn applied(&self, node: &Expr, at: Visit, env: &Env, outside: &BTreeSet<DefId>, met: &mut Met) {
+        for op in node.op_refs() {
+            match op {
+                OpRef::Param(local) => {
+                    let open = std::mem::take(&mut met.open);
+                    self.value_named(*local, at, outside, met);
+                    if met.open == Open::Read {
+                        met.open = Open::Applied;
+                    }
+                    met.open = met.open.max(open);
+                }
+                OpRef::Subst(decl) if !self.quiet(*decl, env) => {
+                    met.open = Open::Applied;
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// What evaluating `trees`, under the bindings `env`, can read.
     fn met(&self, trees: Vec<Visit>, env: &Env) -> Met {
         let outside = self.enclosing();
         let mut met = Met::default();
         let mut seen = BTreeSet::new();
         let mut stack = trees;
-        while let Some(at) = stack.pop() {
+        let mut given = Given::default();
+        loop {
+            let Some(at) = stack.pop() else {
+                stack = given.again();
+                if stack.is_empty() {
+                    break;
+                }
+                continue;
+            };
             if !seen.insert(at) {
                 continue;
             }
@@ -971,8 +1132,17 @@ impl Specializer<'_> {
                             named: true,
                             ..at
                         });
+                    } else if at.primed
+                        && let Some((frame, SlotKind::Param)) = self.slot(*local, at.within)
+                    {
+                        given.primed.insert((frame, local.slot));
                     }
                 }
+                Expr::Apply { callee, args } => {
+                    self.given((callee, args), at, env, &outside, &mut given);
+                }
+                Expr::Except { base, .. } => given.updated.push(Visit { tree: *base, ..at }),
+                Expr::ExceptAt => given.primes_at |= at.primed,
                 Expr::Var { var, primed } if *primed || at.primed => {
                     met.vars.insert(*var);
                 }
@@ -985,22 +1155,7 @@ impl Specializer<'_> {
                 Expr::Enabled(_) => met.enables = true,
                 _ => {}
             }
-            for op in node.op_refs() {
-                match op {
-                    OpRef::Param(local) => {
-                        let open = std::mem::take(&mut met.open);
-                        self.value_named(*local, at, &outside, &mut met);
-                        if met.open == Open::Read {
-                            met.open = Open::Applied;
-                        }
-                        met.open = met.open.max(open);
-                    }
-                    OpRef::Subst(decl) if !self.quiet(*decl, env) => {
-                        met.open = Open::Applied;
-                    }
-                    _ => {}
-                }
-            }
+            self.applied(node, at, env, &outside, &mut met);
             let mut used = Vec::new();
             referenced(node, &mut used);
             for def in used {

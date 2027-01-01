@@ -893,3 +893,116 @@ Role == I!Claim
     }
     Ok(())
 }
+
+/// Actions of `G` in which an operator primes what it is given. Each sets `v'`
+/// to 0 and `w'` to 1. `(w + 0 = 1)'` reads `w'` without giving it a value,
+/// which the strategies refuse for any binding.
+const PRIMED_ARGUMENTS: [(&str, bool); 12] = [
+    (r"v' = 0 /\ Put(w, 1)", true),
+    (r"Put(v, 0) /\ w' = 1", true),
+    (r"Put(v, 0) /\ Put(w, 1)", true),
+    (r"v' = 0 /\ Deep(w, 1)", true),
+    (r"Deep(v, 0) /\ Deep(w, 1)", true),
+    (r"v' = 0 /\ Via(w, 1)", true),
+    (r"v' = 0 /\ With(Put, w, 1)", true),
+    (r"v' = 0 /\ With(LAMBDA q, k : q' = k, w, 1)", true),
+    (r"With(Put, v, 0) /\ With(Deep, w, 1)", true),
+    (r"LET u == w IN v' = 0 /\ Put(u, 1)", true),
+    (r"LET P(q) == q' = 1 IN v' = 0 /\ P(w)", true),
+    (r"v' = 0 /\ Same(w + 0, 1)", false),
+];
+
+/// `v'` and `w'` are two unknowns of `G`, so `ENABLED` of each action is true.
+/// TLC reads the argument by the bindings of the instance: it is false there
+/// unless they keep `v` and `w` apart. An answer must be that of the profile,
+/// or a refusal by name.
+#[test]
+fn an_operator_that_primes_its_argument_keeps_the_unknowns_of_enabled() -> Checked {
+    let folder = Folder::new("primed-argument")?;
+    let mut wrong = Vec::new();
+    for (form, answered) in PRIMED_ARGUMENTS {
+        std::fs::write(
+            folder.file("G.tla"),
+            format!(
+                r"---- MODULE G ----
+EXTENDS Integers
+VARIABLES v, w
+En(A) == ENABLED A
+Put(q, k) == q' = k
+Deep(q, k) == Put(q, k)
+Via(q, k) == LET s == q IN s' = k
+With(F(_, _), q, k) == F(q, k)
+Same(q, k) == (q = k)'
+Q == En({form})
+====
+"
+            ),
+        )?;
+        for (instance, apart) in [
+            ("v <- x, w <- x", false),
+            ("v <- 7, w <- x", false),
+            ("v <- x, w <- 7", false),
+            ("v <- x, w <- y", true),
+        ] {
+            std::fs::write(
+                folder.file("Model.tla"),
+                format!(
+                    r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLES x, y
+I == INSTANCE G WITH {instance}
+Init == x = 0 /\ y = 0
+Next == x' = 1 - x /\ y' = y
+Q == I!Q
+NotQ == ~I!Q
+Steps == [][I!Q]_x
+NotSteps == [][~I!Q]_x
+====
+"
+                ),
+            )?;
+            for (claim, positive) in [
+                ("INVARIANT Q", true),
+                ("INVARIANT NotQ", false),
+                ("PROPERTY Steps", true),
+                ("PROPERTY NotSteps", false),
+            ] {
+                std::fs::write(
+                    folder.file("Model.cfg"),
+                    format!("INIT Init\nNEXT Next\n{claim}\nCHECK_DEADLOCK FALSE\n"),
+                )?;
+                for (strategy, compat) in [
+                    Strategy::Symbolic,
+                    Strategy::compiled(1),
+                    Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+                ]
+                .into_iter()
+                .flat_map(|strategy| [(strategy.clone(), false), (strategy, true)])
+                {
+                    let mut request = CheckRequest::new(
+                        folder.file("Model.tla"),
+                        folder.file("Model.cfg"),
+                        strategy,
+                    );
+                    request.compat_tlc = compat;
+                    let context = format!("{form} {instance} {claim} compat={compat}");
+                    let mut rows = Vec::new();
+                    symbolic::check(&request, &mut |row| rows.push(row.clone()))
+                        .map_err(|error| format!("{context}: {error:?}"))?;
+                    let row = rows.pop().ok_or("no row")?;
+                    let verdict = text(&row, "verdict");
+                    let right = if positive == (apart || !compat) {
+                        ["success", "bounded-safe"].contains(&verdict.as_str())
+                    } else {
+                        verdict.ends_with("-violation")
+                    };
+                    if !right && ((apart && answered) || verdict != "unsupported") {
+                        wrong.push(format!("{context} {verdict} {}", text(&row, "reason")));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
