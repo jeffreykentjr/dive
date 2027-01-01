@@ -201,6 +201,13 @@ fn outside_type(a: &Value, b: &Value) -> bool {
     }
 }
 
+/// Whether `error` is that of a typed model value beside a value it cannot be
+/// compared with. It does not count where something else decides the answer
+/// (D-062).
+pub(crate) fn is_typed(error: &EvalError) -> bool {
+    error.is_eval() && error.message().contains("typed model value")
+}
+
 /// Whether `a` and `b` are one value as written, where `""` and `<<>>` are two
 /// forms of one: an equality with either decides the same equality with the
 /// other.

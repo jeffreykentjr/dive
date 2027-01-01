@@ -194,7 +194,7 @@ impl Core {
             open = match self.member(&x, set) {
                 Ok(false) => return Ok(()),
                 Ok(true) => false,
-                Err(error) if crate::eq3::is_open(&error) => true,
+                Err(error) if crate::eq3::is_open(&error) || crate::eq3::is_typed(&error) => true,
                 Err(error) => return Err(error),
             };
             #[cfg(test)]

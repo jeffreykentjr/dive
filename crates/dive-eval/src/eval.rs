@@ -3396,11 +3396,29 @@ impl Core {
         Ok(Ev::V(Value::deferred(Arc::new(f), self.ctx)))
     }
 
-    /// `SetPredValue.member`.
+    /// `SetPredValue.member`. A value for which the condition is FALSE is not in
+    /// the filter, also where TLA+ leaves open whether it is in the domain, or
+    /// where a typed model value there cannot be compared with it. Core
+    /// answers the same.
     pub(crate) fn filter_member(self: &Arc<Self>, f: &Filter, elem: &Value) -> Result<bool> {
-        if !self.member(elem, &f.in_val)? {
-            return Ok(false);
+        match self.member(elem, &f.in_val) {
+            Ok(true) => self.filter_holds(f, elem),
+            Err(error)
+                if self.opts.comparisons == Comparisons::Tla
+                    && (crate::eq3::is_open(&error) || crate::eq3::is_typed(&error)) =>
+            {
+                match self.filter_holds(f, elem) {
+                    Ok(false) => Ok(false),
+                    Err(stop) if stop.interruption().is_some() => Err(stop),
+                    _ => Err(error),
+                }
+            }
+            absent => absent,
         }
+    }
+
+    /// The condition of `f` on `elem`, an element of its domain.
+    fn filter_holds(self: &Arc<Self>, f: &Filter, elem: &Value) -> Result<bool> {
         let listed = self.listed_equal(elem, &f.in_val)?;
         let elem = listed.as_ref().unwrap_or(elem);
         let mut env = f.env.clone();
