@@ -671,13 +671,13 @@ pub fn join_layout(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Value
 /// The inferred branch of the `layout_escape` hook, for an action's
 /// assignment (`guard` is its condition): every alternative outside the
 /// layout that the guard enables on an encoded state is recorded in
-/// `escapes` under the variable at the head of `path`, and the sources of
-/// each are returned for the caller to keep as invalid. Nothing is refused.
-/// With `encoded_only` false the sources may hold states no search reaches,
-/// those with a spare bit pattern, and the encoded states are never
-/// conjoined into them, which can cost far more than the test for one. `domain` keeps the
-/// encoded states, the states whose scalar fields hold no spare bit
-/// pattern, once built.
+/// `escapes` under the variable at the head of `path`. The states where the
+/// assigned value is that one are returned for each, for the caller to keep
+/// as invalid under `guard`. Nothing is refused. They may hold states no
+/// search reaches, those with a spare bit pattern, and are not joined with
+/// the guard, which can cost far more than the test for one state in both.
+/// `domain` keeps the encoded states, the states whose scalar fields hold no
+/// spare bit pattern, once built.
 ///
 /// # Errors
 ///
@@ -690,34 +690,21 @@ pub fn escape(
     path: &Path,
     outside: &OrderedMap<Key, Bdd>,
     guard: &Bdd,
-    encoded_only: bool,
 ) -> Result<Vec<Bdd>, Error> {
-    let mut invalid = Vec::new();
+    let mut taken = Vec::new();
     if outside.is_empty() {
-        return Ok(invalid);
+        return Ok(taken);
     }
-    let known = domain.borrow().clone();
-    let encoded = if let Some(encoded) = known {
-        encoded
-    } else {
-        let encoded = layout_domain(cx)?;
-        *domain.borrow_mut() = Some(encoded.clone());
-        encoded
-    };
+    let encoded = encoded_states(cx, domain)?;
     let Some(Key::Model(name)) = path.first() else {
         return Err(Error::Bug("a layout path without its variable".to_owned()));
     };
     let bits: Vec<_> = cx.model.variables().map(Bit::current).collect();
     for (key, predicate) in outside.iter() {
-        let hit = cx.manager.and(guard, predicate)?;
-        // Whether an encoded state is among them, without building the set.
-        let meets = cx.manager.and_exists(&hit, &encoded, &bits)?;
+        // Whether an encoded state is in both, without building the set.
+        let states = cx.manager.and(predicate, &encoded)?;
+        let meets = cx.manager.and_exists(guard, &states, &bits)?;
         if !cx.manager.is_false(&meets) {
-            let bad = if encoded_only {
-                cx.manager.and(&hit, &encoded)?
-            } else {
-                hit
-            };
             let key = escape_key(cx, path, key);
             let mut escapes = escapes.borrow_mut();
             let keys = escapes.get_or_insert_with(name.clone(), Vec::new);
@@ -725,10 +712,21 @@ pub fn escape(
                 keys.push(key);
             }
             drop(escapes);
-            invalid.push(bad);
+            taken.push(predicate.clone());
         }
     }
-    Ok(invalid)
+    Ok(taken)
+}
+
+/// [`layout_domain`], built once and kept in `domain`.
+pub(crate) fn encoded_states(cx: &mut Cx<'_>, domain: &RefCell<Option<Bdd>>) -> Result<Bdd, Error> {
+    let known = domain.borrow().clone();
+    if let Some(encoded) = known {
+        return Ok(encoded);
+    }
+    let encoded = layout_domain(cx)?;
+    *domain.borrow_mut() = Some(encoded.clone());
+    Ok(encoded)
 }
 
 /// The states no scalar field of which holds a spare bit pattern, and

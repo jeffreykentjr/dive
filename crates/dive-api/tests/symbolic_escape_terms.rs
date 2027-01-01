@@ -1,5 +1,6 @@
-//! Models whose steps leave the inferred layout from many small sets of
-//! states. Joined into one decision diagram they pass the node limit.
+//! Models whose steps leave the inferred layout from sets of states that
+//! pass the node limit in one decision diagram: a union of many small sets,
+//! and the states where a guard and a condition of the value both hold.
 
 use crate::symbolic_golden;
 
@@ -12,13 +13,26 @@ const CORPUS: &str = "symbolic-escape-terms";
 fn exhaustive_search_matches_tlc() -> Checked {
     symbolic_golden::search_matches_tlc(
         CORPUS,
-        &["Pairs/Pairs", "Pairs/PairsMeet", "Pairs/PairsMeetNever"],
+        &[
+            "Pairs/Pairs",
+            "Pairs/PairsMeet",
+            "Pairs/PairsMeetNever",
+            "Guards/Guards",
+            "Guards/GuardsMeet",
+            "Guards/GuardsMeetEqual",
+            "Guards/GuardsOpposite",
+        ],
     )
 }
 
 #[test]
 fn compiled_search_matches_tlc() -> Checked {
-    for name in ["Pairs/Pairs", "Pairs/PairsMeet"] {
+    for name in [
+        "Pairs/Pairs",
+        "Pairs/PairsMeet",
+        "Guards/Guards",
+        "Guards/GuardsMeet",
+    ] {
         let counts = golden(CORPUS, name)?["counts"].clone();
         let (status, row) = check(CORPUS, name, Strategy::compiled(1), false)?;
         assert_eq!(status, Status::Success, "{name}: {row:?}");
@@ -29,8 +43,14 @@ fn compiled_search_matches_tlc() -> Checked {
             assert_eq!(number(&row, ours), counts[theirs].as_u64(), "{name} {ours}");
         }
     }
-    let (status, row) = check(CORPUS, "Pairs/PairsMeetNever", Strategy::compiled(1), false)?;
-    assert_eq!(status, Status::Violation, "{row:?}");
-    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    for name in [
+        "Pairs/PairsMeetNever",
+        "Guards/GuardsMeetEqual",
+        "Guards/GuardsOpposite",
+    ] {
+        let (status, row) = check(CORPUS, name, Strategy::compiled(1), false)?;
+        assert_eq!(status, Status::Violation, "{name}: {row:?}");
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    }
     Ok(())
 }

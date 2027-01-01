@@ -623,6 +623,16 @@ pub trait BddManager: Sized {
     /// [`BddError::ForeignHandle`].
     fn dag_size(&self, f: &Self::Bdd) -> Result<usize, BddError>;
 
+    /// [`BddManager::dag_size`] when it is at most `limit`, else `None`. A
+    /// back end can stop reading `f` there.
+    ///
+    /// # Errors
+    ///
+    /// [`BddError::ForeignHandle`].
+    fn dag_size_within(&self, f: &Self::Bdd, limit: usize) -> Result<Option<usize>, BddError> {
+        Ok(Some(self.dag_size(f)?).filter(|&size| size <= limit))
+    }
+
     /// The exact number of assignments to `vars` that satisfy `f`.
     ///
     /// # Errors

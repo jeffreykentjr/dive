@@ -31,7 +31,7 @@ use crate::branches::Call;
 use crate::dialect;
 use crate::error::{Error, require};
 use crate::eval::{self, families::enabled};
-use crate::model::{Assigned, Cx, Effect, Env, Lazy, Parts};
+use crate::model::{Assigned, Cx, Effect, Env, Escaped, Lazy, Parts};
 use crate::ops;
 use crate::partition;
 use crate::pyjson::Json;
@@ -460,19 +460,28 @@ fn witness(cx: &mut Cx<'_>, guard: &Bdd, values: &Assigned) -> Result<Allowed, E
     let (values, free) = completed(cx, values)?;
     let none = cx.manager.constant(false);
     let recorded = cx.model.swap_invalid(none);
-    let escaped = cx.model.swap_escaped(Vec::new());
+    let escaped = cx.model.swap_escaped(Escaped::new());
     cx.model.comparing = true;
     let change = dialect::encode(cx, &values, Some(guard));
     cx.model.comparing = false;
-    let mut outside = cx.model.swap_invalid(recorded);
+    let outside = cx.model.swap_invalid(recorded);
     let left = cx.model.swap_escaped(escaped);
     let change = change?;
-    for sources in &left {
-        outside = cx.manager.or(&outside, sources)?;
-    }
     let inside = cx.manager.not(&outside)?;
+    let mut inside = cx.manager.and(guard, &inside)?;
+    for (when, predicate) in left {
+        // Under the same guard the predicate alone says it, without the set
+        // of states where both hold.
+        let sources = if when == *guard {
+            predicate
+        } else {
+            cx.manager.and(&when, &predicate)?
+        };
+        let stays = cx.manager.not(&sources)?;
+        inside = cx.manager.and(&inside, &stays)?;
+    }
     Ok(Allowed {
-        guard: cx.manager.and(guard, &inside)?,
+        guard: inside,
         effect: partition::effect(&change),
         free,
     })

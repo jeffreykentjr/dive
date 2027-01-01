@@ -286,6 +286,8 @@ fn check<M: BddManager>(n: usize, ops: &[Op], threaded: bool) -> Result<(), BddE
         assert_eq!(picked.len(), models.len().min(limit));
 
         let size = m.dag_size(f)?;
+        assert_eq!(m.dag_size_within(f, size)?, Some(size));
+        assert_eq!(m.dag_size_within(f, size - 1)?, None);
         let exported = m.export_nodes(&all, &[f])?;
         assert_eq!(exported.nodes.len() + 1, size);
         assert_eq!(m.import_nodes(&all, &exported)?, vec![f.clone()]);

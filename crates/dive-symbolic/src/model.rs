@@ -761,11 +761,13 @@ pub struct Model {
     /// [`Model::add_invalid`]. Private, with `escaped_sources`, so that
     /// every reader sees both.
     invalid_sources: Bdd,
-    /// More such sources, as the separate terms a symbolic path records:
-    /// their union can be far larger than any layer it is tested against,
-    /// so it is never built ([`Model::leaves_layout`]). They may also hold
-    /// states with a spare bit pattern, which no layer holds.
-    escaped_sources: Vec<Bdd>,
+    /// More such sources, as separate terms: the states where a guard and a
+    /// predicate hold. Their union, and even a guard joined with its
+    /// predicate, can be far larger than any layer they are
+    /// tested against, so neither is built ([`Model::leaves_layout`]). A term
+    /// may hold in no state at all, or in states with a spare bit pattern,
+    /// which no layer holds.
+    escaped_sources: Escaped,
     /// Whether an encoding only compares a step with the graph's edges: its
     /// escapes exclude the step and never grow the layout.
     pub(crate) comparing: bool,
@@ -912,7 +914,7 @@ impl Model {
             initial_missing: Vec::new(),
             types: OrderedMap::new(),
             invalid_sources: manager.constant(false),
-            escaped_sources: Vec::new(),
+            escaped_sources: Escaped::new(),
             comparing: false,
             deferring: None,
             action_partials: OrderedMap::new(),
@@ -1028,11 +1030,13 @@ impl Model {
     }
 
     /// [`Model::swap_invalid`] for the terms an inferred layout keeps apart.
-    pub(crate) fn swap_escaped(&mut self, sources: Vec<Bdd>) -> Vec<Bdd> {
+    pub(crate) fn swap_escaped(&mut self, sources: Escaped) -> Escaped {
         std::mem::replace(&mut self.escaped_sources, sources)
     }
 
-    /// Whether any invalid source is recorded.
+    /// Whether any invalid source is recorded. A term kept as a guard and a
+    /// predicate counts without a test whether the two ever hold together,
+    /// which [`Model::leaves_layout`] decides for a set of states.
     #[must_use]
     pub fn has_invalid(&self, manager: &Manager) -> bool {
         !manager.is_false(&self.invalid_sources) || !self.escaped_sources.is_empty()
@@ -1047,19 +1051,21 @@ impl Model {
     /// A stop.
     pub fn invalid_union(&self, manager: &mut Manager) -> Result<Bdd, Error> {
         let mut union = self.invalid_sources.clone();
-        for sources in &self.escaped_sources {
-            union = manager.or(&union, sources)?;
+        for (guard, predicate) in &self.escaped_sources {
+            let sources = manager.and(guard, predicate)?;
+            union = manager.or(&union, &sources)?;
         }
         Ok(union)
     }
 
-    /// The terms of [`Model::invalid_union`] that hold in some state. Joined,
-    /// they can need far more nodes than apart.
-    pub(crate) fn invalid_terms(&self, manager: &Manager) -> Vec<Bdd> {
-        std::iter::once(&self.invalid_sources)
-            .chain(&self.escaped_sources)
-            .filter(|sources| !manager.is_false(sources))
-            .cloned()
+    /// The terms of [`Model::invalid_union`]: the states where a guard and a
+    /// predicate hold. Joined, they can need far more nodes than apart.
+    pub(crate) fn invalid_terms(&self, manager: &Manager) -> Escaped {
+        let sources = &self.invalid_sources;
+        let whole = (!manager.is_false(sources)).then(|| (manager.constant(true), sources.clone()));
+        whole
+            .into_iter()
+            .chain(self.escaped_sources.iter().cloned())
             .collect()
     }
 
@@ -1072,8 +1078,32 @@ impl Model {
 
     /// Keeps `sources` as one more term of the invalid sources.
     pub fn record_escaped(&mut self, manager: &Manager, sources: Bdd) {
-        if !manager.is_false(&sources) && !self.escaped_sources.contains(&sources) {
-            self.escaped_sources.push(sources);
+        if !manager.is_false(&sources) {
+            self.keep_outside((manager.constant(true), sources));
+        }
+    }
+
+    /// Keeps the states where `guard` and `outside` both hold as one more
+    /// term of the invalid sources, as [`paired`] has them.
+    ///
+    /// # Errors
+    ///
+    /// A stop.
+    pub(crate) fn record_outside(
+        &mut self,
+        manager: &mut Manager,
+        guard: &Bdd,
+        outside: &Bdd,
+    ) -> Result<(), Error> {
+        if let Some(term) = paired(manager, guard, outside)? {
+            self.keep_outside(term);
+        }
+        Ok(())
+    }
+
+    fn keep_outside(&mut self, term: (Bdd, Bdd)) {
+        if !self.escaped_sources.contains(&term) {
+            self.escaped_sources.push(term);
         }
     }
 
@@ -1083,11 +1113,22 @@ impl Model {
     ///
     /// A stop.
     pub fn leaves_layout(&self, manager: &mut Manager, admitted: &Bdd) -> Result<bool, Error> {
-        for sources in std::iter::once(&self.invalid_sources).chain(&self.escaped_sources) {
-            let emitted = manager.and(admitted, sources)?;
+        let emitted = manager.and(admitted, &self.invalid_sources)?;
+        if !manager.is_false(&emitted) {
+            return Ok(true);
+        }
+        // The terms of one guard mostly follow each other.
+        let mut last: Option<(&Bdd, Bdd)> = None;
+        for (guard, predicate) in &self.escaped_sources {
+            let taken = match last {
+                Some((known, taken)) if known == guard => taken,
+                _ => manager.and(admitted, guard)?,
+            };
+            let emitted = manager.and(&taken, predicate)?;
             if !manager.is_false(&emitted) {
                 return Ok(true);
             }
+            last = Some((guard, taken));
         }
         Ok(false)
     }
@@ -1205,6 +1246,45 @@ impl Model {
     pub fn variables(&self) -> impl ExactSizeIterator<Item = Bit> + use<> {
         (0..self.width).map(Bit)
     }
+}
+
+/// Guards, each with a predicate: the states where both hold.
+pub(crate) type Escaped = Vec<(Bdd, Bdd)>;
+
+/// The most nodes of each of the two diagrams that [`paired`] joins.
+const SMALL: usize = 1 << 10;
+
+/// The states where `guard` and `outside` both hold, as a guard and a
+/// predicate, or nothing where that is seen to be no state. Two small ones
+/// are joined, under the guard `TRUE`, unless they take fewer nodes apart:
+/// most joins are empty or small, and every layer and row is tested against
+/// each. The join of two large ones can be far larger than both.
+pub(crate) fn paired(
+    manager: &mut Manager,
+    guard: &Bdd,
+    outside: &Bdd,
+) -> Result<Option<(Bdd, Bdd)>, Error> {
+    if manager.is_false(guard) || manager.is_false(outside) {
+        return Ok(None);
+    }
+    let apart = Ok(Some((guard.clone(), outside.clone())));
+    let Some(size) = manager.dag_size_within(guard, SMALL)? else {
+        return apart;
+    };
+    let Some(other) = manager.dag_size_within(outside, SMALL)? else {
+        return apart;
+    };
+    let both = manager.and(guard, outside)?;
+    if manager.is_false(&both) {
+        return Ok(None);
+    }
+    if manager
+        .dag_size_within(&both, size.saturating_add(other))?
+        .is_none()
+    {
+        return apart;
+    }
+    Ok(Some((manager.constant(true), both)))
 }
 
 /// Refuses the first reason of `partials` whose states meet `states`.

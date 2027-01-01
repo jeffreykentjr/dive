@@ -3467,6 +3467,10 @@ impl BddManager for NativeManager {
         Ok(dag::dag_size(&self.engine, self.edge(f)?))
     }
 
+    fn dag_size_within(&self, f: &NativeBdd, limit: usize) -> Result<Option<usize>, BddError> {
+        Ok(dag::dag_size_within(&self.engine, self.edge(f)?, limit))
+    }
+
     fn sat_count(&self, f: &NativeBdd, vars: &[Var]) -> Result<BigUint, BddError> {
         let (table, width) = dag::positions(vars, self.names.len())?;
         dag::sat_count(&self.engine, self.edge(f)?, &table, width)

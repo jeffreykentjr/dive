@@ -226,6 +226,16 @@ pub struct Ranks {
 /// The table entry of a value no invariant-satisfying state has.
 pub const INVALID: u16 = u16::MAX;
 
+/// Rows that take an assignment outside the layout: those where the guard of
+/// the assignment holds, if one is kept apart, and one of `outside`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Escape {
+    /// The nodes and root of the guard.
+    pub guard: Option<(Dag, Edge)>,
+    /// The nodes and roots of the states whose value has no code.
+    pub outside: Vec<(Dag, Edge)>,
+}
+
 /// A lowered model.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Program<W = u64> {
@@ -246,7 +256,7 @@ pub struct Program<W = u64> {
     pub constraint: Option<(Dag, Edge)>,
     /// The rows that take an assignment outside the layout, as
     /// [`Program::leaves`] reads them: those where one of these holds.
-    pub escape: Vec<(Dag, Edge)>,
+    pub escape: Vec<Escape>,
     /// Enabled `Init` witnesses, before duplicate elimination.
     pub initial_generated: u64,
     /// The initial rows, ascending.
@@ -283,9 +293,10 @@ impl<W: Packed> Program<W> {
     /// which makes the successors of `row` incomplete.
     #[must_use]
     pub fn leaves(&self, row: W) -> bool {
-        self.escape
-            .iter()
-            .any(|(dag, holds)| dag.holds(*holds, row))
+        self.escape.iter().any(|escape| {
+            let holds = |(dag, holds): &(Dag, Edge)| dag.holds(*holds, row);
+            escape.guard.as_ref().is_none_or(holds) && escape.outside.iter().any(holds)
+        })
     }
 
     /// Whether `row` satisfies every `CONSTRAINT`. A search checks the
