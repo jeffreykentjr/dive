@@ -21,6 +21,8 @@ mod mode_budgets;
 mod sample_validation;
 #[path = "../simulate.rs"]
 mod simulate;
+#[path = "../simulate_beside_error.rs"]
+mod simulate_beside_error;
 #[path = "../simulate_cdot_switch.rs"]
 mod simulate_cdot_switch;
 #[path = "../simulate_check_errors.rs"]

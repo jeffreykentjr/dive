@@ -2862,6 +2862,10 @@ formulas and the error (exit 255) in others. In
 `[]<>(n = 0) \/ []<>(1 \div n = 0)`, neither reads the second part in a state
 where the first is true. `--compat=tlc` refuses the other forms by name.
 
+`dive simulate` reports the violation too when the trace that violates one
+temporal property gives another one no value, with a note on the other.
+`--compat=tlc` refuses such a run by name.
+
 ## D-049: Inductive-safety proofs
 
 ```sh

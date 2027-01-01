@@ -31,8 +31,8 @@ use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::sync::Arc;
 
 use dive_core::Handle;
-use dive_eval::St;
 use dive_eval::next::StateVals;
+use dive_eval::{ErrorClass, EvalError, St};
 use dive_liveness::analyze::AnalysisError;
 use dive_liveness::formula::{
     Atom, AtomKind, Formula, Limits, Literal, Node, Tableau, TableauNode, compile,
@@ -40,7 +40,7 @@ use dive_liveness::formula::{
 use dive_liveness::plan::{AtomTest, Plan, PredicateAtom, lower_violation};
 use dive_model::Model;
 use dive_runtime::budget::{Budget, EvaluationControl, Phase};
-use dive_sim::{Outcome, TemporalEnding, Unchecked};
+use dive_sim::{Answer, Outcome, TemporalEnding, Unchecked, Unevaluated};
 
 use crate::core_native_atoms::NativeAtoms;
 
@@ -98,13 +98,35 @@ pub(crate) struct Word {
     pub(crate) actions: Vec<usize>,
     pub(crate) ending: TemporalEnding,
     pub(crate) properties: Vec<String>,
+    /// Other properties with a part that has no value.
+    pub(crate) unevaluated: Vec<Unevaluated>,
 }
 
 /// Why a check stopped without a verdict for the trace.
 enum Stop {
     Budget,
+    /// A part of a property has no value.
+    Unread(Box<EvalError>),
     Failed(Outcome),
 }
+
+impl Stop {
+    /// What the stop makes of the run; `None` for the trace's own budget.
+    fn outcome(self) -> Option<Outcome> {
+        match self {
+            Self::Budget => None,
+            Self::Unread(error) => Some(Outcome::Unsupported(format!(
+                "simulation temporal predicate evaluation: {}",
+                error.message()
+            ))),
+            Self::Failed(outcome) => Some(outcome),
+        }
+    }
+}
+
+/// The properties that the check of one trace could not evaluate, by claim,
+/// each with its first error, in the order met.
+type Open = Vec<(usize, Box<EvalError>)>;
 
 impl Checker {
     /// Plans every configured property. A planning refusal is a named
@@ -269,24 +291,21 @@ impl Checker {
             work: 0,
             budget,
         };
+        let over = || Verdict::Coverage(vec![Some(Unchecked::Budget); self.claims.len()]);
         match cx.run(actions) {
             // The word violates the property whatever is left unread.
             Ok(Some(word)) => Ok(Verdict::Violation(word)),
             Ok(None) => {
                 let fair = match cx.search(&self.fair, None, false) {
                     Ok(found) => found.is_some(),
-                    Err(Stop::Budget) => {
-                        return Ok(Verdict::Coverage(vec![
-                            Some(Unchecked::Budget);
-                            self.claims.len()
-                        ]));
-                    }
-                    Err(Stop::Failed(outcome)) => return Err(outcome),
+                    Err(stop) => return stop.outcome().map_or_else(|| Ok(over()), Err),
                 };
                 let read = match cx.read_recurring() {
                     Ok(()) => true,
-                    Err(Stop::Budget) => false,
-                    Err(Stop::Failed(outcome)) => return Err(outcome),
+                    Err(stop) => match stop.outcome() {
+                        None => false,
+                        Some(outcome) => return Err(outcome),
+                    },
                 };
                 let reason = if !read {
                     Some(Unchecked::Budget)
@@ -299,11 +318,7 @@ impl Checker {
                 };
                 Ok(Verdict::Coverage(vec![reason; self.claims.len()]))
             }
-            Err(Stop::Budget) => Ok(Verdict::Coverage(vec![
-                Some(Unchecked::Budget);
-                self.claims.len()
-            ])),
-            Err(Stop::Failed(outcome)) => Err(outcome),
+            Err(stop) => stop.outcome().map_or_else(|| Ok(over()), Err),
         }
     }
 }
@@ -741,19 +756,55 @@ impl Cx<'_> {
         }
     }
 
+    /// The counterexample of the trace, if it has one. In the default
+    /// profile, a property that cannot be evaluated does not hide one of
+    /// another property; without one, its error ends the run, also when the
+    /// budget ended the rest of the search.
+    fn run(&mut self, actions: &[usize]) -> Result<Option<Word>, Stop> {
+        let mut open = Open::new();
+        let found = self.find(actions, &mut open);
+        match (found, open.into_iter().next()) {
+            (Ok(None) | Err(Stop::Budget), Some((_, error))) => Err(Stop::Unread(error)),
+            (found, _) => found,
+        }
+    }
+
+    /// `found`, or nothing where claim `index` has no value, which `open`
+    /// then lists. TLC's profile ends the run there.
+    fn unless_unread<T>(
+        &self,
+        index: usize,
+        found: Result<Option<T>, Stop>,
+        open: &mut Open,
+    ) -> Result<Option<T>, Stop> {
+        match found {
+            Err(Stop::Unread(error)) if self.checker.bad_prefix => {
+                if open.iter().all(|(claim, _)| *claim != index) {
+                    open.push((index, error));
+                }
+                Ok(None)
+            }
+            found => found,
+        }
+    }
+
     /// Claims are searched in configuration order; the first word found is
     /// the counterexample. Then, in the default profile, finite refutations.
-    fn run(&mut self, actions: &[usize]) -> Result<Option<Word>, Stop> {
+    fn find(&mut self, actions: &[usize], open: &mut Open) -> Result<Option<Word>, Stop> {
         let checker = self.checker;
         for (index, claim) in checker.claims.iter().enumerate() {
-            if let Some(found) = self.search(&claim.violation, Some(index), true)? {
-                let (sequence, back) = found;
-                return self.word(&sequence, back, index).map(Some);
+            let found = self.search(&claim.violation, Some(index), true);
+            if let Some((sequence, back)) = self.unless_unread(index, found, open)? {
+                let word = self.word(&sequence, back, index, open).map(Some);
+                if let Some(word) = self.unless_unread(index, word, open)? {
+                    return Ok(Some(word));
+                }
             }
         }
         if checker.bad_prefix {
             for (index, claim) in checker.claims.iter().enumerate() {
-                if let Some(length) = self.refutation(index)? {
+                let found = self.refutation(index);
+                if let Some(length) = self.unless_unread(index, found, open)? {
                     return Ok(Some(Word {
                         states: self.graph.path[..length]
                             .iter()
@@ -762,6 +813,7 @@ impl Cx<'_> {
                         actions: actions[..length - 1].to_vec(),
                         ending: TemporalEnding::BadPrefix(claim.name.clone()),
                         properties: Vec::new(),
+                        unevaluated: self.unevaluated(&[], std::slice::from_ref(&claim.name), open),
                     }));
                 }
             }
@@ -868,15 +920,22 @@ impl Cx<'_> {
                             predicate.test,
                             match reference {
                                 Ok(truth) => truth.to_string(),
-                                Err(Stop::Failed(outcome)) => format!("{outcome:?}"),
-                                Err(Stop::Budget) => "budget".into(),
+                                Err(stop) => format!("{:?}", stop.outcome()),
                             }
                         ))));
                     }
                 }
                 value
             }
-            None => reference(self.model, predicate, graph, from, after)?,
+            None => match reference(self.model, predicate, graph, from, after) {
+                // A violation is one of a fair behavior.
+                Err(stop @ Stop::Unread(_))
+                    if atom.index < fairness_atoms(&self.checker.claims[plan].plan) =>
+                {
+                    return Err(stop.outcome().map_or(Stop::Budget, Stop::Failed));
+                }
+                truth => truth?,
+            },
         };
         if let (Some(evaluator), Some(remembered)) = (self.native.as_deref_mut(), remembered)
             && (native.is_some() || evaluator.pure(self.model, remembered.0, predicate))
@@ -1133,9 +1192,73 @@ impl Cx<'_> {
         Ok(None)
     }
 
+    /// The properties without a value somewhere on the trace, each once: those
+    /// of `here`, which have none on the counterexample itself, and those of
+    /// `open`. The counterexample violates `violated`.
+    fn unevaluated(
+        &self,
+        here: &[(usize, Box<EvalError>)],
+        violated: &[String],
+        open: &[(usize, Box<EvalError>)],
+    ) -> Vec<Unevaluated> {
+        let mut named: Vec<Unevaluated> = Vec::new();
+        let here = here.iter().map(|found| (found, Answer::Open));
+        let open = open.iter().map(|found| (found, Answer::NotViolated));
+        for ((claim, error), answer) in here.chain(open) {
+            let name = &self.checker.claims[*claim].name;
+            let answer = if violated.contains(name) {
+                Answer::Violated
+            } else {
+                answer
+            };
+            if named.iter().all(|other| other.property != *name) {
+                named.push(unevaluated(self.model, name, error, answer));
+            }
+        }
+        named
+    }
+
+    /// Whether claim `index` is false on the word whose steps are `edges`.
+    fn false_on(&mut self, index: usize, edges: &[usize], back_to: usize) -> Result<bool, Stop> {
+        let claim = &self.checker.claims[index];
+        let atoms = claim.plan.atoms.len();
+        let mut state_rows = vec![vec![false; atoms]; edges.len()];
+        let mut action_rows = vec![vec![false; atoms]; edges.len()];
+        for &a in &claim.property_atoms {
+            let atom = Atom {
+                kind: claim.plan.atoms[a].kind,
+                index: a,
+            };
+            for (position, &edge) in edges.iter().enumerate() {
+                let value = self.atom(Some(index), atom, edge, true)?.unwrap_or(false);
+                if atom.kind == AtomKind::State {
+                    state_rows[position][a] = value;
+                } else {
+                    action_rows[position][a] = value;
+                }
+            }
+        }
+        let truth = claim
+            .property
+            .evaluate_word(&state_rows, &action_rows, back_to, WORD_CELLS)
+            .map_err(|error| {
+                Stop::Failed(Outcome::Unsupported(format!(
+                    "simulation counterexample attribution: {error}"
+                )))
+            })?;
+        Ok(!truth[0])
+    }
+
     /// Compresses a found word, computes its false properties and builds
-    /// the counterexample.
-    fn word(&mut self, sequence: &[usize], back: usize, searched: usize) -> Result<Word, Stop> {
+    /// the counterexample. Another property than `searched` that has no value
+    /// on it is listed, as are those of `open`.
+    fn word(
+        &mut self,
+        sequence: &[usize],
+        back: usize,
+        searched: usize,
+        open: &[(usize, Box<EvalError>)],
+    ) -> Result<Word, Stop> {
         // Remove consecutive repeats, cyclically within the loop.
         let mut states: Vec<usize> = Vec::new();
         let mut back_to = 0;
@@ -1156,34 +1279,16 @@ impl Cx<'_> {
             .map(|i| self.graph.edge_index[&(states[i], states[successor(i)])])
             .collect();
         let mut properties = Vec::new();
+        let mut here = Open::new();
         let checker = self.checker;
         for (index, claim) in checker.claims.iter().enumerate() {
-            let atoms = claim.plan.atoms.len();
-            let mut state_rows = vec![vec![false; atoms]; states.len()];
-            let mut action_rows = vec![vec![false; atoms]; states.len()];
-            for &a in &claim.property_atoms {
-                let atom = Atom {
-                    kind: claim.plan.atoms[a].kind,
-                    index: a,
-                };
-                for (position, &edge) in edges.iter().enumerate() {
-                    let value = self.atom(Some(index), atom, edge, true)?.unwrap_or(false);
-                    if atom.kind == AtomKind::State {
-                        state_rows[position][a] = value;
-                    } else {
-                        action_rows[position][a] = value;
-                    }
-                }
-            }
-            let truth = claim
-                .property
-                .evaluate_word(&state_rows, &action_rows, back_to, WORD_CELLS)
-                .map_err(|error| {
-                    Stop::Failed(Outcome::Unsupported(format!(
-                        "simulation counterexample attribution: {error}"
-                    )))
-                })?;
-            if !truth[0] {
+            let found = self.false_on(index, &edges, back_to).map(Some);
+            let found = if index == searched {
+                found?
+            } else {
+                self.unless_unread(index, found, &mut here)?
+            };
+            if found == Some(true) {
                 properties.push(claim.name.clone());
             }
         }
@@ -1211,6 +1316,7 @@ impl Cx<'_> {
             } else {
                 TemporalEnding::Lasso { back_to }
             },
+            unevaluated: self.unevaluated(&here, &properties, open),
             properties,
         })
     }
@@ -1494,15 +1600,44 @@ fn reference(
         Some(to) => St::action(states[from].clone(), states[to].clone()),
     };
     predicate.evaluate(model, &st).map_err(|error| {
-        Stop::Failed(if error.interruption().is_some() {
-            Outcome::Canceled
-        } else {
-            Outcome::Unsupported(format!(
+        if error.interruption().is_some() {
+            Stop::Failed(Outcome::Canceled)
+        } else if error.class() == ErrorClass::Bug {
+            Stop::Failed(Outcome::Unsupported(format!(
                 "simulation temporal predicate evaluation: {}",
                 error.message()
-            ))
-        })
+            )))
+        } else {
+            Stop::Unread(Box::new(error))
+        }
     })
+}
+
+/// What the report says about `property`, which `error` leaves without a value
+/// somewhere on the trace of a counterexample that gives `answer`.
+fn unevaluated(model: &Model, property: &str, error: &EvalError, answer: Answer) -> Unevaluated {
+    let location = dive_runtime::position(error, &model.ir)
+        .unwrap_or_else(|| "an unknown position".to_owned());
+    let what = match (answer, error.is_of_specification()) {
+        (Answer::Open, true) => "cannot be evaluated on this behavior",
+        (Answer::Open, false) => "was not checked on this behavior",
+        (Answer::NotViolated, true) => "cannot be evaluated in some state or step",
+        (Answer::NotViolated, false) => "was not checked in some state or step",
+        (Answer::Violated, true) => "is violated, and cannot be evaluated in some state or step",
+        (Answer::Violated, false) => "is violated, and was not checked in some state or step",
+    };
+    let note = format!(
+        "The temporal property {property} {what}, at {location}: {}",
+        error.message()
+    );
+    Unevaluated {
+        property: property.to_owned(),
+        cause: error
+            .is_of_specification()
+            .then(|| (error.ec().code(), location)),
+        note,
+        answer,
+    }
 }
 
 /// Strongly connected parts of the product restricted to `allowed` edges,

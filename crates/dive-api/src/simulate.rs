@@ -704,6 +704,10 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
     let mut claim_valid = false;
     let error_required = matches!(result.outcome, Outcome::Evaluation { classed: false, .. });
     let sampled = std::mem::take(&mut result.traces);
+    let unevaluated: Vec<_> = sampled
+        .iter()
+        .flat_map(|trace| trace.unevaluated.iter().cloned())
+        .collect();
     let mut traces = Vec::<crate::simulate_traces::Written>::new();
     let mut verdicts = Vec::<TraceVerdict>::new();
     let mut error_unconfirmed = false;
@@ -1032,7 +1036,15 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
     drop(trace_dir);
     // Each trace entry's `alias` renders its validated states; a trace whose
     // ALIAS could not be rendered says why here.
-    let mut notes = Vec::new();
+    let mut notes: Vec<String> = unevaluated.iter().map(|open| open.note.clone()).collect();
+    let unanswered = |open: &&dive_sim::Unevaluated| open.answer != dive_sim::Answer::Violated;
+    if unevaluated.iter().any(|open| unanswered(&open)) {
+        document["unevaluated_properties"] = unevaluated
+            .iter()
+            .filter(unanswered)
+            .map(|open| crate::check::unevaluated_json(&open.property, open.cause.as_ref()))
+            .collect();
+    }
     if let Some(Ok(alias)) = &model.model().alias {
         for failure in &alias_failures {
             notes.push(format!("ALIAS {} not rendered for {failure}", alias.name));

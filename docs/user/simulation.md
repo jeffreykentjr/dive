@@ -247,6 +247,14 @@ the rest decides the property. TLC stops there too. A formula under a plain
 predicate under a property's `<>[]` is not read ahead on a state from which the
 trace reaches no new state.
 
+When the same trace violates another property, that violation is the result. A
+note names the property that cannot be evaluated and the position of its error,
+and the JSON report lists it in `unevaluated_properties`, as `dive check` does.
+If the property has no value on the counterexample itself, the trace lists it in
+`unevaluated` and claims nothing about it. A trace that only meets the error
+ends the run, so a violation on a later trace is not found. `--compat=tlc`
+refuses the run with the evaluation error in both cases.
+
 Within a trace, invariants, action properties, deadlock and errors decide at
 the step where they occur; the temporal check runs when the trace ends. Each
 trace ends in one class, counted in `statistics.trace_classes`: `closed` (a
