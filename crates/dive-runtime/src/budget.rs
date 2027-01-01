@@ -554,6 +554,8 @@ pub enum HoldPoint {
     /// The search for a later state or step where a temporal property needs a
     /// part that has no value.
     LabelSearch,
+    /// The search for a note on a temporal property beside another result.
+    InitialNote,
     /// The independent evaluation of an error that Core found.
     ErrorConfirmation,
     /// The independent replay of the counterexample a search reports.

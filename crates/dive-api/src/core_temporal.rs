@@ -27,6 +27,7 @@ use crate::core_native_values::NativeValues;
 
 mod initial_note;
 mod label_error;
+mod work;
 
 /// The completed-level schedule and which properties it searches. `None`
 /// selects a final check only.
@@ -809,11 +810,7 @@ fn check_configured_inner(
             &state_atoms,
         ) {
             Ok(note) => note,
-            Err(verdict) => {
-                return CoreOutcome::TemporalFailure(Box::new(crate::temporal::core_capture_stop(
-                    verdict, &safety, false, started, checks,
-                )));
-            }
+            Err(message) => return internal(&message, options, ir),
         };
         drop(state_atoms);
         drop(atoms);
@@ -912,7 +909,24 @@ fn check_configured_inner(
                 ir,
             );
         };
-        let checks = graph_check.periodic_checks();
+        safety.verdict = Verdict::Success;
+        // The word is confirmed before the search for a note, so that a limit
+        // reached during that search leaves the result.
+        let report = match crate::temporal::core_bad_prefix_report(
+            ir,
+            config,
+            options,
+            property.clone(),
+            prefix_states,
+            safety,
+            stats,
+            graph_check.periodic_checks(),
+            started,
+            None,
+        ) {
+            Ok(report) => report,
+            failed => return report_outcome(failed, options, ir),
+        };
         let state_atoms: Vec<_> = graph_check.native_predicates().collect();
         let note = match initial_note::find(
             &model,
@@ -926,32 +940,9 @@ fn check_configured_inner(
             &state_atoms,
         ) {
             Ok(note) => note,
-            Err(verdict) => return stop(verdict, &safety),
+            Err(message) => return internal(&message, options, ir),
         };
-        drop(state_atoms);
-        drop(atoms);
-        drop(values);
-        drop(graph);
-        drop(plan);
-        drop(store);
-        safety.verdict = Verdict::Success;
-        return report_outcome(
-            crate::temporal::core_bad_prefix_report(
-                ir,
-                config,
-                options,
-                property,
-                prefix_states,
-                safety,
-                stats,
-                checks,
-                started,
-                None,
-            )
-            .map(|report| report.with_initial_property_error(note)),
-            options,
-            ir,
-        );
+        return report_outcome(Ok(report.with_initial_property_error(note)), options, ir);
     }
     if let Some(error) = source_error {
         safety.verdict = error.clone();

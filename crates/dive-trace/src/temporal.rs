@@ -22,7 +22,7 @@ mod prefix;
 pub mod shift;
 mod truth;
 pub(crate) use prefix::demands;
-pub use prefix::{PartValues, TemporalRole, refutes_prefix};
+pub use prefix::{PartValues, TemporalRole, refutes_prefix, refutes_prefix_despite_errors};
 use truth::Truth;
 
 /// Why temporal evaluation cannot establish a truth value.

@@ -4,18 +4,23 @@
 use std::sync::Arc;
 
 use dive_eval::next::StateVals;
-use dive_eval::{ErrorClass, EvalError};
+use dive_eval::{Ec, ErrorClass, EvalError, HostControl};
 use dive_liveness::formula::AtomKind;
 use dive_liveness::plan::{AtomTest, PredicateAtom};
 use dive_model::Model;
-use dive_runtime::budget::EvaluationControl;
+use dive_runtime::budget::{EvaluationControl, HoldPoint};
 use dive_runtime::{CheckResult, ErrorSite, InitialPropertyError, Verdict};
-use dive_trace::temporal::{TemporalError, TemporalRole};
+use dive_trace::temporal::{TemporalError, TemporalRole, refutes_prefix_despite_errors};
 use dive_trace::{ErrorEndpoint, ErrorPlace};
 
-use super::roots_failure;
+use super::work::Work;
 use crate::core_native_graph::{NativeGraph, source_error};
 use crate::core_native_values::NativeValues;
+
+/// The most work of one search for a note: the predicates on the initial states
+/// and the loop steps of evaluating them. The result is already found, so this
+/// is a fraction of a second.
+const MAX_WORK: u64 = 100_000;
 
 /// What the report is about, so that the note does not repeat it.
 #[derive(Default)]
@@ -69,8 +74,8 @@ pub(super) fn add(
             result.initial_property_error = Some(error);
         }
         Ok(None) => {}
-        Err(verdict) => {
-            result.verdict = verdict;
+        Err(message) => {
+            result.verdict = Verdict::InternalError { message };
             result.counterexample = None;
         }
     }
@@ -78,8 +83,16 @@ pub(super) fn add(
 
 /// The note, when a temporal property needs a part that fails on an initial
 /// state that the search reached, or on `first`, and the report is not about
-/// that. The note names the property or the fairness condition, the part, its error
+/// that. A property that is false there whatever the part is gets no note.
+/// The note names the property or the fairness condition, the part, its error
 /// and the state.
+///
+/// The result is found already, so the search for a note never ends the run:
+/// past [`MAX_WORK`], or at a limit of the run, there is no note. When only
+/// the value of the whole property is open then, the note stands.
+///
+/// # Errors
+/// The description of an inconsistency in dive.
 pub(super) fn find(
     model: &Model,
     reported: &Reported<'_>,
@@ -87,87 +100,168 @@ pub(super) fn find(
     control: &Arc<EvaluationControl>,
     (graph, values): (&NativeGraph, &mut NativeValues<'_>),
     atoms: &[&PredicateAtom],
-) -> Result<Option<InitialPropertyError>, Verdict> {
-    let names = model.implied_temporal_action_names();
-    let name = |i: usize| names.get(i).unwrap_or(&model.implied_temporals[i].name);
-    let asks = |i: usize| {
-        reported.property.is_none_or(|reported| {
-            name(i) != reported && model.implied_temporals[i].name != reported
-        })
+) -> Result<Option<InitialPropertyError>, String> {
+    let mut search = Search {
+        model,
+        property: reported.property,
+        known: None,
+        atoms,
+        work: Work::new(control, MAX_WORK),
     };
-    if !(0..model.implied_temporals.len()).any(asks) {
+    if !(0..model.implied_temporals.len()).any(|i| search.asks(i)) {
         return Ok(None);
     }
-    let _scope = control
-        .enter(&model.evaluator)
-        .map_err(|error| Verdict::InternalError {
-            message: format!("could not control the initial temporal states: {error}"),
-        })?;
-    let place =
-        |error: &EvalError| ErrorEndpoint::from_error(&model.ir, error, ErrorPlace::TemporalState);
-    let known = reported
+    search.known = reported
         .error
-        .and_then(|error| Some((error.ec(), place(error)?)));
-    let look = |state: &StateVals| -> Result<Option<InitialPropertyError>, Verdict> {
-        let failed = |error: &EvalError| roots_failure(control, error);
-        model
-            .evaluator
-            .poll_host_control()
-            .map_err(|error| failed(&error))?;
+        .and_then(|error| Some((error.ec(), search.place(error)?)));
+    control.release_held_time(HoldPoint::InitialNote);
+    let _scope = model
+        .evaluator
+        .host_control(Some(search.work.clone()))
+        .map_err(|error| format!("could not control the initial temporal states: {error}"))?;
+    model.evaluator.restart_work_count();
+    match search.states((graph, values), first, control) {
+        Ok(note) => Ok(note),
+        Err(End::Limit) => Ok(None),
+        Err(End::Bug(message)) => Err(format!("the initial temporal states failed: {message}")),
+    }
+}
+
+struct Search<'a> {
+    model: &'a Model,
+    /// The property the report finds false.
+    property: Option<&'a str>,
+    /// The error the report is about.
+    known: Option<(Ec, ErrorEndpoint)>,
+    atoms: &'a [&'a PredicateAtom],
+    work: Arc<Work>,
+}
+
+impl Search<'_> {
+    /// Whether the report is not about the property with the temporal part `i`.
+    fn asks(&self, i: usize) -> bool {
+        self.property.is_none_or(|reported| {
+            let own = &self.model.implied_temporals[i].name;
+            let names = self.model.implied_temporal_action_names();
+            names.get(i).unwrap_or(own) != reported && own != reported
+        })
+    }
+
+    fn place(&self, error: &EvalError) -> Option<ErrorEndpoint> {
+        ErrorEndpoint::from_error(&self.model.ir, error, ErrorPlace::TemporalState)
+    }
+
+    /// The first note on an initial state of the graph, or on `first`.
+    fn states(
+        &self,
+        (graph, values): (&NativeGraph, &mut NativeValues<'_>),
+        first: Option<StateVals>,
+        control: &EvaluationControl,
+    ) -> Result<Option<InitialPropertyError>, End> {
+        let input = graph.input();
+        for &root in input.roots {
+            let Some(&row) = input.representatives.get(root) else {
+                continue;
+            };
+            let state = values
+                .read_retained_prefix(graph, row as usize, control)
+                .map_err(|error| match source_error(error) {
+                    Verdict::InternalError { message } => End::Bug(message),
+                    _ => End::Limit,
+                })?;
+            if let Some(note) = self.state(&state)? {
+                return Ok(Some(note));
+            }
+        }
+        first.map_or(Ok(None), |state| self.state(&state))
+    }
+
+    fn state(&self, state: &StateVals) -> Result<Option<InitialPropertyError>, End> {
         let here = dive_eval::St::state(state.clone());
-        for atom in atoms {
+        for atom in self.atoms {
             if atom.kind != AtomKind::State || matches!(atom.test, AtomTest::Nonstuttering { .. }) {
                 continue;
             }
-            let error = match atom.evaluate(model, &here) {
-                Err(error) if error.is_of_specification() => error,
-                Err(error)
-                    if !matches!(error.class(), ErrorClass::Eval | ErrorClass::Unsupported) =>
-                {
-                    return Err(failed(&error));
-                }
-                _ => continue,
-            };
-            let Some(endpoint) = place(&error) else {
+            self.work.add(1);
+            if self.work.passed() || self.work.check().is_err() {
+                return Err(End::Limit);
+            }
+            let Err(error) = atom.evaluate(self.model, &here) else {
                 continue;
             };
-            if known
-                .as_ref()
-                .is_some_and(|(ec, at)| *ec == error.ec() && *at == endpoint)
-            {
+            match error.class() {
+                ErrorClass::Eval if error.is_of_specification() => {}
+                ErrorClass::Eval | ErrorClass::Unsupported | ErrorClass::ResourceLimit => continue,
+                ErrorClass::Interrupted => return Err(End::Limit),
+                ErrorClass::Bug => return Err(End::Bug(error.to_string())),
+            }
+            let Some(endpoint) = self.place(&error) else {
+                continue;
+            };
+            if self.known == Some((error.ec(), endpoint.clone())) {
                 continue;
             }
-            let role = match dive_trace::temporal_error_role(
-                model,
-                std::slice::from_ref(state),
-                error.ec().name(),
-                &endpoint,
-                &asks,
-            ) {
-                Ok(Some(role)) => role,
-                Err(TemporalError::Interrupted(error)) => return Err(failed(&error)),
-                Err(TemporalError::Fault(message)) => {
-                    return Err(Verdict::InternalError { message });
-                }
-                Ok(None) | Err(_) => continue,
-            };
-            return Ok(Some(described(model, atom, state, &error, role)));
+            if let Some(role) = self.role(state, &error, &endpoint)? {
+                return Ok(Some(described(self.model, atom, state, &error, role)));
+            }
         }
         Ok(None)
-    };
-    let input = graph.input();
-    for &root in input.roots {
-        let Some(&row) = input.representatives.get(root) else {
-            continue;
-        };
-        let state = values
-            .read_retained_prefix(graph, row as usize, control)
-            .map_err(source_error)?;
-        if let Some(note) = look(&state)? {
-            return Ok(Some(note));
+    }
+
+    /// The property or the fairness condition that needs the part with `error`
+    /// on `state`. Where the work ends before it is known whether the property
+    /// is false anyway, it is taken to need the part.
+    fn role(
+        &self,
+        state: &StateVals,
+        error: &EvalError,
+        endpoint: &ErrorEndpoint,
+    ) -> Result<Option<TemporalRole>, End> {
+        let states = std::slice::from_ref(state);
+        // The parts of properties that another conjunct makes false here.
+        let mut refuted = Vec::new();
+        loop {
+            let role = match dive_trace::temporal_error_role(
+                self.model,
+                states,
+                error.ec().name(),
+                endpoint,
+                &|i| self.asks(i) && !refuted.contains(&i),
+            ) {
+                Ok(role) => role,
+                Err(TemporalError::Interrupted(_)) => return Err(End::Limit),
+                Err(TemporalError::Fault(message)) => return Err(End::Bug(message)),
+                Err(_) => None,
+            };
+            let Some(TemporalRole::Property(i)) = role else {
+                return Ok(role);
+            };
+            match false_anyway(self.model, i, states) {
+                Ok(true) => refuted.push(i),
+                Err(TemporalError::Fault(message)) => return Err(End::Bug(message)),
+                Ok(false) | Err(_) => return Ok(role),
+            }
         }
     }
-    first.map_or(Ok(None), |state| look(&state))
+}
+
+/// Why the search for a note ended early.
+enum End {
+    /// Its work passed the bound, or the run is at a limit or canceled.
+    Limit,
+    /// An inconsistency in dive.
+    Bug(String),
+}
+
+/// Whether the configured property with the temporal part `i` is false after
+/// `states`, whatever its parts without a value are.
+fn false_anyway(model: &Model, i: usize, states: &[StateVals]) -> Result<bool, TemporalError> {
+    let name = model.implied_temporal_action_names().get(i);
+    let mut all = model.configured_properties.iter();
+    all.find(|property| Some(&property.name) == name)
+        .map_or(Ok(false), |property| {
+            refutes_prefix_despite_errors(model, &property.pred, states)
+        })
 }
 
 /// The error of `atom` on `state`, which `role` needs, and its note.
