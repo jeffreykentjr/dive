@@ -268,6 +268,10 @@ fn validate_word(
         witnesses: Vec::new(),
         draws: Vec::new(),
     };
+    // The strings that the search made in its states are new to this model.
+    if let Some(own) = trace.with_strings_of(&model) {
+        trace = own;
+    }
     let mut report = dive_trace::validate_controlled(&model, &trace, control.clone())
         .map_err(|error| interrupted(&control, error))?;
     // A VIEW that drops the common prefix of a function of sequences closes
@@ -328,7 +332,7 @@ pub(crate) fn validate_bad_prefix(
     validation_checkpoint(&control).map_err(|error| interrupted(&control, error))?;
     let model =
         bind_controlled(ir, config, options, &control).map_err(validation_binding_failure)?;
-    let trace = Trace {
+    let mut trace = Trace {
         states: states.to_vec(),
         labels: vec![None; states.len()],
         ending: Ending::BadPrefix(property.to_owned()),
@@ -343,6 +347,10 @@ pub(crate) fn validate_bad_prefix(
         witnesses: Vec::new(),
         draws: Vec::new(),
     };
+    // The strings that the search made in its states are new to this model.
+    if let Some(own) = trace.with_strings_of(&model) {
+        trace = own;
+    }
     let report = dive_trace::validate_controlled(&model, &trace, control.clone())
         .map_err(|error| interrupted(&control, error))?;
     if report.validation != Validation::Valid {
