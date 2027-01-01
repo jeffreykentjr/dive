@@ -140,6 +140,82 @@ pub(crate) fn evaluate_lasso_in(
     closing: Option<&State>,
     cycle: Option<LoopProof<'_>>,
 ) -> Result<Vec<bool>, TemporalError> {
+    let missing = Missing::default();
+    lasso(
+        model,
+        formula,
+        (states, back_to),
+        (closing, cycle),
+        &missing,
+    )
+}
+
+/// The truth of a formula at the start of a word, and the error of a part of it
+/// that the truth does not depend on.
+pub(crate) type Decided = (bool, Option<dive_eval::EvalError>);
+
+/// [`evaluate_lasso_in`] at the first position. Where a part of the formula
+/// raises an error of the specification, the answer is the value that the
+/// formula has whatever that part is: `~([]<>(x = 0) \/ []<>(1 \div x = 0))` is
+/// false on a word with `x = 0` forever. Each part without a value counts as
+/// true and then as false wherever it is met, negated where the formula negates
+/// it, which bounds the truth of the whole from above and from below.
+///
+/// # Errors
+/// As [`evaluate_lasso`], also when the formula depends on a part without a
+/// value.
+pub(crate) fn decide_lasso(
+    model: &Model,
+    formula: &Pred,
+    (states, back_to): (&[State], usize),
+    (closing, cycle): (Option<&State>, Option<LoopProof<'_>>),
+) -> Result<Decided, TemporalError> {
+    let first = |missing: &Missing| {
+        lasso(model, formula, (states, back_to), (closing, cycle), missing)?
+            .first()
+            .copied()
+            .ok_or_else(|| TemporalError::bug("an empty temporal truth vector"))
+    };
+    let strict = Missing::default();
+    let refusal = match first(&strict) {
+        Ok(truth) => return Ok((truth, None)),
+        Err(error @ TemporalError::Unsupported(_)) => error,
+        Err(error) => return Err(error),
+    };
+    let Some(error) = strict.error.into_inner() else {
+        return Err(refusal);
+    };
+    for bound in [true, false] {
+        let missing = Missing {
+            value: Some(bound),
+            ..Missing::default()
+        };
+        match first(&missing) {
+            Ok(truth) if truth != bound => return Ok((truth, Some(error))),
+            Ok(_) | Err(TemporalError::Unsupported(_)) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(refusal)
+}
+
+/// What a part of a formula is where the specification gives it no value.
+#[derive(Default)]
+struct Missing {
+    /// The value of such a part, where the formula does not negate it. `None`
+    /// makes it an error.
+    value: Option<bool>,
+    /// The first error of such a part.
+    error: RefCell<Option<dive_eval::EvalError>>,
+}
+
+fn lasso(
+    model: &Model,
+    formula: &Pred,
+    (states, back_to): (&[State], usize),
+    (closing, cycle): (Option<&State>, Option<LoopProof<'_>>),
+    missing: &Missing,
+) -> Result<Vec<bool>, TemporalError> {
     model
         .evaluator
         .validate_model_context(&model.ir, &model.names)
@@ -191,6 +267,8 @@ pub(crate) fn evaluate_lasso_in(
         levels: WalkMemo::default(),
         contexts: WalkMemo::default(),
         fault: None,
+        missing: Some(missing),
+        negated: false,
     };
     let truth = cx
         .eval(formula.expr, &formula.scope, 0)
@@ -245,6 +323,8 @@ pub(crate) fn check_periodic_context(model: &Model, pred: &Pred) -> Result<(), T
         levels: WalkMemo::default(),
         contexts: WalkMemo::default(),
         fault: None,
+        missing: None,
+        negated: false,
     }
     .check_atom_context(pred.expr, &pred.scope)
 }
@@ -428,6 +508,10 @@ struct Word<'a> {
     contexts: WalkMemo<()>,
     /// The error a claim places in the last position, for [`demands`].
     fault: Option<prefix::Fault<'a>>,
+    /// What a part without a value is on a lasso.
+    missing: Option<&'a Missing>,
+    /// Whether the formula negates the part under evaluation.
+    negated: bool,
 }
 
 impl Word<'_> {
@@ -448,6 +532,29 @@ impl Word<'_> {
         if let Some(fault) = &self.fault {
             fault.note(error);
         }
+    }
+
+    /// The value to take for a part that raises `error`, if any.
+    fn missing(&self, error: &dive_eval::EvalError) -> Option<bool> {
+        let missing = self.missing.filter(|_| error.is_of_specification())?;
+        missing
+            .error
+            .borrow_mut()
+            .get_or_insert_with(|| error.clone());
+        missing.value.map(|value| value != self.negated)
+    }
+
+    /// The value of a part at a place where the formula negates it.
+    fn negation_of(
+        &mut self,
+        expr: ExprId,
+        scope: &Scope,
+        depth: usize,
+    ) -> Result<Truth, TemporalError> {
+        self.negated = !self.negated;
+        let truth = self.eval(expr, scope, depth);
+        self.negated = !self.negated;
+        truth
     }
 
     fn charge(&mut self, units: usize) -> Result<(), TemporalError> {
@@ -620,24 +727,37 @@ impl Word<'_> {
                 Ok(values.future(n, self.back_to, matches!(node.expr, Expr::Always(_))))
             }
             Expr::Not(e) => {
-                let values = self.eval(*e, scope, child)?;
+                let values = self.negation_of(*e, scope, child)?;
                 self.charge(words)?;
                 Ok(values.invert())
             }
-            Expr::Implies(a, b) | Expr::Equiv(a, b) | Expr::LeadsTo(a, b) => {
-                let a = self.eval(*a, scope, child)?;
+            Expr::Implies(a, b) | Expr::LeadsTo(a, b) => {
+                let a = self.negation_of(*a, scope, child)?;
                 let b = self.eval(*b, scope, child)?;
                 self.charge(words)?;
-                match node.expr {
-                    Expr::LeadsTo(..) => {
-                        self.charge(2 * words)?;
-                        let eventual = b.future(n, self.back_to, false);
-                        Ok(a.combine(&eventual, |l, r| !l | r)
-                            .future(n, self.back_to, true))
-                    }
-                    Expr::Equiv(..) => Ok(a.combine(&b, |l, r| !(l ^ r))),
-                    _ => Ok(a.combine(&b, |l, r| !l | r)),
+                if matches!(node.expr, Expr::Implies(..)) {
+                    return Ok(a.combine(&b, |l, r| !l | r));
                 }
+                self.charge(2 * words)?;
+                let eventual = b.future(n, self.back_to, false);
+                Ok(a.combine(&eventual, |l, r| !l | r)
+                    .future(n, self.back_to, true))
+            }
+            Expr::Equiv(a, b) => {
+                let left = self.eval(*a, scope, child)?;
+                let right = self.eval(*b, scope, child)?;
+                self.charge(words)?;
+                if self.missing.is_none_or(|missing| missing.value.is_none()) {
+                    return Ok(left.combine(&right, |l, r| !(l ^ r)));
+                }
+                let forth = self
+                    .negation_of(*a, scope, child)?
+                    .combine(&right, |l, r| !l | r);
+                let back = self
+                    .negation_of(*b, scope, child)?
+                    .combine(&left, |l, r| !l | r);
+                self.charge(words)?;
+                Ok(forth.combine(&back, |l, r| l & r))
             }
             Expr::Junction { kind, items, .. } => {
                 let and = *kind == JunctionKind::And;
@@ -679,7 +799,16 @@ impl Word<'_> {
                 let yes = self.eval(*then, scope, child)?;
                 let no = self.eval(*other, scope, child)?;
                 self.charge(words)?;
-                Ok(guards.select(&yes, &no))
+                if self.missing.is_none_or(|missing| missing.value.is_none()) {
+                    return Ok(guards.select(&yes, &no));
+                }
+                let otherwise = self
+                    .negation_of(*cond, scope, child)?
+                    .combine(&no, |l, r| !l & r);
+                self.charge(words)?;
+                Ok(guards
+                    .combine(&yes, |l, r| l & r)
+                    .combine(&otherwise, |l, r| l | r))
             }
             Expr::Apply {
                 callee: OpRef::Def(d),
@@ -886,11 +1015,20 @@ impl Word<'_> {
                     } else {
                         Err(error)
                     }
-                })
-                .map_err(|e: dive_eval::EvalError| {
-                    self.note(&e);
-                    TemporalError::evaluation(e, &format!("temporal subscript at position {i}: "))
-                })?;
+                });
+                let same = match same {
+                    Ok(same) => same,
+                    Err(error) => {
+                        if let Some(value) = self.missing(&error) {
+                            recording = None;
+                            out.push(value);
+                            continue;
+                        }
+                        self.note(&error);
+                        let place = format!("temporal subscript at position {i}: ");
+                        return Err(TemporalError::evaluation(error, &place));
+                    }
+                };
                 if let Some(cycle) = self.cycle {
                     cycle.stutters(self.model, i, scope, sub, same)?;
                 }
@@ -925,6 +1063,9 @@ impl Word<'_> {
                 v.kind_name()
             ))),
             Err(e) => {
+                if let Some(value) = self.missing(&e) {
+                    return Ok(value);
+                }
                 self.note(&e);
                 Err(TemporalError::evaluation(
                     e,
@@ -956,6 +1097,10 @@ impl Word<'_> {
                     )));
                 }
                 Err(e) => {
+                    if let Some(value) = self.missing(&e) {
+                        out.push(value);
+                        continue;
+                    }
                     self.note(&e);
                     return Err(TemporalError::evaluation(
                         e,

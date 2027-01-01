@@ -1710,7 +1710,7 @@ impl<'a> Run<'a> {
         // a later one can still show that the trace is wrong.
         let mut undecided = None;
         for p in &self.model.temporals {
-            let truth = self.temporal_truth(&p.pred, trace, back, view);
+            let truth = self.temporal_truth(p, trace, back, view);
             match decided(truth, &mut undecided)? {
                 Some(true) => self.passed += 1,
                 Some(false) => {
@@ -1730,7 +1730,7 @@ impl<'a> Run<'a> {
             if trace.unevaluated.contains(&p.name) {
                 continue;
             }
-            let truth = self.temporal_truth(&p.pred, trace, back, view);
+            let truth = self.temporal_truth(p, trace, back, view);
             let Some(holds) = decided(truth, &mut undecided)? else {
                 continue;
             };
@@ -1769,7 +1769,7 @@ impl<'a> Run<'a> {
             let truth = if self.control.is_some() {
                 None
             } else {
-                decided(self.temporal_truth(&p.pred, trace, back, view), &mut None)?
+                decided(self.temporal_truth(p, trace, back, view), &mut None)?
             };
             let name = &p.name;
             self.notes.insert(match truth {
@@ -1791,7 +1791,19 @@ impl<'a> Run<'a> {
     /// above; the named claim must be false on every infinite extension.
     fn bad_prefix(&mut self, index: usize, trace: &Trace, last: usize) -> Result<(), Stop> {
         let claim = &self.model.property_claims()[index];
-        match crate::temporal::refutes_prefix(self.model, &claim.pred, &trace.states) {
+        let (model, states) = (self.model, &trace.states);
+        let mut refuted = crate::temporal::refutes_prefix(model, &claim.pred, states);
+        if matches!(refuted, Err(crate::temporal::TemporalError::Unsupported(_)))
+            && let Ok(true) =
+                crate::temporal::refutes_prefix_despite_errors(model, &claim.pred, states)
+        {
+            self.notes.insert(format!(
+                "A part of {} cannot be evaluated on this behavior. Whatever its value, {} is false on every continuation.",
+                claim.name, claim.name
+            ));
+            refuted = Ok(true);
+        }
+        match refuted {
             Ok(true) => {
                 self.passed += 1;
                 Ok(())
@@ -1809,8 +1821,8 @@ impl<'a> Run<'a> {
     }
 
     fn temporal_truth(
-        &self,
-        pred: &Pred,
+        &mut self,
+        property: &dive_model::Named,
         trace: &Trace,
         back: usize,
         view: Option<(&State, crate::temporal::LoopProof<'_>)>,
@@ -1826,13 +1838,24 @@ impl<'a> Run<'a> {
             Some((closing, cycle)) => (&trace.states[..], Some(closing), Some(cycle)),
             None => (&trace.states[..], None, None),
         };
-        match crate::temporal::evaluate_lasso_in(self.model, pred, states, back, closing, cycle) {
-            Ok(values) => values
-                .first()
-                .copied()
-                .ok_or_else(|| refused(&EvalError::bug("an empty temporal truth vector"))),
-            Err(error) => Err(Stop::temporal(error, 0, Check::Temporal)),
+        let (model, pred) = (self.model, &property.pred);
+        let (truth, missing) =
+            crate::temporal::decide_lasso(model, pred, (states, back), (closing, cycle))
+                .map_err(|error| Stop::temporal(error, 0, Check::Temporal))?;
+        if let Some(error) = missing {
+            let place = error.origin().map_or_else(
+                || "an unknown position".to_owned(),
+                |origin| model.evaluator.location(origin),
+            );
+            self.notes.insert(format!(
+                "A part of {} cannot be evaluated on this word, at {place}: {}. Whatever its value, {} is {} here.",
+                property.name,
+                error.message(),
+                property.name,
+                if truth { "true" } else { "false" },
+            ));
         }
+        Ok(truth)
     }
 
     fn goal(&self, trace: &Trace, last: usize) -> Result<Goal, Stop> {

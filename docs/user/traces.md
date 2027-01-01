@@ -368,6 +368,11 @@ on the trace as it is. After a time limit this evaluation can take long, as
 temporal property of the configuration that is not in `properties`, and a false
 property in neither list invalidates the trace.
 
+A claim stands when a part of the property has no value on the word but does not
+matter: `~([]<>(n = 0) \/ []<>(1 \div n = 0))` is false where `n` stays 0. A note
+then gives the position of the part. Where the answer depends on the part, the
+validator refuses the trace as `unsupported`.
+
 ### Shifted lassos
 
 Under a `VIEW` that drops the common prefix of a function of sequences (a

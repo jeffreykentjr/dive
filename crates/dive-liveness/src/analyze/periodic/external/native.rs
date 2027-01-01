@@ -91,6 +91,43 @@ impl GraphCheck<'_> {
         self.d.decision.is_some()
     }
 
+    /// Searches every property on the unfinished `graph`, whatever the schedule
+    /// says, for [`Self::finish_native_prefix`]. Whether a word was found: the
+    /// rest of the behavior graph can still have one otherwise.
+    ///
+    /// # Errors
+    /// Existing analysis and original owned resource failures.
+    pub fn search_prefix(
+        &mut self,
+        graph: &capture::CsrCapture<'_>,
+        read: &mut NativeRead<'_>,
+    ) -> Result<bool, AnalysisError> {
+        let _budget = crate::budget::enter(&self.options.budget);
+        let Ok(_registration) = self.control.enter(&self.model.evaluator) else {
+            return Err(AnalysisError::Inconsistent(
+                "another driver owns evaluator control",
+            ));
+        };
+        let mut reader =
+            |row, control: &dive_runtime::budget::EvaluationControl| read(row, control);
+        let word = analyze_native(
+            self.model,
+            &self.plans,
+            usize::MAX,
+            graph,
+            &mut reader,
+            self.limits,
+            self.policy,
+            self.graph_labels,
+            self.view_shift,
+            &mut self.d.stage,
+            &mut self.d.evaluations,
+            &self.control,
+        )?;
+        self.d.decision = word.map(Ok);
+        Ok(self.d.decision.is_some())
+    }
+
     /// Whether a configured property not in `unproved`, without behavior
     /// fairness, has a violation tableau that a finite prefix can complete: a
     /// node that accepts every continuation, reached with no cycle condition

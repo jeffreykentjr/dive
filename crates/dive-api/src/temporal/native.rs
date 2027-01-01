@@ -201,7 +201,7 @@ impl ValidatedNativePrefix {
 /// capture stopped at the first completed source, so exploration is unfinished.
 #[derive(Clone, Debug)]
 pub struct ValidatedBadPrefix {
-    property: String,
+    pub(super) property: String,
     states: Vec<dive_trace::State>,
     safety: Box<CheckResult>,
     counters: dive_runtime::Stats,
@@ -564,6 +564,7 @@ pub(crate) fn core_bad_prefix_report(
             configuration: Some(core_file_configuration()),
             initial_property_error: None,
             unevaluated: Vec::new(),
+            missing_part: None,
         }),
         Err(mut failure) => {
             failure.exploration = Some(Box::new(facts(&safety, counters)));
@@ -724,6 +725,7 @@ pub(crate) fn core_native_report(
             configuration: Some(core_file_configuration()),
             initial_property_error: None,
             unevaluated,
+            missing_part: None,
         }),
         Err(mut failure) => {
             failure.elapsed = started.elapsed();

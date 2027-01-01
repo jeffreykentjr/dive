@@ -392,6 +392,8 @@ fn truths<'a>(
         levels: super::WalkMemo::default(),
         contexts: super::WalkMemo::default(),
         fault,
+        missing: None,
+        negated: false,
     };
     let truth = formulas
         .iter()

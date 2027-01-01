@@ -3347,6 +3347,7 @@ fn temporal_json(doc: &mut Value, report: &crate::temporal::Report, tlc_fingerpr
             })
             .collect();
     }
+    notes.extend(report.missing_part());
     doc["notes"] = json!(notes);
     doc["elapsed_ms"] = json!(u64::try_from(report.elapsed().as_millis()).unwrap_or(u64::MAX));
     if let Some((_, document, back_to)) = temporal_word(report) {
@@ -3488,6 +3489,9 @@ fn temporal_human(
     }
     for open in report.unevaluated() {
         let _ = writeln!(out, "note: {}", open.note);
+    }
+    if let Some(note) = report.missing_part() {
+        let _ = writeln!(out, "note: {note}");
     }
     out
 }

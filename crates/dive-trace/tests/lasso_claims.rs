@@ -176,6 +176,79 @@ fn a_word_without_open_properties_keeps_its_text() {
     assert_eq!(json.to_string(), WRITTEN);
 }
 
+/// A part without a value counts as unknown: the claim stands only where the
+/// property is false whatever the part is, under each operator.
+#[test]
+fn a_claim_stands_when_a_part_without_a_value_does_not_matter() {
+    let claim = |property: &str, claimed: bool| {
+        let source = format!(
+            "---- MODULE Parts ----\nEXTENDS Integers\nVARIABLE x\nInit == x = FALSE\n\
+             Next == x' = ~x\nSpec == Init /\\ [][Next]_x\nE == <<1>>[3] = 1\n\
+             P == {property}\nQ == <>[]x\n====\n"
+        );
+        let m = bound(&source, "SPECIFICATION Spec\nPROPERTY P Q\n");
+        let named = if claimed { vec!["P", "Q"] } else { vec!["Q"] };
+        let doc = word().with_properties(named.into_iter().map(String::from).collect());
+        let report = validate_doc(&m, &doc, &[]).0;
+        let noted = report
+            .notes
+            .iter()
+            .filter(|note| {
+                note.starts_with("A part of P cannot be evaluated on this word, at line ")
+            })
+            .count();
+        (report.validation, noted)
+    };
+    // False whatever `E` is.
+    for property in [
+        "~([]<>x \\/ []<>E)",
+        "<>[]x /\\ []<>E",
+        "[]<>x => <>[](x /\\ x # E) /\\ <>[]x",
+        "[]<>x ~> (<>[]E /\\ <>[]x)",
+        "([]<>E /\\ <>[]x) <=> []<>x",
+        "IF []<>E THEN <>[]x ELSE <>[]~x",
+        "~(IF []<>x THEN <>x ELSE []<>E)",
+        "\\A i \\in 1..2 : ([]<>(i = 1 /\\ E) /\\ <>[]x)",
+        "<>[]x /\\ []<><<E>>_x",
+        "<>[]x /\\ <>[][E]_x",
+    ] {
+        let (stated, noted) = claim(property, true);
+        assert_eq!((stated, noted), (Validation::Valid, 1), "{property}");
+        // Leaving it out claims that it holds.
+        let (omitted, _) = claim(property, false);
+        assert!(
+            matches!(omitted, Validation::Invalid(f) if f.check == Check::Temporal),
+            "{property}"
+        );
+        // Its negation is true, so the claim is wrong.
+        let (negated, _) = claim(&format!("~({property})"), true);
+        assert!(
+            matches!(negated, Validation::Invalid(f) if f.check == Check::Temporal),
+            "{property}"
+        );
+        assert_eq!(claim(&format!("~({property})"), false).0, Validation::Valid);
+    }
+    // The value depends on `E`.
+    for property in [
+        "[]<>E",
+        "~[]<>E",
+        "[]<>x /\\ []<>E",
+        "<>[]x \\/ <>[]E",
+        "[]<>x => []<>E",
+        "x ~> E",
+        "[]<>E <=> []<>E",
+        "[]<>E <=> []<>x",
+        "IF []<>E THEN <>x ELSE <>[]x",
+        "IF []<>x THEN []<>E ELSE <>x",
+    ] {
+        for claimed in [true, false] {
+            let (stated, noted) = claim(property, claimed);
+            assert!(matches!(stated, Validation::Unsupported(_)), "{property}");
+            assert_eq!(noted, 0, "{property}");
+        }
+    }
+}
+
 #[test]
 fn temporal_behavior_conjuncts_must_hold_and_recurring_action_certifies_fairness() {
     let src = SPEC.replace(

@@ -313,11 +313,16 @@ needs it before a state with `n = 1`. dive looks through the states and steps of
 the graph, the closest to an initial state first, and reports the first one
 where a property needs the part. After 1,000,000 steps of evaluation, which
 count the parts it evaluates and the elements they go through, it stops and
-refuses by name (exit 3).
+looks for a violation as below, or refuses by name (exit 3).
+
+A property can be violated whatever the value of the part, as
+`~(<>(n = 0) \/ []<>(1 \div n = 0))` is where `n` starts at 0. When no property
+needs the part, dive reports that violation with its trace (exit 12 or 13), and a
+note gives the position of the part and its error.
 
 dive returns `unsupported` (exit 3) with diagnostic `DIVE-L0033` instead when
-no property needs the value of the part in any of these states, as in
-`(n = 9) => <>P` where `n` starts at 0, when `VIEW` or `SYMMETRY` reduces the
+no property needs the value of the part in any of these states and it finds no
+such violation, as in `(n = 9) => <>P` where `n` starts at 0, when `VIEW` or `SYMMETRY` reduces the
 graph, when the part is not a Boolean, and under `--compat=tlc`.
 The diagnostic names the temporal property and its predicate's source span.
 The evaluator's message can identify a narrower failing expression.

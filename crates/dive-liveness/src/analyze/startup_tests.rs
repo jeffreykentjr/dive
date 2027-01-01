@@ -315,6 +315,7 @@ fn component_choice_requires_three_positive_pairs_in_one_wide_group() -> TestRes
             plan: Plan {
                 formula,
                 atoms: Vec::new(),
+                missing: Vec::new(),
             },
             frozen_prefix: None,
         };

@@ -627,6 +627,9 @@ fn an_undefined_property_ends_a_search_that_cannot_read_it() {
         (format!("{BAD} /\\ <>(x = 0 /\\ U)"), 255),
         (format!("{BAD} /\\ U"), 75),
         (format!("{BAD} /\\ (x = 0 \\/ U)"), 12),
+        // False whatever `U` is.
+        (format!("{BAD} /\\ ~(TRUE \\/ <>U)"), 12),
+        ("~(<>U \\/ TRUE)".to_owned(), 12),
         ("<>U".to_owned(), 255),
         ("[](x # 5) /\\ <>U".to_owned(), 255),
         // `ENABLED` reads `x'` before a value is assigned.
@@ -637,8 +640,8 @@ fn an_undefined_property_ends_a_search_that_cannot_read_it() {
             assert_eq!(ended.tlc, exit, "{property} {compat}: {}", ended.row);
         }
     }
-    // TLC meets `U` in a later state, or drops it.
-    for property in ["(x = 1 => <>U)", "[]<>U", "~(TRUE \\/ <>U)"] {
+    // TLC meets `U` in a later state.
+    for property in ["(x = 1 => <>U)", "[]<>U"] {
         let ended = check("", &format!("{BAD} /\\ {property}"), false);
         assert_eq!(ended.tlc, 3, "{property}: {}", ended.row);
     }

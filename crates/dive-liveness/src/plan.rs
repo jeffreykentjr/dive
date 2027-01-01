@@ -69,6 +69,12 @@ impl AtomError {
         }
     }
 
+    pub(crate) fn error(&self) -> &EvalError {
+        match self {
+            Self::Core(error) | Self::NonBoolean(error) => error,
+        }
+    }
+
     pub(crate) fn into_error(self) -> EvalError {
         match self {
             Self::Core(error) | Self::NonBoolean(error) => error,
@@ -176,6 +182,8 @@ pub struct Plan {
     /// Pure predicates in deterministic encounter order. No atom is evaluated
     /// while lowering, except constant-level boolean expressions.
     pub atoms: Vec<PredicateAtom>,
+    /// What each atom is where it has no value, or empty: an error.
+    pub(crate) missing: Vec<Missing>,
 }
 
 /// A source expression with its retained span and display location.
@@ -293,6 +301,8 @@ impl std::error::Error for PlanningError {}
 
 mod blocker;
 mod memo;
+mod missing;
+pub(crate) use missing::Missing;
 
 struct Lower<'a> {
     memo: memo::Memo<'a>,
@@ -2429,6 +2439,7 @@ fn lower_role(
     Ok(Plan {
         formula,
         atoms: cx.atoms,
+        missing: Vec::new(),
     })
 }
 
@@ -2531,6 +2542,7 @@ pub fn lower_violation(
     Ok(Plan {
         formula,
         atoms: cx.atoms,
+        missing: Vec::new(),
     })
 }
 
@@ -2624,7 +2636,9 @@ fn lower_frozen_claims(
             Ok(Plan {
                 formula,
                 atoms: claim.atoms,
-            })
+                missing: Vec::new(),
+            }
+            .with_unread(cx.atoms.len()))
         })
         .collect::<Result<Vec<_>, PlanningError>>()?;
     Ok((plans, frozen))
