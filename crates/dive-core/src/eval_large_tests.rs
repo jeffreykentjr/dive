@@ -85,7 +85,6 @@ impl Plans {
         let step = rule.map_or(Step::Is(Kind::Int), |rule| Step::Of(rule, parts.into()));
         let source = crate::certain::Source {
             e: dive_ir::ExprId(root),
-            impure: false,
             passes_on: dive_ir::certain::PassesOn::No,
         };
         self.code.certain.keep(root, source, false, step);

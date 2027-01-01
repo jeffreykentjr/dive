@@ -243,10 +243,37 @@ pub(crate) fn is_open(error: &EvalError) -> bool {
                 .starts_with("undecided-unspecified-dependence: "))
 }
 
-/// The refusal of `op` when it has an effect and an operand before it is open:
-/// TLC may not reach it. Core refuses the same.
+thread_local! {
+    static OPEN_BRANCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Runs `work` on a part that TLC reaches only under some readings: an effect
+/// in it is refused ([`surely_reached`]).
+pub(crate) fn in_open_branch<T>(work: impl FnOnce() -> T) -> T {
+    OPEN_BRANCHES.with(|n| n.set(n.get() + 1));
+    let result = work();
+    OPEN_BRANCHES.with(|n| n.set(n.get() - 1));
+    result
+}
+
+const EFFECT_IN_OPEN_BRANCH: &str = "effect-in-unspecified-branch: ";
+
+/// Whether `error` is the refusal of an effect [in such a part](in_open_branch).
+pub(crate) fn is_effect_in_open_branch(error: &EvalError) -> bool {
+    error.message().starts_with(EFFECT_IN_OPEN_BRANCH)
+}
+
+/// The refusal of `op` when it has an effect and TLC may not reach it, as an
+/// operand before it is open, or may have reached it already, as the run is one
+/// under a reading. Core refuses the same.
 pub(crate) fn surely_reached(op: dive_ir::StdOp) -> Result<()> {
-    if op.acts() && dive_value::readings::PassedOver::active() {
+    if op.impure() && OPEN_BRANCHES.with(std::cell::Cell::get) > 0 {
+        return Err(EvalError::unsupported(format!(
+            "{EFFECT_IN_OPEN_BRANCH}{} in a branch of an IF whose condition TLA+ leaves unspecified",
+            op.qualified_name()
+        )));
+    }
+    if op.acts() && (dive_value::readings::PassedOver::active() || reading_active()) {
         return Err(undecided(&format!("whether {} is reached", op.qualified_name())).failing());
     }
     Ok(())
@@ -1658,6 +1685,17 @@ pub(crate) fn reading_equals(v: &Value) -> Vec<Value> {
         .flatten()
         .filter(|x| !same(x, v))
         .collect()
+}
+
+/// `v`, or the Boolean that the current reading makes equal to it, as it does
+/// with `"a"` where `"a" = TRUE` holds.
+pub(crate) fn as_boolean(v: Value) -> Value {
+    if matches!(v, Value::Bool(_)) || !reading_active() {
+        return v;
+    }
+    let equal = reading_equals(&v);
+    let boolean = equal.into_iter().find(|x| matches!(x, Value::Bool(_)));
+    boolean.unwrap_or(v)
 }
 
 /// Under the current reading, every way of choosing one member of each

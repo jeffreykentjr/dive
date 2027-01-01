@@ -1044,6 +1044,7 @@ impl Core {
             } => {
                 let d = self.ir.def(*def);
                 if let Some(s) = d.std {
+                    crate::eq3::surely_reached(s)?;
                     let args: Vec<StdArg> = vals.iter().cloned().map(StdArg::V).collect();
                     return self
                         .call_value_op(env, st, s, &args, e)
@@ -1087,6 +1088,7 @@ impl Core {
                 self.force_fcn(r)
             }
             OpVal::Std(s) => {
+                crate::eq3::surely_reached(*s)?;
                 let args: Vec<StdArg> = vals.iter().cloned().map(StdArg::V).collect();
                 self.call_value_op(env, st, *s, &args, e)
                     .map_err(|err| self.wrap_override(*s, err))

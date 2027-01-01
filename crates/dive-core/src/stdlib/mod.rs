@@ -195,10 +195,16 @@ fn reading_guard(m: &Machine, op: StdOp, args: &[Handle]) -> Result<(), Error> {
                 .iter()
                 .any(|&a| crate::eq3::identified_inside(&m.heap, a)))
     {
-        return Err(crate::eq3::undecided(&format!(
+        let refusal = crate::eq3::undecided(&format!(
             "{} under an assumed identification of values",
             op.qualified_name()
-        )));
+        ));
+        // The reading says nothing past an effect.
+        return Err(if op.acts() {
+            refusal.failing()
+        } else {
+            refusal
+        });
     }
     Ok(())
 }

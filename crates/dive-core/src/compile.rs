@@ -5123,10 +5123,8 @@ impl Compiler<'_> {
     fn keep_form(&mut self, e: ExprId, p: P, level: &Operands) {
         use crate::certain::Step;
         let form = dive_ir::certain::form(self.ir, &Configured(self), e);
-        let effects = self.ir.node(e).effects;
         let source = crate::certain::Source {
             e,
-            impure: effects.intersects(dive_ir::Effects::IMPURE),
             passes_on: dive_ir::certain::passes_on(self.ir, &Configured(self), e),
         };
         // Another expression already became this node, as the argument did

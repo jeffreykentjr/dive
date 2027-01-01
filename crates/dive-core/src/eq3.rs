@@ -1679,6 +1679,19 @@ pub(crate) fn reading_integer(heap: &Heap, h: Handle) -> Option<Handle> {
     })
 }
 
+/// The Boolean that `h` is under the current reading, as `"a"` is where
+/// `"a" = TRUE` holds.
+pub(crate) fn reading_boolean(heap: &Heap, h: Handle) -> Option<bool> {
+    h.as_bool().or_else(|| {
+        READING.with(|r| {
+            let r = r.borrow();
+            let mut classes = r.as_ref()?.classes.iter();
+            let class = classes.find(|class| class.iter().any(|&x| heap.same(x, h)))?;
+            class.iter().find_map(|x| x.as_bool())
+        })
+    })
+}
+
 /// The most ways [`representatives`] lists: an operator call under a
 /// reading runs once for each.
 const CHOICE_BOUND: usize = 16;

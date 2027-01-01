@@ -197,7 +197,7 @@ fn an_effect_beside_an_open_equality_has_no_value() {
         for expr in [
             format!("(1 = TRUE) \\/ {effect}"),
             format!("(1 # TRUE) => {effect}"),
-            format!("(IF {effect} THEN 1 = TRUE ELSE FALSE) \\/ TRUE"),
+            format!("(IF 1 = TRUE THEN {effect} ELSE FALSE) \\/ TRUE"),
             format!("(Cardinality(IF {effect} THEN {{TRUE, 1}} ELSE {{}}) = 2) \\/ TRUE"),
             format!("\\E y \\in {{1, 2}} : IF y = 1 THEN 1 = TRUE ELSE {effect}"),
         ] {
@@ -209,9 +209,19 @@ fn an_effect_beside_an_open_equality_has_no_value() {
                 );
             }
         }
+        // The effect happened once before the open operand, whichever reading
+        // holds, so another operand decides.
+        let expr = format!("(IF {effect} THEN 1 = TRUE ELSE FALSE) \\/ TRUE");
+        assert_eq!(outcome(&expr, Options::dive()), "TRUE", "{expr}");
         // What stands before the open operand decides.
         let expr = format!("{effect} \\/ 1 = TRUE");
         assert_eq!(outcome(&expr, Options::dive()), "TRUE", "{expr}");
+    }
+    let raised = "TLCSet(1, 0) /\\ ((IF TLCSet(1, TLCGet(1) + 1) THEN 1 = TRUE ELSE FALSE) \\/ TRUE) /\\ TLCGet(1) =";
+    assert_eq!(outcome(&format!("{raised} 1"), Options::dive()), "TRUE");
+    for wrong in [0, 2] {
+        let expr = format!("{raised} {wrong}");
+        assert_eq!(outcome(&expr, Options::dive()), "FALSE", "{expr}");
     }
     // The set is evaluated once and is not one of the open values.
     let counted = "TLCSet(1, 0) /\\ ({TRUE, 1} \\in (IF TLCSet(1, TLCGet(1) + 1) THEN {} ELSE {})) \\in BOOLEAN /\\ TLCGet(1) =";

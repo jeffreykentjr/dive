@@ -1111,20 +1111,24 @@ Rare(s) == IF s \in Nat THEN (IF s = 70 THEN Fails(x) ELSE TRUE) ELSE TRUE";
         }
     }
     // The check and the replay each ask for the proof.
-    for (test, exit) in [
-        (r#"("b" \in SUBSET {1} /\ Rare("b"))"#, 3),
-        (r#"("a" = TRUE /\ (Rare("a") /\ "a" \in 0..2))"#, 3),
-        // A violation of a run that prints is reported without the replay.
-        (
-            r#"((PrintT("p") \/ "a" = 0 \/ "a" \in 0..2) /\ (IF "a" # 1 THEN "a" = 1 ELSE "b" # 0))"#,
-            12,
-        ),
+    for test in [
+        r#"("b" \in SUBSET {1} /\ Rare("b"))"#,
+        r#"("a" = TRUE /\ (Rare("a") /\ "a" \in 0..2))"#,
     ] {
-        for (sign, exit) in [("", exit), ("~", 3)] {
+        for sign in ["", "~"] {
             let inv = format!(r"{sign}({test} /\ x > 5)");
             let exits = initial_replay("under-a-reading", declared, &inv)?;
-            assert_eq!(exits[..2], [Some(exit), Some(3)], "{inv}");
+            assert_eq!(exits[..2], [Some(3), Some(3)], "{inv}");
         }
+    }
+    // `PrintT` is reached once, and the operand beside it is a Boolean under
+    // every reading.
+    let test =
+        r#"((PrintT("p") \/ "a" = 0 \/ "a" \in 0..2) /\ (IF "a" # 1 THEN "a" = 1 ELSE "b" # 0))"#;
+    for (sign, expected) in [("", [Some(12), Some(0)]), ("~", [Some(0), Some(1)])] {
+        let inv = format!(r"{sign}({test} /\ x > 5)");
+        let exits = initial_replay("under-a-reading", declared, &inv)?;
+        assert_eq!(exits[..2], expected, "{inv}");
     }
     // A failure stays one in every expression around it.
     for test in [
@@ -1176,18 +1180,20 @@ fn a_typed_model_value_in_a_domain_stops_only_what_compares_it() -> TestResult {
     Ok(())
 }
 
-/// dive does not know what a reading that leaves an effect out would give.
+/// dive does not know what a reading that leaves an effect out would give. An
+/// effect before the open comparison is left out by none.
 #[test]
-fn an_effect_proves_no_value() -> TestResult {
-    for test in [
-        r#"PrintT("p") /\ "a" # 2"#,
-        r#"("b" = 1) <=> PrintT("p")"#,
-        r#"IF PrintT("p") THEN "a" = 2 ELSE x = 0"#,
+fn an_effect_after_an_open_operand_proves_no_value() -> TestResult {
+    for (test, before) in [
+        (r#"PrintT("p") /\ "a" # 2"#, true),
+        (r#"("b" = 1) <=> PrintT("p")"#, false),
+        (r#"IF PrintT("p") THEN "a" = 2 ELSE x = 0"#, true),
     ] {
-        for sign in ["", "~"] {
+        for (sign, answer) in [("", [Some(0), Some(1)]), ("~", [Some(12), Some(0)])] {
             let inv = format!(r"{sign}(({test}) \/ x = 0)");
             let exits = initial_replay("effect-proves", "", &inv)?;
-            assert_eq!(exits[..2], [Some(3), Some(3)], "{inv}");
+            let expected = if before { answer } else { [Some(3), Some(3)] };
+            assert_eq!(exits[..2], expected, "{inv}");
         }
     }
     Ok(())
@@ -1406,5 +1412,137 @@ fn a_simulation_refuses_a_possible_failure() -> TestResult {
             String::from_utf8_lossy(&output.stdout)
         );
     }
+    Ok(())
+}
+
+/// An effect that is not reached, or is reached once whatever TLA+ leaves
+/// unspecified, takes no answer away (#3045, #3046). A string that a reading
+/// makes TRUE is a Boolean there.
+#[test]
+fn a_formula_with_one_value_keeps_it() -> TestResult {
+    let declared = "Skip(b, c) == b\nfp[k \\in 0..1] == PrintT(k)";
+    for test in [
+        r#"(fp[x] /\ "a" = 1)"#,
+        // `fp` is evaluated once, when the run starts.
+        r#"("a" = 1 /\ fp[x])"#,
+        r#"Skip("a" = 0, PrintT("p"))"#,
+        r#"Skip("a" \in Nat, "b" = 1 \/ PrintT("p"))"#,
+        r#"(IF x = 0 THEN "b" = 5 ELSE PrintT("p"))"#,
+        r#"((x < 1 \/ PrintT("p")) => "b" = 5)"#,
+        r#"(CASE x > 5 -> PrintT("p") [] OTHER -> "b" = 5)"#,
+        r#"(("b" = 5) <=> (x = 0 \/ PrintT("p")))"#,
+        r#"(IF "b" = 5 THEN x = 0 \/ PrintT("p") ELSE TRUE)"#,
+        r#"(PrintT("p") /\ "b" = 5)"#,
+        r#"(IF PrintT("p") THEN "b" = 5 ELSE FALSE)"#,
+        r#"(IF "a" = TRUE THEN "a" ELSE FALSE)"#,
+        r#"(CASE "a" = TRUE -> "a" [] OTHER -> TRUE)"#,
+        r#"("a" = TRUE => "a")"#,
+    ] {
+        for (inv, expected) in [
+            (format!(r"{test} \/ TRUE"), [Some(0), Some(1)]),
+            (format!(r"{test} /\ x > 5"), [Some(12), Some(0)]),
+            (format!(r"~({test} \/ x = 0)"), [Some(12), Some(0)]),
+        ] {
+            let exits = initial_replay("one-value", declared, &inv)?;
+            assert_eq!(exits[..2], expected, "{inv}");
+        }
+    }
+    // The whole is TRUE under both readings.
+    for inv in [
+        r#"CASE "a" = TRUE -> "a" [] OTHER -> TRUE"#,
+        r#""a" = TRUE => "a""#,
+    ] {
+        let exits = initial_replay("one-value", declared, inv)?;
+        assert_eq!(exits[..2], [Some(0), Some(1)], "{inv}");
+    }
+    // Whether the effect is reached depends on the reading.
+    for test in [
+        r#"("b" = 5 /\ PrintT("p"))"#,
+        r#"("b" = 5 \/ PrintT("p"))"#,
+        r#"(IF "b" = 5 THEN PrintT("p") ELSE TRUE)"#,
+        r#"(("b" = 5) <=> PrintT("p"))"#,
+    ] {
+        for inv in [format!(r"{test} \/ TRUE"), format!(r"{test} /\ x > 5")] {
+            let exits = initial_replay("one-value", declared, &inv)?;
+            assert_eq!(exits[0], Some(3), "{inv}");
+        }
+    }
+    Ok(())
+}
+
+/// An effect before an open operand happens once.
+#[test]
+fn a_line_before_an_open_operand_is_printed_once() -> TestResult {
+    let folder =
+        Folder(std::env::temp_dir().join(format!("dive-printed-once-{}", std::process::id())));
+    fs::create_dir_all(&folder.0)?;
+    fs::write(
+        folder.0.join("M.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+    )?;
+    for (inv, exit) in [
+        (r#"(PrintT("line") /\ "b" = 5) \/ TRUE"#, Some(0)),
+        (r#"(PrintT("line") /\ "b" = 5) /\ x > 5"#, Some(12)),
+        (
+            r#"(IF PrintT("line") THEN "b" = 5 ELSE FALSE) \/ TRUE"#,
+            Some(0),
+        ),
+    ] {
+        fs::write(
+            folder.0.join("M.tla"),
+            format!(
+                "---- MODULE M ----\nEXTENDS Integers, TLC\nVARIABLE x\nInit == x = 0\nNext == x' = x\nInv == {inv}\n====\n"
+            ),
+        )?;
+        let output = Command::new(env!("CARGO_BIN_EXE_dive"))
+            .current_dir(&folder.0)
+            .env_remove("DIVE_COMPAT")
+            .args(["check", "M.tla", "--workers", "1"])
+            .output()?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), exit, "{inv}: {text}");
+        let printed = text
+            .lines()
+            .filter(|line| line.trim() == "\"line\"")
+            .count();
+        assert_eq!(printed, 1, "{inv}: {text}");
+    }
+    Ok(())
+}
+
+/// A simulation that builds its successors does not settle a guard as a whole,
+/// so the `\A` itself refuses the possible failure.
+#[test]
+fn a_generated_step_refuses_a_possible_failure_in_a_guard() -> TestResult {
+    let folder =
+        Folder(std::env::temp_dir().join(format!("dive-generated-guard-{}", std::process::id())));
+    fs::create_dir_all(&folder.0)?;
+    fs::write(folder.0.join("M.cfg"), "INIT Init\nNEXT Next\n")?;
+    fs::write(
+        folder.0.join("M.tla"),
+        "---- MODULE M ----\nEXTENDS Integers\nVARIABLE x\nRECURSIVE Last(_, _)\n\
+         Last(k, b) == IF k = 0 THEN b ELSE Last(k - 1, b)\nInit == x = 0\n\
+         Next == x < 2 /\\ (\\A k \\in 1..2 : IF k = 1 THEN Last(2, \"a\" \\in Nat) ELSE x > 5) /\\ x' = x + 1\n====\n",
+    )?;
+    let output = Command::new(env!("CARGO_BIN_EXE_dive"))
+        .current_dir(&folder.0)
+        .env_remove("DIVE_COMPAT")
+        .args([
+            "simulate",
+            "M.tla",
+            "--generate",
+            "--traces",
+            "1",
+            "--depth",
+            "2",
+        ])
+        .output()?;
+    assert_eq!(
+        output.status.code(),
+        Some(3),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
     Ok(())
 }

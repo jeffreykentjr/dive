@@ -36,8 +36,6 @@ struct Entry {
     /// The expressions that became the node, from the innermost: the body of
     /// `F` before the use `F(2)`. One that is a constant part decides.
     sources: Vec<ExprId>,
-    /// Whether one of them has an effect.
-    impure: bool,
     /// Whether each of them passes on what an open operand's error says.
     passes_on: bool,
     step: Step,
@@ -47,7 +45,6 @@ struct Entry {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Source {
     pub(crate) e: ExprId,
-    pub(crate) impure: bool,
     pub(crate) passes_on: PassesOn,
 }
 
@@ -77,12 +74,6 @@ impl Table {
 
     pub(crate) fn has(&self, p: P) -> bool {
         self.entry(p).is_some()
-    }
-
-    /// Whether the node has an effect. One that no source expression became
-    /// counts as one that has.
-    pub(crate) fn impure(&self, p: P) -> bool {
-        self.entry(p).is_none_or(|entry| entry.impure)
     }
 
     /// Whether every source of the node passes on what the error of an open
@@ -125,7 +116,6 @@ impl Table {
             if !entry.sources.contains(&source.e) {
                 entry.sources.push(source.e);
             }
-            entry.impure |= source.impure;
             // The body of the callee is a source of its own.
             entry.passes_on &= source.passes_on != PassesOn::No;
             if !proven {
@@ -139,7 +129,6 @@ impl Table {
     pub(crate) fn keep(&mut self, p: P, source: Source, called: bool, step: Step) {
         let entry = Entry {
             sources: vec![source.e],
-            impure: source.impure,
             passes_on: match source.passes_on {
                 PassesOn::No => false,
                 PassesOn::Yes => true,
