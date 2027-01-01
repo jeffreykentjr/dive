@@ -309,6 +309,43 @@ impl Core {
         Ok(raw.into())
     }
 
+    /// The elements a fold `what` walks: each element of `set` once, in
+    /// normalized order, as in Core. TLC walks a `UNION` it has not evaluated
+    /// member by member and folds an element of two members twice (D-091).
+    /// TLC's order is refused under `--compat=tlc` where it is another one.
+    pub(crate) fn fold_elements(
+        self: &Arc<Self>,
+        set: &dive_value::Set,
+        what: &str,
+    ) -> Result<Arc<[Value]>> {
+        if clean(set) || self.opts.exploration == ExplorationOrder::Value {
+            return self.explore(set);
+        }
+        let normalized = self.explore(set)?;
+        let mut last = None;
+        for x in self.tlc_raw(&Value::Set(set.clone()))? {
+            self.loop_work()?;
+            // Every element is one of the normalized ones. TLC's first visits
+            // are in their order when none goes past the next unvisited one.
+            let Ok(at) = normalized.binary_search_by(|y| y.cmp_with(&x, TLC_ORDER)) else {
+                return Err(EvalError::bug(
+                    "an element outside its set's normalized form",
+                ));
+            };
+            let next = last.map_or(0, |last: usize| last + 1);
+            if at > next {
+                return Err(EvalError::unsupported(format!(
+                    "folding the lazily represented set {} with {what}: TLC visits its elements in another order until it has compared, sized or fingerprinted the same set object",
+                    self.ppr(&Value::Set(set.clone()))
+                )));
+            }
+            if at == next {
+                last = Some(at);
+            }
+        }
+        Ok(normalized)
+    }
+
     /// TLC's `elements()` sequence for a set, duplicates included.
     pub(crate) fn tlc_raw(self: &Arc<Self>, v: &Value) -> Result<Vec<Value>> {
         let Value::Set(s) = v else {

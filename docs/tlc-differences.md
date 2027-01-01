@@ -2319,6 +2319,40 @@ ends in an evaluation error.
 
 ---
 
+## D-091: Folds over a UNION with overlapping members
+
+```tla
+SumSet(UNION {0..2, {0, 2}})
+```
+
+The set is `{0, 1, 2}`, so the sum is 3. TLC gives 5: it does not build the
+union first, and adds 0 and 2 once for each member that holds them.
+
+This happens in `FoldSet`, `SumSet`, `ProductSet`, `ReduceSet`,
+`FoldFunctionOnSet` and `SumFunctionOnSet` over `UNION {...}` or
+`FlattenSet({...})` when members overlap and one of them is an interval such as
+`0..2`, or when the members come from a `SUBSET` or a `kSubset`, as in
+`UNION {q \in SUBSET Nodes : Cardinality(q) = 2}` or `UNION kSubset(2, 1..3)`.
+
+It also happens when the set is made from such a union `U`:
+
+- a part of it, as in `SumSet({i \in U : i > 0})` or `SumSet(U \ {1})`;
+- an extension, as in `SumSet(U \cup {7})` or a fold over `U \X {1}`;
+- a function over it, as in `SumFunction([i \in U |-> i])` or
+  `FoldFunction(LAMBDA a, b : a + b, 0, [i \in U |-> 1])`.
+
+`Cardinality`, `Quantify` and `SetToSeq` count each element once in TLC too.
+
+| Mode | Behavior |
+|---|---|
+| **Default** and `--compat=tlc` | A fold takes each element of the set once. A claim about the sum can hold in dive and be violated in TLC, or the other way around. |
+
+**Gap under `--compat=tlc`.** Trace replay refuses a fold over such a union
+there, so a violation that depends on one is reported without a confirmed
+counterexample. The default profile confirms it.
+
+---
+
 ## D-066: Symbolic checks print nothing
 
 TLC writes a line each time it evaluates `Print` or `PrintT`, as in a PlusCal
