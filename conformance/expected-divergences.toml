@@ -1090,6 +1090,16 @@ justification = "D-053: Core finishes the states before it labels them, so it co
 link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
 
 [[divergence]]
+id = "d053-label-combinedunusedatom"
+pattern = "specifications/CombinedUnusedAtom/CombinedUnusedAtom.cfg"
+profile = "dive"
+expected_verdict = "evaluation-error"
+generated_count_pair = { expected = 2, actual = 3 }
+fields = []
+justification = "D-053: Core finishes the states before it labels them, so it counts more generated states. Class, exit and trace are the same."
+link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
+
+[[divergence]]
 id = "d053-label-delayedsiblingstateerror"
 pattern = "specifications/DelayedSiblingStateError/DelayedSiblingStateError.cfg"
 profile = "dive"

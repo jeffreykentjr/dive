@@ -27,6 +27,7 @@ use crate::core_native_values::NativeValues;
 
 mod initial_note;
 mod label_error;
+mod word_error;
 mod work;
 
 /// The completed-level schedule and which properties it searches. `None`
@@ -408,6 +409,7 @@ fn check_configured_inner(
                     route.is_some(),
                     model.symmetry_liveness().clone(),
                     started,
+                    None,
                 ),
                 options,
                 ir,
@@ -1127,7 +1129,7 @@ fn check_configured_inner(
     let analysis = finish(
         &graph,
         &mut values,
-        (graph_check, &mut atoms),
+        (&mut graph_check, &mut atoms),
         safety,
         prefix,
         options,
@@ -1231,7 +1233,9 @@ fn check_configured_inner(
             &control,
         ) {
             Ok(label_error::Found::Error(found)) => {
-                return CoreOutcome::Checked(Box::new(found.into_result(captured_safety, failure)));
+                return CoreOutcome::Checked(Box::new(
+                    found.into_result(captured_safety, label_error::explored(failure)),
+                ));
             }
             Err(verdict @ (Verdict::Stopped(_) | Verdict::BudgetMeasurement { .. })) => {
                 return CoreOutcome::TemporalFailure(Box::new(crate::temporal::core_capture_stop(
@@ -1281,14 +1285,10 @@ fn check_configured_inner(
     {
         return refused(unreported(&failure.failure.failure().error), options, ir);
     }
-    // Analysis owns only the selected converted word and sealed facts now.
-    // Release the native capture/store before fresh independent rebinding.
-    drop(atoms);
-    drop(values);
-    drop(graph);
-    drop(plan);
-    drop(store);
-    report_outcome(
+    // A word beside other properties: the graph may show an error of one of
+    // those after the word is confirmed.
+    let beside = analysis.is_ok() && model.property_claims().len() > 1;
+    let reported = |analysis, check: Option<&_>| {
         crate::temporal::core_native_report(
             ir,
             config,
@@ -1297,10 +1297,66 @@ fn check_configured_inner(
             route.is_some(),
             model.symmetry_liveness().clone(),
             started,
-        ),
-        options,
-        ir,
-    )
+            check,
+        )
+    };
+    if !beside {
+        // Analysis owns only the selected converted word and sealed facts now.
+        // Release the native capture/store before fresh independent rebinding.
+        drop(atoms);
+        drop(values);
+        drop(graph);
+        drop(plan);
+        drop(store);
+        return report_outcome(reported(analysis, Some(&graph_check)), options, ir);
+    }
+    let report = reported(analysis, Some(&graph_check));
+    if let Ok(report) = &report {
+        if model.evaluator.options().is_tlc()
+            && let Some(feature) = report.unevaluated().iter().find_map(|open| {
+                let refusal = open.refusal.as_ref()?;
+                Some(if model.view.is_some() {
+                    VIEW_UNLIFTED
+                } else {
+                    refusal
+                })
+            })
+        {
+            return refused(feature, options, ir);
+        }
+        // TLC reports the error of another property, and so does dive when
+        // the validator confirms it. Otherwise the violation stands.
+        let on_word = word_error::find(&model, report, &label_atoms, &control);
+        let mut confirm = |error: label_error::LabelError| {
+            let result = error.into_result(captured_safety.clone(), report.explored());
+            run.confirmed = crate::check::confirmed_place(&result, ir, config, options);
+            run.confirmed
+                .is_some()
+                .then(|| CoreOutcome::Checked(Box::new(result)))
+        };
+        match on_word {
+            Ok(Some(error)) => {
+                if let Some(outcome) = confirm(error) {
+                    return outcome;
+                }
+            }
+            Ok(None) => {}
+            Err(message) => return internal(&message, options, ir),
+        }
+        if let Some(note) = word_error::graph_note(report) {
+            match label_error::beside(&model, &graph, &mut values, &label_atoms, &control) {
+                Ok(Some(error)) => {
+                    if let Some(outcome) = confirm(error.with_note(note)) {
+                        return outcome;
+                    }
+                }
+                Err(Verdict::InternalError { message }) => return internal(&message, options, ir),
+                // At a limit the violation stands too.
+                Ok(None) | Err(_) => {}
+            }
+        }
+    }
+    report_outcome(report, options, ir)
 }
 
 /// The note on a later Next error the default profile reports (D-053); the
@@ -1988,13 +2044,16 @@ type Analysis = Result<
 fn finish(
     graph: &NativeGraph,
     values: &mut NativeValues<'_>,
-    driver: (GraphCheck<'_>, &mut crate::core_native_atoms::NativeAtoms),
+    driver: (
+        &mut GraphCheck<'_>,
+        &mut crate::core_native_atoms::NativeAtoms,
+    ),
     safety: CheckResult,
     prefix: Option<u64>,
     options: &CheckOptions,
     control: &EvaluationControl,
 ) -> Result<Analysis, Verdict> {
-    let (mut graph_check, atoms) = driver;
+    let (graph_check, atoms) = driver;
     if prefix.is_some()
         && let Some(failure) = graph_check.take_native_prefix_failure(&safety)
     {

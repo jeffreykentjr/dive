@@ -572,6 +572,8 @@ struct EvaluationErrors {
     action: Option<Box<ActionEvaluation>>,
     state: Option<Box<StateEvaluation>>,
     periodic: bool,
+    /// The latest error of a property on a selected word.
+    attributed: Option<Box<dive_eval::EvalError>>,
 }
 
 impl EvaluationErrors {
@@ -708,6 +710,9 @@ fn state_failure(
         source: source.clone(),
         detail: cause.to_string(),
     };
+    if context.attribution {
+        context.errors.attributed = Some(Box::new(cause.clone()));
+    }
     if pred.kind == AtomKind::State {
         context.errors.state = Some(Box::new(StateEvaluation {
             cause,
@@ -1237,53 +1242,75 @@ fn attribute(
         .try_reserve(plans.len())
         .map_err(|_| AnalysisError::Limit("attribution allocation"))?;
     for (p, prepared) in model.property_claims().iter().zip(plans) {
-        let plan = &prepared.plan;
-        states
-            .len()
-            .checked_mul(plan.atoms.len())
-            .filter(|n| *n <= cells)
-            .ok_or(AnalysisError::Limit("attribution atom cells"))?;
-        let mut context = StateContext {
-            property: &p.name,
-            errors: evaluations,
-            control,
-            attribution: true,
-            position: None,
-        };
-        let mut rows = Vec::new();
-        rows.try_reserve_exact(states.len())
-            .map_err(|_| AnalysisError::Limit("attribution allocation"))?;
-        for (i, state) in states.iter().enumerate() {
-            if crate::budget::exhausted() {
-                return Err(AnalysisError::Limit(crate::budget::EXHAUSTED));
-            }
-            // A loop closing on a VIEW steps to `closing`, a state of the
-            // loop's first state's class (`view_lift`).
-            let after = if i + 1 == states.len() {
-                closing.unwrap_or(&states[back])
-            } else {
-                &states[i + 1]
-            };
-            let st = St::action(state.clone(), after.clone());
-            let mut row = Vec::new();
-            row.try_reserve_exact(plan.atoms.len())
-                .map_err(|_| AnalysisError::Limit("attribution allocation"))?;
-            for a in 0..plan.atoms.len() {
-                row.push(atom(model, plan, a, &st, &mut context)?);
-            }
-            rows.push(row);
-        }
-        let truth = plan
-            .formula
-            .evaluate_word(&rows, &rows, back, cells)
-            .map_err(AnalysisError::Tableau)?;
-        // Each plan is behavior AND NOT property. The selected candidate
-        // must satisfy behavior, so its truth attributes precisely violations.
-        if truth[0] && !violated.contains(&p.name) {
+        let word = (states, back, closing);
+        if false_on(
+            model,
+            (&p.name, &prepared.plan),
+            word,
+            cells,
+            (control, evaluations),
+        )? && !violated.contains(&p.name)
+        {
             violated.push(p.name.clone());
         }
     }
     Ok(violated)
+}
+
+/// Whether the property `name`, with the plan `plan`, is false on the word of
+/// `states`, whose last state steps to `closing` or to the state at `back`.
+fn false_on(
+    model: &Model,
+    (name, plan): (&str, &Plan),
+    (states, back, closing): (&[StateVals], usize, Option<&StateVals>),
+    cells: usize,
+    (control, errors): (
+        &dive_runtime::budget::EvaluationControl,
+        &mut EvaluationErrors,
+    ),
+) -> Result<bool, AnalysisError> {
+    states
+        .len()
+        .checked_mul(plan.atoms.len())
+        .filter(|n| *n <= cells)
+        .ok_or(AnalysisError::Limit("attribution atom cells"))?;
+    let mut context = StateContext {
+        property: name,
+        errors,
+        control,
+        attribution: true,
+        position: None,
+    };
+    let mut rows = Vec::new();
+    rows.try_reserve_exact(states.len())
+        .map_err(|_| AnalysisError::Limit("attribution allocation"))?;
+    for (i, state) in states.iter().enumerate() {
+        if crate::budget::exhausted() {
+            return Err(AnalysisError::Limit(crate::budget::EXHAUSTED));
+        }
+        // A loop closing on a VIEW steps to `closing`, a state of the
+        // loop's first state's class (`view_lift`).
+        let after = if i + 1 == states.len() {
+            closing.unwrap_or(&states[back])
+        } else {
+            &states[i + 1]
+        };
+        let st = St::action(state.clone(), after.clone());
+        let mut row = Vec::new();
+        row.try_reserve_exact(plan.atoms.len())
+            .map_err(|_| AnalysisError::Limit("attribution allocation"))?;
+        for a in 0..plan.atoms.len() {
+            row.push(atom(model, plan, a, &st, &mut context)?);
+        }
+        rows.push(row);
+    }
+    let truth = plan
+        .formula
+        .evaluate_word(&rows, &rows, back, cells)
+        .map_err(AnalysisError::Tableau)?;
+    // Each plan is behavior AND NOT property. The selected candidate
+    // must satisfy behavior, so its truth attributes precisely violations.
+    Ok(truth[0])
 }
 
 fn validate_analysis_context(model: &Model) -> Result<(), AnalysisError> {
@@ -1709,7 +1736,8 @@ type CandidateWord = finish::NativeWord;
 
 type OriginalWord = (Vec<StateVals>, Vec<usize>, Vec<capture::Edge>);
 
-/// The accepting word of `target`'s product with every property false on it.
+/// The accepting word of `target`'s product, with every property false on it
+/// when `complete`, and otherwise `target` only.
 /// Under a `VIEW` the word lists class representatives; it is first lifted to
 /// actual states that take its labeled steps, with the state its loop closes
 /// on when that is not the loop's first state ([`view_lift`]), by
@@ -1723,7 +1751,7 @@ fn attributed_word<S: StateSource + ?Sized>(
     plans: &[PreparedProperty],
     (captured, states): (OriginalEdges<'_>, &mut S),
     (lasso, reps, edges): (&crate::search::Lasso, Vec<StateVals>, Vec<capture::Edge>),
-    target: &str,
+    (target, complete): (&str, bool),
     cells: usize,
     shift: Option<crate::view::shift::Shifted>,
     (control, evaluations): (
@@ -1736,7 +1764,7 @@ fn attributed_word<S: StateSource + ?Sized>(
         let afters = original_afters(captured, states, lasso, &reps)?;
         let lifted = view_lift::lift(
             model,
-            plans,
+            (plans, target),
             &reps,
             &afters,
             back_to,
@@ -1747,15 +1775,34 @@ fn attributed_word<S: StateSource + ?Sized>(
     } else {
         (reps, None)
     };
-    let properties = attribute(
-        model,
-        plans,
-        &word_states,
-        back_to,
-        view_closing.as_ref(),
-        cells,
-        (control, evaluations),
-    )?;
+    let properties = if complete {
+        attribute(
+            model,
+            plans,
+            &word_states,
+            back_to,
+            view_closing.as_ref(),
+            cells,
+            (control, evaluations),
+        )?
+    } else {
+        let mut properties = Vec::new();
+        for (p, prepared) in model.property_claims().iter().zip(plans) {
+            if p.name == target
+                && properties.is_empty()
+                && false_on(
+                    model,
+                    (target, &prepared.plan),
+                    (&word_states, back_to, view_closing.as_ref()),
+                    cells,
+                    (control, evaluations),
+                )?
+            {
+                properties.push(target.to_owned());
+            }
+        }
+        properties
+    };
     if !properties.iter().any(|name| name == target) {
         return Err(AnalysisError::Inconsistent(
             "accepting candidate failed target-property attribution",
@@ -1921,7 +1968,7 @@ fn analyze_source(
     analyze_graph(
         model,
         plans,
-        searched,
+        (searched, true),
         OriginalEdges::Behavior(captured),
         states,
         graph,
@@ -1942,7 +1989,7 @@ fn analyze_source(
 fn analyze_graph<S: StateSource + ?Sized>(
     model: &Model,
     plans: &[PreparedProperty],
-    searched: usize,
+    (searched, complete): (usize, bool),
     captured: OriginalEdges<'_>,
     states: &mut S,
     graph: product::BehaviorView<'_>,
@@ -2022,7 +2069,7 @@ fn analyze_graph<S: StateSource + ?Sized>(
                         plans,
                         (captured, &mut *states),
                         (&lasso, word_states, edges),
-                        &p.name,
+                        (&p.name, complete),
                         limits.atom_cells,
                         shift,
                         (control, evaluations),
@@ -2077,7 +2124,7 @@ fn analyze_native(
     analyze_graph(
         model,
         plans,
-        searched,
+        (searched, false),
         OriginalEdges::Native(captured),
         &mut states,
         product::BehaviorView::from(&topology),

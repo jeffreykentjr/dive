@@ -156,6 +156,8 @@ mod temporal_error_claim;
 mod temporal_instance_error;
 #[path = "../temporal_state_strings.rs"]
 mod temporal_state_strings;
+#[path = "../temporal_violation_beside_error.rs"]
+mod temporal_violation_beside_error;
 #[path = "../tlc_coverage.rs"]
 mod tlc_coverage;
 #[path = "../tlcget_config.rs"]

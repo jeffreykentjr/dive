@@ -7,6 +7,9 @@ use dive_model::Model;
 use dive_trace::{Check, Ending, TraceDoc, Validation, validate_doc};
 use serde_json::json;
 
+/// [`word`] as written before version 12.
+const WRITTEN: &str = r#"{"ending":{"back_to":0,"kind":"lasso"},"format":"dive-trace","properties":["P"],"states":[{"action":null,"values":{"x":false}},{"action":null,"values":{"x":true}}],"variables":["x"],"version":1}"#;
+
 const SPEC: &str = "---- MODULE Claims ----\nVARIABLE x\nInit == x = FALSE\n\
     Next == x' = ~x\nSpec == Init /\\ [][Next]_x\n\
     P == <>[]x\nQ == <>[]~x\nChanges == x' # x\nA == [][x' = TRUE]_x\n====\n";
@@ -71,6 +74,106 @@ fn named_set_is_complete_and_legacy_claims_stay_unsupported() {
     assert!(matches!(result(&m, &legacy), Validation::Unsupported(s) if s.contains("liveness")));
     let nonperiodic = all.with_ending(Ending::Behavior);
     assert!(matches!(result(&m, &nonperiodic), Validation::Invalid(f) if f.check == Check::Ending));
+}
+
+/// A word can leave a property open that its producer could not evaluate. It
+/// still has to name every other false one. The validator evaluates an open
+/// property itself and says what it finds.
+#[test]
+fn an_unevaluated_property_is_left_open() {
+    let open = |claims: &[&str], names: &[&str]| {
+        let mut doc = word().with_properties(claims.iter().map(ToString::to_string).collect());
+        doc.unevaluated = names.iter().map(ToString::to_string).collect();
+        doc
+    };
+    let m = bound(SPEC, "SPECIFICATION Spec\nPROPERTY P Q\n");
+    let doc = open(&["P"], &["Q"]);
+    let report = validate_doc(&m, &doc, &[]).0;
+    assert_eq!(report.validation, Validation::Valid);
+    let noted = |report: &dive_trace::Report, text: &str| {
+        let about = |note: &&String| note.to_lowercase().contains("temporal property");
+        let named: Vec<_> = report.notes.iter().filter(about).collect();
+        assert_eq!(named.len(), 1, "{report:?}");
+        assert!(named[0].contains(text), "{report:?}");
+    };
+    noted(
+        &report,
+        "Q, which the trace lists as not evaluated, is false",
+    );
+    let json = doc.to_json();
+    assert_eq!(json["version"], 12);
+    assert_eq!(TraceDoc::from_json(&json).expect("document"), doc);
+    for (key, value) in [
+        ("version", json!(1)),
+        ("unevaluated", json!([])),
+        ("unevaluated", json!(3)),
+        ("properties", json!([])),
+    ] {
+        let mut changed = json.clone();
+        changed[key] = value;
+        assert!(TraceDoc::from_json(&changed).is_err(), "{changed}");
+    }
+    // A reader that does not know the version names it.
+    let mut later = json.clone();
+    later["version"] = json!(13);
+    let refused = TraceDoc::from_json(&later).expect_err("unknown version");
+    assert!(refused.contains("version Some(13)"), "{refused}");
+    for (claims, names) in [
+        (&["P"][..], &["Missing"][..]),
+        (&["P"], &["P"]),
+        (&["P"], &["Q", "Q"]),
+        (&[], &["P"]),
+    ] {
+        let report = result(&m, &open(claims, names));
+        assert!(matches!(report, Validation::Invalid(_)), "{report:?}");
+    }
+    // The open property is the false one, so the claim on the other is wrong.
+    let m = bound(
+        &SPEC.replace("Q == <>[]~x", "Q == []<>x"),
+        "SPECIFICATION Spec\nPROPERTY P Q\n",
+    );
+    let report = result(&m, &open(&["Q"], &["P"]));
+    assert!(matches!(report, Validation::Invalid(_)), "{report:?}");
+    let m = bound(
+        &SPEC.replace("====", "R == []<>(x /\\ ~x)\n===="),
+        "SPECIFICATION Spec\nPROPERTY P Q R\n",
+    );
+    let report = result(&m, &open(&["P"], &["Q"]));
+    assert!(
+        matches!(&report, Validation::Invalid(f) if f.detail.contains("omitted")),
+        "{report:?}"
+    );
+    // A list that hides the false `R` does not hide it from the reader.
+    let hidden = validate_doc(&m, &open(&["P", "Q"], &["R"]), &[]).0;
+    assert_eq!(hidden.validation, Validation::Valid);
+    noted(
+        &hidden,
+        "R, which the trace lists as not evaluated, is false",
+    );
+    // A part of `E` has no value for the validator either.
+    let m = bound(
+        &SPEC.replace("====", "E == []<>([f |-> x].g)\nH == []<>x\n===="),
+        "SPECIFICATION Spec\nPROPERTY P E H\n",
+    );
+    let report = validate_doc(&m, &open(&["P"], &["E"]), &[]).0;
+    assert_eq!(report.validation, Validation::Valid);
+    noted(&report, "nothing about temporal property E");
+    let report = validate_doc(&m, &open(&["P"], &["H"]), &[]).0;
+    assert!(
+        matches!(&report.validation, Validation::Unsupported(_)),
+        "E is not listed: {report:?}"
+    );
+    noted(&report, "H, which the trace lists as not evaluated, holds");
+}
+
+/// A word without open properties is written as before version 12.
+#[test]
+fn a_word_without_open_properties_keeps_its_text() {
+    let doc = word().with_properties(vec!["P".into()]);
+    let json = doc.to_json();
+    assert_eq!(json["version"], 1);
+    assert!(json.get("unevaluated").is_none(), "{json}");
+    assert_eq!(json.to_string(), WRITTEN);
 }
 
 #[test]

@@ -73,6 +73,7 @@ fn replay_primary(case: &str) {
             shift: None,
             trace_number: None,
             view_closure: false,
+            unevaluated: Vec::new(),
             simulation: false,
             witnesses: Vec::new(),
             draws: Vec::new(),

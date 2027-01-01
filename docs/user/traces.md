@@ -350,6 +350,24 @@ state, an action is unknown on the step out of the last state, and `[]`,
 only if `P` is definitely false at its first state. A property such as
 `<>Q` or `[]<>Q` can never be refuted this way.
 
+### Properties without an answer
+
+A `lasso` or `stuttering` word lists in `properties` every temporal property
+that is false on it. When a part of another property has no value on the word,
+dive refuses a part of it, or the run reached a limit before it was evaluated, `dive check` adds
+
+```json
+"unevaluated": ["Q"]
+```
+
+at version 12. The validator confirms the word and the properties it names. It
+does not rely on the list: it evaluates `Q` on the word itself, and a note says
+whether `Q` is false there too, holds, or has no value. That leaves the verdict
+on the trace as it is. After a time limit this evaluation can take long, as
+`dive validate-trace` has none. Each name must be a
+temporal property of the configuration that is not in `properties`, and a false
+property in neither list invalidates the trace.
+
 ### Shifted lassos
 
 Under a `VIEW` that drops the common prefix of a function of sequences (a

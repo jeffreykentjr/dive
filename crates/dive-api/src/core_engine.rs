@@ -39,6 +39,9 @@ pub(crate) struct CoreRun {
     /// Whether the plan writes them: a violation or deadlock without a
     /// counterexample to validate is then refused.
     pub(crate) register_changes: bool,
+    /// The place of the evaluation error the run reports, when the validator
+    /// has confirmed its counterexample already.
+    pub(crate) confirmed: Option<dive_trace::ErrorEndpoint>,
 }
 
 /// What a core run produced: a safety result, or a temporal report.
@@ -2495,6 +2498,7 @@ fn check_once(
         sample: Json::Null,
         registers: false,
         register_changes: false,
+        confirmed: None,
     };
     let finish = |mut r: CheckResult| {
         r.elapsed = started.elapsed();

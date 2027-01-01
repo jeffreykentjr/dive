@@ -114,6 +114,7 @@ fn a_deadlock_claim_with_a_real_successor_is_not_validated() {
         shift: None,
         trace_number: None,
         view_closure: false,
+        unevaluated: Vec::new(),
         simulation: false,
         witnesses: Vec::new(),
         draws: Vec::new(),

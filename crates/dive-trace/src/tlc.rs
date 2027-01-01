@@ -706,6 +706,7 @@ impl Search<'_> {
             shift: None,
             trace_number: None,
             view_closure: false,
+            unevaluated: Vec::new(),
             simulation: false,
             witnesses: Vec::new(),
             draws: Vec::new(),

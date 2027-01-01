@@ -41,6 +41,9 @@ pub struct Trace {
     pub length: Option<usize>,
     /// All temporal properties claimed false on a periodic word.
     pub properties: Vec<String>,
+    /// Temporal properties that the producer did not evaluate on a periodic
+    /// word ([`TraceDoc::unevaluated`]).
+    pub unevaluated: Vec<String>,
     /// The loop closes on concrete state equality ([`TraceDoc::concrete_closure`]).
     pub concrete_closure: bool,
     /// The loop closes on the `VIEW` ([`TraceDoc::view_closure`]): the last
@@ -186,6 +189,7 @@ impl Trace {
             shift: decode_shift(model, doc.shift.as_ref())?,
             trace_number: doc.trace_number,
             view_closure: doc.view_closure,
+            unevaluated: doc.unevaluated.clone(),
             simulation: doc.simulation,
             witnesses,
             draws,
@@ -283,6 +287,7 @@ impl Trace {
             shift: decode_shift(model, header.shift.as_ref())?,
             trace_number: header.trace_number,
             view_closure: header.view_closure,
+            unevaluated: header.unevaluated.clone(),
             simulation: header.simulation,
             witnesses,
             draws,
@@ -357,6 +362,7 @@ impl Trace {
             shift,
             trace_number: self.trace_number,
             view_closure: self.view_closure,
+            unevaluated: self.unevaluated.clone(),
             simulation: self.simulation,
             witnesses,
             draws,

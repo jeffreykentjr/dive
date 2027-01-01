@@ -19,7 +19,9 @@ use super::{
     validation_control, validation_run_error,
 };
 use dive_liveness::analyze::ExplorationEvidence;
-use dive_liveness::analyze::periodic::external::{NativeAnalysis, NativeFinal, NativeWord};
+use dive_liveness::analyze::periodic::external::{
+    GraphCheck, NativeAnalysis, NativeFinal, NativeWord,
+};
 
 /// The steps of `word`, the closing one last. The captured edges name
 /// them, except under a `VIEW`, where the word's states are not the ones
@@ -40,6 +42,69 @@ fn word_steps(model: &dive_model::Model, word: &NativeWord) -> Vec<Step> {
             _ => Step::find(model, from, to),
         })
         .collect()
+}
+
+/// Why a property was not evaluated when nothing is wrong with it.
+const LIMIT: &str = "the run reached a limit or was canceled";
+
+/// A temporal property without an answer, beside a violated one.
+#[derive(Clone, Debug)]
+pub(crate) struct Unevaluated {
+    /// The property.
+    pub(crate) property: String,
+    /// TLC's code of the specification's error and its position.
+    pub(crate) cause: Option<(u32, String)>,
+    /// The note for the reader.
+    pub(crate) note: String,
+    /// The refusal that names the part of the property without a value, for a
+    /// profile that reports no error beside a violation.
+    pub(crate) refusal: Option<String>,
+}
+
+impl Unevaluated {
+    fn unchecked(property: &str, reason: &str) -> Self {
+        Self {
+            property: property.to_owned(),
+            cause: None,
+            note: format!(
+                "The temporal property {property} was not checked on this behavior: {reason}"
+            ),
+            refusal: None,
+        }
+    }
+
+    fn new(
+        model: &dive_model::Model,
+        open: &dive_liveness::analyze::periodic::external::Open,
+    ) -> Self {
+        let Some((error, failure)) = &open.cause else {
+            return Self::unchecked(&open.property, LIMIT);
+        };
+        let refusal = if error.is_free_primes() || error.is_renamed_enabled() {
+            format!("{} (core)", error.message())
+        } else {
+            failure.to_string()
+        };
+        let location = dive_runtime::position(error, &model.ir)
+            .unwrap_or_else(|| "an unknown position".to_owned());
+        let mut open = if error.is_of_specification() {
+            Self {
+                property: open.property.clone(),
+                note: format!(
+                    "The temporal property {} cannot be evaluated on this behavior, at {location}: {}",
+                    open.property,
+                    error.message()
+                ),
+                cause: Some((error.ec().code(), location)),
+                refusal: None,
+            }
+        } else {
+            let reason = format!("{}, at {location}", error.message());
+            Self::unchecked(&open.property, &reason)
+        };
+        open.refusal = Some(refusal);
+        open
+    }
 }
 
 /// A counterexample's document and its replay, with the steps to show.
@@ -218,12 +283,17 @@ fn rejected(word: &NativeWord, report: ValidationReport) -> Failure {
     )
 }
 
+/// Confirms `word`, which names the property it was found for, and then what
+/// `driver` finds about the other properties on it. The first step stands when
+/// the second meets an error of another property or a limit of the run; those
+/// properties are returned.
 fn validate_word(
     ir: &Arc<Ir>,
     config: &ModelConfig,
     options: &CheckOptions,
-    word: &NativeWord,
-) -> Result<Proved, Failure> {
+    word: &mut NativeWord,
+    driver: Option<&GraphCheck<'_>>,
+) -> Result<(Proved, Vec<Unevaluated>), Failure> {
     let control =
         validation_control(options).map_err(|error| Failure::before(error, Stage::Validation))?;
     validation_checkpoint(&control).map_err(|error| interrupted(&control, error))?;
@@ -262,6 +332,7 @@ fn validate_word(
         occurrence: None,
         concrete_closure: closure == Closure::Concrete,
         view_closure: closure == Closure::View,
+        unevaluated: other_names(&model, &word.properties),
         shift: None,
         trace_number: None,
         simulation: false,
@@ -298,11 +369,88 @@ fn validate_word(
     if report.validation != Validation::Valid {
         return Err(rejected(word, report));
     }
-    Ok(Proved {
+    let proved = Proved {
         document,
         validation: report,
         steps: word_steps(&model, word),
-    })
+    };
+    if trace.unevaluated.is_empty() {
+        return Ok((proved, Vec::new()));
+    }
+    with_others(&model, &control, word, trace, proved, driver)
+}
+
+/// The configured temporal properties other than `named`, each once.
+fn other_names(model: &dive_model::Model, named: &[String]) -> Vec<String> {
+    let mut others: Vec<String> = Vec::new();
+    for claim in model.property_claims() {
+        if !named.contains(&claim.name) && !others.contains(&claim.name) {
+            others.push(claim.name.clone());
+        }
+    }
+    others
+}
+
+/// The second step of [`validate_word`]: `trace` is confirmed by `proved` and
+/// says nothing about the other properties yet.
+fn with_others(
+    model: &dive_model::Model,
+    control: &Arc<dive_runtime::budget::EvaluationControl>,
+    word: &mut NativeWord,
+    mut trace: Trace,
+    proved: Proved,
+    driver: Option<&GraphCheck<'_>>,
+) -> Result<(Proved, Vec<Unevaluated>), Failure> {
+    let unchecked = |names: &[String], reason: &str| {
+        names
+            .iter()
+            .map(|name| Unevaluated::unchecked(name, reason))
+            .collect::<Vec<_>>()
+    };
+    let Some(driver) = driver else {
+        return Ok((proved, unchecked(&trace.unevaluated, LIMIT)));
+    };
+    let others = driver
+        .others(word)
+        .map_err(|error| Failure::before(Error::Analysis(error), Stage::Validation))?;
+    let open = others
+        .open
+        .iter()
+        .map(|open| Unevaluated::new(model, open))
+        .collect();
+    let first = std::mem::take(&mut trace.unevaluated);
+    trace.unevaluated = others.open.into_iter().map(|open| open.property).collect();
+    if trace.unevaluated == first {
+        return Ok((proved, open));
+    }
+    let named: Vec<String> = model
+        .property_claims()
+        .iter()
+        .map(|claim| &claim.name)
+        .filter(|name| word.properties.contains(name) || others.violated.contains(name))
+        .cloned()
+        .collect();
+    trace.properties.clone_from(&named);
+    let Ok(report) = dive_trace::validate_controlled(model, &trace, control.clone()) else {
+        return Ok((proved, unchecked(&first, LIMIT)));
+    };
+    match &report.validation {
+        Validation::Valid => {}
+        Validation::Unsupported(reason) => return Ok((proved, unchecked(&first, reason))),
+        _ => return Err(rejected(word, report)),
+    }
+    let document = trace
+        .to_doc(model)
+        .map_err(|error| Failure::before(Error::Document(error), Stage::Document))?;
+    word.properties = named;
+    Ok((
+        Proved {
+            document,
+            validation: report,
+            steps: proved.steps,
+        },
+        open,
+    ))
 }
 
 /// Validates a finite prefix as a bad prefix of `property` on a fresh model:
@@ -343,6 +491,7 @@ pub(crate) fn validate_bad_prefix(
         shift: None,
         trace_number: None,
         view_closure: false,
+        unevaluated: Vec::new(),
         simulation: false,
         witnesses: Vec::new(),
         draws: Vec::new(),
@@ -414,6 +563,7 @@ pub(crate) fn core_bad_prefix_report(
             memory_samples: options.budget.memory_samples(),
             configuration: Some(core_file_configuration()),
             initial_property_error: None,
+            unevaluated: Vec::new(),
         }),
         Err(mut failure) => {
             failure.exploration = Some(Box::new(facts(&safety, counters)));
@@ -477,30 +627,31 @@ fn outcome(
     config: &ModelConfig,
     options: &CheckOptions,
     analysis: NativeAnalysis,
-) -> Result<Outcome, Failure> {
+    driver: Option<&GraphCheck<'_>>,
+) -> Result<(Outcome, Vec<Unevaluated>), Failure> {
     match analysis {
         NativeAnalysis::Final(NativeFinal::Holds(evidence)) => {
-            Ok(Outcome::NativeHolds(Box::new(evidence)))
+            Ok((Outcome::NativeHolds(Box::new(evidence)), Vec::new()))
         }
-        NativeAnalysis::Final(NativeFinal::Candidate(word, evidence)) => {
-            let proved = validate_word(ir, config, options, &word).map_err(|mut failure| {
-                failure.exploration =
-                    Some(Box::new(facts(evidence.safety_result(), evidence.stats())));
-                failure
-            })?;
-            Ok(Outcome::NativeViolation(Box::new(
-                ValidatedNativeCounterexample {
-                    word,
-                    exploration: evidence,
-                    document: proved.document,
-                    validation: proved.validation,
-                    steps: proved.steps,
-                },
-            )))
+        NativeAnalysis::Final(NativeFinal::Candidate(mut word, evidence)) => {
+            let (proved, open) =
+                validate_word(ir, config, options, &mut word, driver).map_err(|mut failure| {
+                    failure.exploration =
+                        Some(Box::new(facts(evidence.safety_result(), evidence.stats())));
+                    failure
+                })?;
+            let outcome = Outcome::NativeViolation(Box::new(ValidatedNativeCounterexample {
+                word,
+                exploration: evidence,
+                document: proved.document,
+                validation: proved.validation,
+                steps: proved.steps,
+            }));
+            Ok((outcome, open))
         }
-        NativeAnalysis::Prefix(prefix) => {
-            let proved =
-                validate_word(ir, config, options, &prefix.word).map_err(|mut failure| {
+        NativeAnalysis::Prefix(mut prefix) => {
+            let (proved, open) = validate_word(ir, config, options, &mut prefix.word, driver)
+                .map_err(|mut failure| {
                     failure.exploration = Some(Box::new(facts(
                         prefix.exploration.safety_result(),
                         prefix.exploration.stats(),
@@ -508,20 +659,25 @@ fn outcome(
                     failure.incomplete = true;
                     failure
                 })?;
-            Ok(Outcome::NativePrefixViolation(Box::new(
-                ValidatedNativePrefix {
-                    word: prefix.word,
-                    exploration: prefix.exploration,
-                    document: proved.document,
-                    validation: proved.validation,
-                    steps: proved.steps,
-                },
-            )))
+            let outcome = Outcome::NativePrefixViolation(Box::new(ValidatedNativePrefix {
+                word: prefix.word,
+                exploration: prefix.exploration,
+                document: proved.document,
+                validation: proved.validation,
+                steps: proved.steps,
+            }));
+            Ok((outcome, open))
         }
     }
 }
 
 /// Finishes the real native producer through the same independent proof boundary.
+/// `driver` evaluates the other properties on a violation's word; without it
+/// the report names them as not checked.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "same native producer and independent proof boundary"
+)]
 pub(crate) fn core_native_report(
     ir: &Arc<Ir>,
     config: &ModelConfig,
@@ -530,6 +686,7 @@ pub(crate) fn core_native_report(
     periodic: bool,
     symmetry_liveness: dive_model::SymmetryLivenessResolution,
     started: Instant,
+    driver: Option<&GraphCheck<'_>>,
 ) -> Result<Report, Failure> {
     let (analysis, checks) = match result {
         Ok(value) => value,
@@ -556,8 +713,8 @@ pub(crate) fn core_native_report(
                 });
         }
     };
-    match outcome(ir, config, options, analysis) {
-        Ok(outcome) => Ok(Report {
+    match outcome(ir, config, options, analysis, driver) {
+        Ok((outcome, unevaluated)) => Ok(Report {
             symmetry_liveness: Some(symmetry_liveness),
             outcome,
             options: options.clone(),
@@ -566,6 +723,7 @@ pub(crate) fn core_native_report(
             memory_samples: options.budget.memory_samples(),
             configuration: Some(core_file_configuration()),
             initial_property_error: None,
+            unevaluated,
         }),
         Err(mut failure) => {
             failure.elapsed = started.elapsed();
@@ -791,8 +949,8 @@ mod tests {
     fn actual_final_and_prefix_words_require_fresh_typed_and_serialized_proof() {
         for tlc in [false, true] {
             let (ir, config, options, analysis) = input(tlc, true, false);
-            let Outcome::NativeHolds(evidence) =
-                outcome(&ir, &config, &options, analysis).expect("holding")
+            let (Outcome::NativeHolds(evidence), _) =
+                outcome(&ir, &config, &options, analysis, None).expect("holding")
             else {
                 panic!("native holds")
             };
@@ -801,8 +959,8 @@ mod tests {
             for prefix in [false, true] {
                 let (ir, config, options, analysis) = input(tlc, false, prefix);
                 let actual =
-                    outcome(&ir, &config, &options, analysis).expect("validated native word");
-                match actual {
+                    outcome(&ir, &config, &options, analysis, None).expect("validated native word");
+                match actual.0 {
                     Outcome::NativeViolation(word) => {
                         assert!(!prefix);
                         assert_eq!(word.validation().validation, Validation::Valid);
@@ -832,7 +990,7 @@ mod tests {
                 NativeAnalysis::Final(_) => panic!("actual candidate"),
             };
             word.states[0] = Arc::from([Some(dive_value::Value::from(999))]);
-            let failure = outcome(&ir, &config, &options, analysis).expect_err("forged Init");
+            let failure = outcome(&ir, &config, &options, analysis, None).expect_err("forged Init");
             assert!(
                 matches!(failure.error(), Error::NativeValidation { report, .. } if matches!(report.validation, Validation::Invalid(_)))
             );
@@ -851,7 +1009,7 @@ mod tests {
                 .expect("armed");
             options.budget = watch.budget().clone();
             let failure =
-                outcome(&ir, &config, &options, analysis).expect_err("validation stopped");
+                outcome(&ir, &config, &options, analysis, None).expect_err("validation stopped");
             assert!(matches!(
                 failure.error(),
                 Error::Analysis(AnalysisError::Stopped(_))

@@ -126,10 +126,17 @@ fn error_place(
     report: &CheckReport,
     ir: &dive_ir::Ir,
 ) -> Option<(ErrorPlace, usize, dive_trace::ErrorEndpoint)> {
-    use dive_runtime::ErrorSite;
     let Phase::Checked(result) = &report.phase else {
         return None;
     };
+    place_of(result, ir)
+}
+
+fn place_of(
+    result: &CheckResult,
+    ir: &dive_ir::Ir,
+) -> Option<(ErrorPlace, usize, dive_trace::ErrorEndpoint)> {
+    use dive_runtime::ErrorSite;
     let Verdict::EvaluationError { site, cause, .. } = &result.verdict else {
         return None;
     };
@@ -146,6 +153,29 @@ fn error_place(
     let length = result.counterexample.as_ref()?.states.len();
     let endpoint = dive_trace::ErrorEndpoint::from_error(ir, cause, place)?;
     Some((place, length, endpoint))
+}
+
+/// The place of the evaluation error that `result` reports, when the validator
+/// confirms its counterexample by the claim of [`confirm_place`]. A search that
+/// goes on after the error asks for this first, so that a limit it reaches
+/// leaves the error.
+pub(crate) fn confirmed_place(
+    result: &CheckResult,
+    ir: &Arc<dive_ir::Ir>,
+    config: &dive_config::ModelConfig,
+    options: &CheckOptions,
+) -> Option<dive_trace::ErrorEndpoint> {
+    let (_, _, endpoint) = place_of(result, ir)?;
+    let path = result.counterexample.as_ref()?;
+    let endpoints = super::Endpoints {
+        error: Some(&endpoint),
+        ..super::Endpoints::default()
+    };
+    let trace = trace_doc(result, &path.states, options.eval.ctx, endpoints).ok()?;
+    let run = Some(super::candidate_error::run_config(options));
+    let control = EvaluationControl::new(&options.budget, BudgetPhase::Validation).ok()?;
+    let read = validate(&trace, ir, config, options, run, control).ok()?;
+    matches!(read, Read::Report(Validation::Valid)).then_some(endpoint)
 }
 
 /// Replays the counterexample of a Core verdict that no earlier rule has

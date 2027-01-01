@@ -14,7 +14,7 @@ use dive_liveness::plan::PredicateAtom;
 use dive_model::Model;
 use dive_runtime::budget::{EvaluationControl, HoldPoint};
 use dive_runtime::capture::CsrTargetStorage;
-use dive_runtime::{CheckResult, Counterexample, ErrorSite, TraceState, Verdict};
+use dive_runtime::{CheckResult, Counterexample, ErrorSite, Stats, TraceState, Verdict};
 use dive_trace::temporal::TemporalError;
 use dive_trace::{ErrorEndpoint, ErrorPlace, PartValues};
 
@@ -26,21 +26,31 @@ use crate::core_native_values::NativeValues;
 pub(super) struct LabelError {
     verdict: Verdict,
     states: Vec<TraceState>,
+    notes: Vec<String>,
 }
 
 impl LabelError {
+    /// The error of `site` at the end of the behavior `states`.
+    pub(super) fn new(error: &EvalError, site: ErrorSite, states: Vec<TraceState>) -> Self {
+        Self {
+            verdict: dive_runtime::class::temporal_error(error, site),
+            states,
+            notes: Vec::new(),
+        }
+    }
+
+    /// This error with a note for the reader.
+    pub(super) fn with_note(mut self, note: String) -> Self {
+        self.notes.push(note);
+        self
+    }
+
     /// `safety`, whose search ended without an error, with this error and the
     /// counts of the states the analysis had.
-    pub(super) fn into_result(self, safety: CheckResult, failure: &PeriodicFailure) -> CheckResult {
+    pub(super) fn into_result(self, safety: CheckResult, explored: Option<Stats>) -> CheckResult {
         let mut result = safety;
-        let explored = failure
-            .failure
-            .failure()
-            .exploration
-            .as_deref()
-            .or(failure.prefix.as_deref());
-        if let Some(explored) = explored {
-            result.stats = Some(explored.stats);
+        if let Some(stats) = explored {
+            result.stats = Some(stats);
         }
         result.verdict = self.verdict;
         result.counterexample = Some(Counterexample {
@@ -49,8 +59,20 @@ impl LabelError {
             violates: None,
         });
         result.tlc_prints_stats = true;
+        result.notes.extend(self.notes);
         result
     }
+}
+
+/// The counts of the states that the failed analysis had.
+pub(super) fn explored(failure: &PeriodicFailure) -> Option<Stats> {
+    failure
+        .failure
+        .failure()
+        .exploration
+        .as_deref()
+        .or(failure.prefix.as_deref())
+        .map(|explored| explored.stats)
 }
 
 /// What the failed labels of a behavior graph say about its properties.
@@ -70,7 +92,7 @@ pub(super) enum Found {
 /// The most work of one search: the predicates of temporal properties on the
 /// states and steps of the graph and along the paths to them, and the loop
 /// steps of evaluating them.
-const MAX_WORK: u64 = 1_000_000;
+pub(super) const MAX_WORK: u64 = 1_000_000;
 
 /// The first error of a failed label that a temporal property needs. The
 /// analysis stops at one failed label; when no property needs that one, the
@@ -88,9 +110,7 @@ pub(super) fn find(
     let Some((error, position)) = failed_label(failure) else {
         return Ok(Found::Nothing);
     };
-    let reduced = model.view.is_some()
-        || (model.symmetry.is_some() && !model.symmetry_liveness().unreduced());
-    if !error.is_of_specification() || reduced {
+    if !error.is_of_specification() || reduced(model) {
         return Ok(Found::Nothing);
     }
     let input = graph.input();
@@ -127,6 +147,41 @@ pub(super) fn find(
         ))),
         None => Ok(Found::Nothing),
     }
+}
+
+/// The first error that a property needs on the graph, in order of distance
+/// from the initial states, where the behavior that violates another property
+/// shows none. `None` at [`MAX_WORK`] too: the violation is found already.
+pub(super) fn beside(
+    model: &Model,
+    graph: &NativeGraph,
+    values: &mut NativeValues<'_>,
+    atoms: &[PredicateAtom],
+    control: &Arc<EvaluationControl>,
+) -> Result<Option<LabelError>, Verdict> {
+    if reduced(model) {
+        return Ok(None);
+    }
+    let input = graph.input();
+    let tree = Tree::new(&input, control)?;
+    let mut search = Search {
+        model,
+        graph,
+        values,
+        control,
+        atoms,
+        tree: &tree,
+        tried: Vec::new(),
+        parts: PartValues::default(),
+        work: Work::new(control, MAX_WORK),
+    };
+    model.evaluator.restart_work_count();
+    search.later()
+}
+
+/// Whether the paths of the graph may not be behaviors.
+fn reduced(model: &Model) -> bool {
+    model.view.is_some() || (model.symmetry.is_some() && !model.symmetry_liveness().unreduced())
 }
 
 /// The error of the label the analysis stopped at, when it is one of dive's
@@ -314,10 +369,7 @@ impl Search<'_, '_> {
             .zip(&states)
             .map(|(&(_, edge), state)| trace_state(model, self.tree.input, edge, state))
             .collect::<Result<_, _>>()?;
-        Ok(Some(LabelError {
-            verdict: dive_runtime::class::temporal_error(error, site),
-            states,
-        }))
+        Ok(Some(LabelError::new(error, site, states)))
     }
 
     fn state(&mut self, vertex: usize) -> Result<StateVals, Verdict> {

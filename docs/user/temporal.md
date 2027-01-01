@@ -464,6 +464,17 @@ in `(x = 1) \/ <>Bad` with `x = 1`, or where the report is about the same error,
 as for `WF_x(Next)` when `Next` fails there. An invariant violated on an initial state ends
 the search, so later initial states are not looked at.
 
+When one temporal property is violated and another cannot be evaluated, dive
+reports the error, as TLC does in nearly every case, with the trace to it. If dive found the violation
+first, a note names the violated property; check it without the other one to see
+its behavior. The violation is the result, with exit 13, when its behavior gives
+the other property a value, when dive finds no behavior that shows the error
+([D-053](../tlc-differences.md#d-053-a-later-next-error-under-a-temporal-property)),
+or when a limit or Ctrl-C ends the evaluation of the other properties. A note
+then names each property without an answer, and the JSON report lists them in
+`unevaluated_properties` with `property` and `cause`; `cause` is `null` after a
+limit or Ctrl-C.
+
 ## Language support
 
 Temporal operators, finite quantification and `WF`/`SF` over pure state and

@@ -175,7 +175,7 @@ impl GraphCheck<'_> {
     /// # Errors
     /// The existing analysis failures, with actual complete exploration facts.
     pub fn finish_native(
-        self,
+        &mut self,
         complete: capture::CsrComplete<'_>,
         read: &mut NativeRead<'_>,
     ) -> Result<(NativeAnalysis, Checks), Box<PeriodicFailure>> {
@@ -189,7 +189,7 @@ impl GraphCheck<'_> {
     /// # Errors
     /// Existing analysis and original owned resource failures.
     pub fn finish_native_with_reader(
-        mut self,
+        &mut self,
         complete: capture::CsrComplete<'_>,
         read: &mut dyn NativeReader,
     ) -> Result<(NativeAnalysis, Checks), Box<PeriodicFailure>> {
@@ -227,7 +227,7 @@ impl GraphCheck<'_> {
                     error,
                     self.d.stage,
                     Some(Box::new(exploration.clone())),
-                    self.d.evaluations,
+                    std::mem::take(&mut self.d.evaluations),
                     Some(true),
                     self.d.checks,
                 )
@@ -242,7 +242,7 @@ impl GraphCheck<'_> {
     /// # Errors
     /// The retained level-check failure or a prefix without an analysis decision.
     pub fn finish_native_prefix(
-        mut self,
+        &mut self,
         prefix: capture::CsrPrefix<'_>,
         _read: &mut NativeRead<'_>,
     ) -> Result<(NativeAnalysis, Checks), Box<PeriodicFailure>> {
@@ -261,7 +261,7 @@ impl GraphCheck<'_> {
                     error,
                     self.d.stage,
                     Some(Box::new(exploration.clone())),
-                    self.d.evaluations,
+                    std::mem::take(&mut self.d.evaluations),
                     Some(false),
                     self.d.checks,
                 )

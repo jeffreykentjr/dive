@@ -324,7 +324,7 @@ fn native_final_and_due_prefix_stops_keep_actual_analysis_phase_and_counts() {
                 finish(
                     &graph,
                     &mut values,
-                    (driver, &mut atoms),
+                    (&mut driver, &mut atoms),
                     safety,
                     prefix,
                     &options,
@@ -354,6 +354,7 @@ fn native_final_and_due_prefix_stops_keep_actual_analysis_phase_and_counts() {
                     periodic,
                     model.symmetry_liveness().clone(),
                     Instant::now(),
+                    None,
                 ),
                 &options,
                 &ir,
@@ -415,7 +416,7 @@ fn interrupted_capture_factories_keep_real_complete_and_prefix_statistics() {
         )
         .expect("prepared");
         let configuration = crate::temporal::core_file_configuration();
-        let driver = GraphCheck::prepare(
+        let mut driver = GraphCheck::prepare(
             &model,
             &options,
             configuration.limits,
@@ -494,7 +495,7 @@ fn interrupted_capture_factories_keep_real_complete_and_prefix_statistics() {
         let verdict = finish(
             &graph,
             &mut values,
-            (driver, &mut atoms),
+            (&mut driver, &mut atoms),
             safety.clone(),
             level,
             &stopped_options,

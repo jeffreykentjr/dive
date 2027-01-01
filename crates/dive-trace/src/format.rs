@@ -51,6 +51,7 @@
 //! | 9 | an error of a temporal property on an initial state |
 //! | 10 | a lasso that closes on a shifted state |
 //! | 11 | an error of a named place in the last state |
+//! | 12 | `unevaluated` properties |
 //!
 //! Readers accept every version above and reject a version-1 document that uses
 //! the `invariant-error` ending. Unknown versions and ending kinds are
@@ -67,6 +68,10 @@
 //! - `properties` lists all temporal properties violated by a lasso or
 //!   stuttering word. Older documents without names remain unsupported for
 //!   liveness validation. An enclosing report's names must agree with these.
+//! - `unevaluated` (optional, beside `properties`) lists the temporal
+//!   properties that the producer could not evaluate on the word. The document
+//!   says nothing about them; `properties` is complete for all others. The
+//!   validator evaluates a listed property where it can and notes the answer.
 //! - `ending_draws` (optional, with a `deadlock` ending) lists what the
 //!   random operators drew while `Next` was evaluated on the last state and
 //!   found no successor: one list per action of `Next`, in the model's
@@ -132,6 +137,10 @@ pub const SHIFT_VERSION: u64 = 10;
 /// Version for an error of a named place in the last state
 /// ([`Ending::EvaluationError`]).
 pub const EVALUATION_ERROR_VERSION: u64 = 11;
+
+/// Version for a periodic word with temporal properties that the producer did
+/// not evaluate ([`TraceDoc::unevaluated`]).
+pub const UNEVALUATED_VERSION: u64 = 12;
 
 /// The closing state of a lasso whose loop prepends to every log
 /// ([`TraceDoc::shift`]).
@@ -576,6 +585,12 @@ pub struct TraceDoc {
     /// All temporal properties claimed to be false on this periodic word.
     /// Empty for other endings, or for an older unnamed liveness document.
     pub properties: Vec<String>,
+    /// Temporal properties the producer could not evaluate on this periodic
+    /// word (`"unevaluated"`, version [`UNEVALUATED_VERSION`]): a part of them
+    /// has no value there, or the run reached a limit. The document makes no
+    /// claim about them. Every other property that is false on the word is in
+    /// [`Self::properties`], which must name at least one.
+    pub unevaluated: Vec<String>,
     /// The producer closes loops only on concrete state equality, never on a
     /// `VIEW` or symmetric image (`"closure": "concrete"`, set by simulation).
     /// It carries no trust: the validator still checks the closing step on
@@ -819,6 +834,7 @@ impl TraceDoc {
             shift: None,
             trace_number: None,
             view_closure: false,
+            unevaluated: Vec::new(),
             simulation: false,
             witnesses: Vec::new(),
             draws: Vec::new(),
@@ -1045,27 +1061,7 @@ impl TraceDoc {
     }
 
     fn from_dive(j: &J) -> Result<Self, String> {
-        let version = j.get("version").and_then(J::as_u64);
-        if !matches!(
-            version,
-            Some(
-                VERSION
-                    | INVARIANT_ERROR_VERSION
-                    | PARTIAL_STATE_VERSION
-                    | CANDIDATE_ERROR_VERSION
-                    | TEMPORAL_SOURCE_ERROR_VERSION
-                    | VIEW_SOURCE_ERROR_VERSION
-                    | BAD_PREFIX_VERSION
-                    | TERMINAL_VERSION
-                    | INITIAL_TEMPORAL_ERROR_VERSION
-                    | SHIFT_VERSION
-                    | EVALUATION_ERROR_VERSION
-            )
-        ) {
-            return Err(format!(
-                "unsupported {FORMAT} version {version:?}; this build reads versions {VERSION}, {INVARIANT_ERROR_VERSION}, {PARTIAL_STATE_VERSION}, {CANDIDATE_ERROR_VERSION}, {TEMPORAL_SOURCE_ERROR_VERSION}, {VIEW_SOURCE_ERROR_VERSION}, {BAD_PREFIX_VERSION}, {TERMINAL_VERSION}, {INITIAL_TEMPORAL_ERROR_VERSION}, {SHIFT_VERSION} and {EVALUATION_ERROR_VERSION}"
-            ));
-        }
+        let version = known_version(j)?;
         let variables = strings(j.get("variables")).ok_or("`variables` must be a list of names")?;
         let states_j = j
             .get("states")
@@ -1135,6 +1131,7 @@ impl TraceDoc {
             properties: property_names(j)?,
             concrete_closure: closure_claim(j)? == Some(Closure::Concrete),
             view_closure: closure_claim(j)? == Some(Closure::View),
+            unevaluated: unevaluated_names(j, version)?,
             shift,
             trace_number,
             simulation: search_claim(j)?,
@@ -1239,6 +1236,7 @@ impl TraceDoc {
             shift: None,
             trace_number: None,
             view_closure: false,
+            unevaluated: Vec::new(),
             simulation: false,
             witnesses: Vec::new(),
             draws: Vec::new(),
@@ -1293,6 +1291,8 @@ impl TraceDoc {
             INITIAL_TEMPORAL_ERROR_VERSION
         } else if matches!(self.ending, Some(Ending::EvaluationError { .. })) {
             EVALUATION_ERROR_VERSION
+        } else if !self.unevaluated.is_empty() {
+            UNEVALUATED_VERSION
         } else if self.shift.is_some() {
             SHIFT_VERSION
         } else {
@@ -1313,6 +1313,9 @@ impl TraceDoc {
         }
         if !self.properties.is_empty() {
             j["properties"] = J::from(self.properties.clone());
+        }
+        if !self.unevaluated.is_empty() {
+            j["unevaluated"] = J::from(self.unevaluated.clone());
         }
         if self.concrete_closure {
             j["closure"] = J::from("concrete");
@@ -1365,6 +1368,33 @@ pub(crate) fn state_json(
     state
 }
 
+/// A document's version, which this build must know.
+fn known_version(j: &J) -> Result<Option<u64>, String> {
+    let version = j.get("version").and_then(J::as_u64);
+    if !matches!(
+        version,
+        Some(
+            VERSION
+                | INVARIANT_ERROR_VERSION
+                | PARTIAL_STATE_VERSION
+                | CANDIDATE_ERROR_VERSION
+                | TEMPORAL_SOURCE_ERROR_VERSION
+                | VIEW_SOURCE_ERROR_VERSION
+                | BAD_PREFIX_VERSION
+                | TERMINAL_VERSION
+                | INITIAL_TEMPORAL_ERROR_VERSION
+                | SHIFT_VERSION
+                | EVALUATION_ERROR_VERSION
+                | UNEVALUATED_VERSION
+        )
+    ) {
+        return Err(format!(
+            "unsupported {FORMAT} version {version:?}; this build reads versions {VERSION}, {INVARIANT_ERROR_VERSION}, {PARTIAL_STATE_VERSION}, {CANDIDATE_ERROR_VERSION}, {TEMPORAL_SOURCE_ERROR_VERSION}, {VIEW_SOURCE_ERROR_VERSION}, {BAD_PREFIX_VERSION}, {TERMINAL_VERSION}, {INITIAL_TEMPORAL_ERROR_VERSION}, {SHIFT_VERSION}, {EVALUATION_ERROR_VERSION} and {UNEVALUATED_VERSION}"
+        ));
+    }
+    Ok(version)
+}
+
 /// A document's `properties`: absent (none), or a list of names.
 fn property_names(j: &J) -> Result<Vec<String>, String> {
     match j.get("properties") {
@@ -1373,6 +1403,22 @@ fn property_names(j: &J) -> Result<Vec<String>, String> {
             strings(Some(names)).ok_or_else(|| "`properties` must be a list of names".into())
         }
     }
+}
+
+/// A document's `unevaluated` names, which are exactly what
+/// [`UNEVALUATED_VERSION`] adds.
+fn unevaluated_names(j: &J, version: Option<u64>) -> Result<Vec<String>, String> {
+    let names = match j.get("unevaluated") {
+        None | Some(J::Null) => Vec::new(),
+        Some(names) => strings(Some(names)).ok_or("`unevaluated` must be a list of names")?,
+    };
+    if names.is_empty() == (version == Some(UNEVALUATED_VERSION)) {
+        return Err("`unevaluated` names require exactly dive-trace version 12".into());
+    }
+    if !names.is_empty() && property_names(j)?.is_empty() {
+        return Err("`unevaluated` names need `properties` that the word violates".into());
+    }
+    Ok(names)
 }
 
 /// The ending's `occurrence`: a count from 1, for an ending that names an
@@ -1405,7 +1451,10 @@ fn shift_claim(
     ending: Option<&Ending>,
 ) -> Result<Option<Shift>, String> {
     let shift = shift_field(j)?;
-    if shift.is_some() != (version == Some(SHIFT_VERSION)) {
+    // A document with unevaluated properties can close on a shifted state too.
+    let permitted =
+        version == Some(SHIFT_VERSION) || (shift.is_some() && version == Some(UNEVALUATED_VERSION));
+    if shift.is_some() != permitted {
         return Err("a shifted lasso requires exactly dive-trace version 10".into());
     }
     if shift.is_some() && !matches!(ending, Some(Ending::Lasso { .. })) {

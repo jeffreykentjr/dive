@@ -17,7 +17,9 @@ use super::{Analysis, AnalysisError, Candidate, CandidateWord};
 pub struct NativeWord {
     /// Property whose negation selected the candidate.
     pub target_property: String,
-    /// Complete attributed false-property set on this word.
+    /// Properties false on this word: all of them, or from a native graph the
+    /// target only, until [`super::periodic::external::GraphCheck::others`]
+    /// has evaluated the others.
     pub properties: Vec<String>,
     /// Concrete word positions, without repeating the closing target.
     pub states: Vec<dive_eval::next::StateVals>,
