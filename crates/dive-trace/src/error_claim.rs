@@ -193,7 +193,7 @@ impl Claim<'_> {
         if !matches!(self.endpoint.place(), ErrorPlace::Next | ErrorPlace::View) {
             return Ok(crate::next_error::feature_preflight(self.model));
         }
-        crate::next_error::effects_preflight(self.model, false, self.control, Some(self.host))
+        crate::next_error::effects_preflight(self.model, false, self.control)
     }
 
     /// Whether `error` is the claimed one.

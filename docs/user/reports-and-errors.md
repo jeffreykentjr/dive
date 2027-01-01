@@ -90,7 +90,7 @@ a replay that contradicts the search ends with exit 4.
 
 An evaluation error is `valid` when the steps are right and the check that
 failed, or `Next`, raises the same error in the last state. One whose
-evaluation has side effects can be `undecided`.
+evaluation draws at random can be `undecided`.
 
 `unsupported` names a feature that was not checked. A resource limit, timeout, incomplete bound, storage failure or internal error
 is never a successful result, and counters or worker details dive did not

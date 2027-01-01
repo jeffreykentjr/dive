@@ -2981,16 +2981,19 @@ fn run(
                         "TLC's replay after a failing check, in a specification that draws (RandomElement) (M1 core)",
                     ));
                 }
-                if plan.effects.registers || plan.effects.level {
+                if plan.effects.level {
                     return Err(Error::unsupported(
-                        "TLC's replay after a failing check, in a specification that uses TLCSet or TLCGet (M1 core)",
+                        "TLC's replay after a failing check, in a specification that uses TLCGet(\"level\") (M1 core)",
                     ));
                 }
                 // The search ends here; the graph has no part in the replay.
                 ex.graph = None;
                 let ordinal = ex.emitted - 1;
                 let saved = std::mem::take(&mut m.warnings);
+                // The search has printed these lines already (D-090).
+                let printed = m.printed.len();
                 let replay = ending::replay_after(m, ex, ordinal);
+                m.printed.truncate(printed);
                 for w in std::mem::replace(&mut m.warnings, saved) {
                     if parallel && !ex.warnings.contains(&w) {
                         ex.warnings.push(w);

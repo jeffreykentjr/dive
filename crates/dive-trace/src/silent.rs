@@ -3,6 +3,13 @@
 //! ([`crate::validate`]). Their arguments are evaluated as in the search.
 
 use dive_ir::{Effects, Expr, ExprId, Ir, OpRef, StdOp};
+use dive_model::Model;
+
+/// Whether `expr` can have an effect that replay does not leave out
+/// ([`only_silent`]), such as a random draw or I/O.
+pub(crate) fn acts(model: &Model, expr: ExprId) -> bool {
+    model.ir.node(expr).effects.intersects(Effects::IMPURE) && !only_silent(&model.ir, expr)
+}
 
 /// Whether every effect `root` can have, through the definitions it uses, is
 /// `Print`, `PrintT` or `TLCSet`. The host refuses a `TLCSet` of a string,

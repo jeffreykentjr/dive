@@ -104,7 +104,8 @@ fn real_next_errors_retain_source_cause_and_independently_validate() -> TestResu
 #[test]
 fn actual_next_function_receiver_requires_its_first_source_diagnostic_lifetime() -> TestResult {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for name in ["EmptyLazyQuery", "DefinedFunction"] {
+    // Pinned TLC ends each with 2147 and exit 75.
+    for name in ["EmptyLazyQuery", "DefinedFunction", "EffectBeforeReceiver"] {
         let file = root.join(format!(
             "crates/dive-api/tests/fixtures/next-receiver-lifetime/{name}.tla"
         ));
@@ -134,6 +135,10 @@ fn actual_next_function_receiver_requires_its_first_source_diagnostic_lifetime()
                     assert_eq!(value["tlc"]["reported"], 2179);
                     assert_eq!(value["tlc"]["verified"], true);
                     assert_eq!(report.exit_code_for(dive_api::ExitConvention::Tlc), 75);
+                    if name == "EffectBeforeReceiver" {
+                        let line = serde_json::json!(["\"actual-before-receiver\""]);
+                        assert_eq!(value["output"], line, "{value}");
+                    }
                     for (field, expected) in [
                         ("distinct", 1),
                         ("generated", 1),
@@ -182,12 +187,11 @@ fn actual_next_function_receiver_requires_its_first_source_diagnostic_lifetime()
 }
 
 #[test]
-fn effectful_later_and_multiple_lifetimes_gain_no_receiver_certificate() -> TestResult {
+fn later_and_multiple_lifetimes_gain_no_receiver_certificate() -> TestResult {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     for name in [
         "MultipleInitial",
         "LaterReceiver",
-        "EffectBeforeReceiver",
         "CandidateBeforeReceiver",
     ] {
         let file = root.join(format!(
@@ -221,9 +225,6 @@ fn effectful_later_and_multiple_lifetimes_gain_no_receiver_certificate() -> Test
                 assert_eq!(value["tlc"]["code"], 2179, "{name}: {value}");
                 assert_eq!(value["tlc"]["verified"], false, "{name}: {value}");
                 assert_eq!(report.exit_code_for(dive_api::ExitConvention::Tlc), 255);
-                if name == "EffectBeforeReceiver" {
-                    assert!(report.render_human().contains("actual-before-receiver"));
-                }
                 let mut forged = value["counterexample"]["trace"].clone();
                 forged["version"] = serde_json::json!(1);
                 let endpoint = &mut forged["ending"]["endpoint"];

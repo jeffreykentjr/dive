@@ -130,9 +130,13 @@ fn observed_with_former_note(v: &Value) -> Value {
 /// (for example, no overflow, D-008), TLC stops early.
 fn tlc_counts(transcript: &Path) -> Option<(u64, u64, u64)> {
     let text = tlc_runs::read_to_string(transcript).expect("TLC transcript");
-    if !text.contains("No error has been found") {
-        return None;
-    }
+    text.contains("No error has been found")
+        .then(|| last_counts(&text))
+        .flatten()
+}
+
+/// The counts of TLC's last line of statistics.
+fn last_counts(text: &str) -> Option<(u64, u64, u64)> {
     text.lines()
         .filter_map(|l| {
             let (g, rest) = l.split_once(" states generated, ")?;
@@ -142,6 +146,33 @@ fn tlc_counts(transcript: &Path) -> Option<(u64, u64, u64)> {
             Some((n(g)?, n(d)?, n(q)?))
         })
         .next_back()
+}
+
+/// Whether the fixture `name` prints and then fails to evaluate.
+pub(crate) fn prints_and_fails(name: &str) -> bool {
+    name.starts_with("ErPrint") && name != "ErPrintNonBool"
+}
+
+/// The run of such a fixture ends as TLC's did, with the lines TLC printed
+/// before its error.
+pub(crate) fn assert_error_as_tlc(name: &str, core: &Value, transcript: &Path, exit: i64) {
+    let text = tlc_runs::read_to_string(transcript).expect("TLC transcript");
+    let verdict = match name {
+        "ErPrintAssert" => "assertion-failure",
+        "ErPrintOverflow" => "overflow",
+        _ => "evaluation-error",
+    };
+    assert_eq!(core["verdict"], verdict, "{name}: {core:#}");
+    assert_eq!(core["exit"], exit, "{name}: {core:#}");
+    let counts =
+        ["generated", "distinct", "left_on_queue"].map(|key| core["statistics"][key].as_u64());
+    let (generated, distinct, queue) = last_counts(&text).expect("TLC's statistics");
+    assert_eq!(counts, [generated, distinct, queue].map(Some), "{name}");
+    let tlc = tlc_printed(transcript);
+    let printed = core["output"].as_array().expect("output");
+    assert!(!printed.is_empty(), "{name}: {core:#}");
+    // TLC may print again while it reports the error (D-090).
+    assert_eq!(printed[..], tlc[..printed.len().min(tlc.len())], "{name}");
 }
 
 /// Fixtures only the retired reference engine ran (#791): Core refuses each
@@ -163,19 +194,23 @@ const REFERENCE_ONLY: &[&str] = &[
     "ErPostNonEnum",
     "ErPostOverflow",
     "ErPostTypeErr",
-    "ErPrintAssert",
-    "ErPrintChoose",
-    "ErPrintDivZero",
-    "ErPrintDomain",
-    "ErPrintEnabled",
-    "ErPrintNonBoolIf",
-    "ErPrintNonEnum",
-    "ErPrintTypeErr",
 ];
 
 /// TLC prints again while it rebuilds the trace of this violation, and Core
 /// does not (D-090).
 const PRINTED_ONCE: &str = "PrViol";
+
+fn assert_printed_once(core: &Value, transcript: &Path) {
+    assert_eq!(core["verdict"], "invariant-violation", "{core:#}");
+    assert_eq!(core["property"], "Inv", "{core:#}");
+    assert_eq!(core["statistics"]["generated"], 3, "{core:#}");
+    assert_eq!(core["statistics"]["distinct"], 3, "{core:#}");
+    assert_eq!(core["counterexample"]["length"], 3, "{core:#}");
+    // TLC goes on to print the same lines twice more.
+    let printed = tlc_printed(transcript);
+    assert_eq!(printed.len(), 6, "{printed:?}");
+    assert_eq!(core["output"], serde_json::json!(printed[..2]), "{core:#}");
+}
 
 fn check_dir(dir: &str) -> usize {
     let mut agreed = 0;
@@ -204,15 +239,7 @@ fn check_dir(dir: &str) -> usize {
             continue;
         }
         if name == PRINTED_ONCE {
-            assert_eq!(core["verdict"], "invariant-violation", "{core:#}");
-            assert_eq!(core["property"], "Inv", "{core:#}");
-            assert_eq!(core["statistics"]["generated"], 3, "{core:#}");
-            assert_eq!(core["statistics"]["distinct"], 3, "{core:#}");
-            assert_eq!(core["counterexample"]["length"], 3, "{core:#}");
-            // TLC goes on to print the same lines twice more.
-            let printed = tlc_printed(&transcript);
-            assert_eq!(printed.len(), 6, "{printed:?}");
-            assert_eq!(core["output"], serde_json::json!(printed[..2]), "{core:#}");
+            assert_printed_once(&core, &transcript);
             agreed += 1;
             continue;
         }
@@ -222,6 +249,12 @@ fn check_dir(dir: &str) -> usize {
                 core["message"].as_str().is_some_and(|m| m.contains(word)),
                 "{name}: {core:#}"
             );
+            continue;
+        }
+        // 2147483647 + 2 has a value in the default profile (D-004).
+        if prints_and_fails(&name) && name != "ErPrintOverflow" {
+            assert_error_as_tlc(&name, &core, &transcript, 13);
+            agreed += 1;
             continue;
         }
         if name.starts_with("ErPropInit") {

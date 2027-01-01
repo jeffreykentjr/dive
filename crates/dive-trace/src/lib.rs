@@ -85,7 +85,6 @@ pub const SOURCE_DIGEST: &str = env!("DIVE_SOURCE_DIGEST");
 mod bfs_level;
 mod candidate_error;
 mod choices;
-mod diagnostic;
 mod draw_scope;
 mod draws;
 pub mod enabled;

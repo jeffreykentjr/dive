@@ -162,16 +162,16 @@ fn init_partial_completeness_precedes_checks_and_respects_control() -> TestResul
             matches!(newness.try_read(&init_request(&newness_model)?)?.0.validation,Validation::Unsupported(ref feature) if feature.contains("already found a state"))
         );
         let (effects, effects_model) = input(
-            "Init == PrintT(\"unconfirmed\") /\\ x=0\nNext == x'=x /\\ y'=y",
+            "Init == PrintT(\"no output\") /\\ x=0\nNext == x'=x /\\ y'=y",
             options,
         )?;
-        assert!(matches!(
+        assert_eq!(
             effects
                 .try_read(&init_request(&effects_model)?)?
                 .0
                 .validation,
-            Validation::Unsupported(_)
-        ));
+            Validation::Valid
+        );
     }
     Ok(())
 }
@@ -382,11 +382,12 @@ fn earlier_events_effects_and_typed_stops_do_not_certify_a_partial_terminal() ->
             "ASSUME PrintT(\"no output\")\nInit == x=0 /\\ y=0\nNext == x'=1",
             "Init == x=0 /\\ y=0\nNext == PrintT(\"no output\") /\\ x'=1",
         ] {
-            let (impure, _) = input(body, options)?;
-            assert!(matches!(
-                impure.try_read(&doc)?.0.validation,
-                Validation::Unsupported(_)
-            ));
+            let (silent, model) = input(body, options)?;
+            assert_eq!(
+                silent.try_read(&request(&model)?)?.0.validation,
+                Validation::Valid,
+                "{body}"
+            );
         }
     }
     Ok(())

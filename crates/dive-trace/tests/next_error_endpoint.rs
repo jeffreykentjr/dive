@@ -351,7 +351,7 @@ impl HostControl for StopAfter {
 }
 
 #[test]
-fn interruption_resource_and_effects_are_never_completed_validity() -> TestResult {
+fn interruption_resource_and_unrepeatable_effects_are_never_valid() -> TestResult {
     for options in [Options::dive(), Options::tlc()] {
         let input = Input::new(DIV, "")?;
         let doc = input.request(options)?;
@@ -404,12 +404,7 @@ fn interruption_resource_and_effects_are_never_completed_validity() -> TestResul
                 .try_read(&doc),
             Err(ValidationRunError::ResourceLimit { .. })
         ));
-        for effect in [
-            "PrintT(\"no\")",
-            "TLCSet(1,42)",
-            "RandomElement({TRUE})",
-            "TLCGet(1)=42",
-        ] {
+        for effect in ["RandomElement({TRUE})", "TLCGet(1)=42"] {
             let impure = Input::new(
                 &format!("Init == x=0\nNext == {effect} /\\ x'=1 \\div (x-x)"),
                 "",
@@ -419,15 +414,29 @@ fn interruption_resource_and_effects_are_never_completed_validity() -> TestResul
                 Validation::Unsupported(_)
             ));
         }
-        for startup in [
-            "ASSUME TLCSet(1,42)",
-            "ASSUME PrintT(\"no startup output\")",
-        ] {
-            let impure = Input::new(&format!("{startup}\n{DIV}"), "")?;
-            assert!(matches!(
-                impure.session(options).try_read(&doc)?.0.validation,
-                Validation::Unsupported(_)
-            ));
+        // Replay leaves these effects out, so they hide no error and make none.
+        for effect in ["PrintT(\"no\")", "Print(1, TRUE)", "TLCSet(1,42)"] {
+            for (startup, guard) in [("", effect), (effect, "TRUE")] {
+                let body = |divisor: &str| {
+                    let startup = if startup.is_empty() { "TRUE" } else { startup };
+                    format!(
+                        "ASSUME {startup}\nInit == x=0\nNext == {guard} /\\ x'=1 \\div ({divisor})"
+                    )
+                };
+                let silent = Input::new(&body("x-x"), "")?;
+                let word = silent.request(options)?;
+                assert_eq!(
+                    silent.session(options).try_read(&word)?.0.validation,
+                    Validation::Valid,
+                    "{startup} {guard}"
+                );
+                let without = Input::new(&body("x+1"), "")?;
+                assert_ne!(
+                    without.session(options).try_read(&word)?.0.validation,
+                    Validation::Valid,
+                    "{startup} {guard}"
+                );
+            }
         }
     }
     Ok(())
@@ -612,10 +621,7 @@ Next == PrintT(x) /\ Assert(x=1, "bound") /\ x'=1"#;
     for options in [Options::dive(), Options::tlc()] {
         let request = input.request(options)?;
         let session = input.session(options);
-        assert!(matches!(
-            session.try_read(&request)?.0.validation,
-            Validation::Unsupported(_)
-        ));
+        assert_eq!(session.try_read(&request)?.0.validation, Validation::Valid);
         let mut wire = request.to_json();
         wire["ending"]["endpoint"]["stage"] = json!("next-ordered-terminal");
         wire["ending"]["endpoint"]["reported"] = json!(2132);
@@ -639,11 +645,12 @@ Next == PrintT(x) /\ Assert(x=1, "bound") /\ x'=1"#;
             );
         }
         for effect in ["PrintT(1)", "TLCSet(1,42)"] {
-            let startup = Input::new(&format!("ASSUME {effect}\n{action}"), "")?;
-            assert!(matches!(
+            let startup = Input::new(&format!("{action}\nASSUME {effect}"), "")?;
+            assert_eq!(
                 startup.session(options).try_read(&doc)?.0.validation,
-                Validation::Unsupported(_)
-            ));
+                Validation::Valid,
+                "{effect}"
+            );
         }
         let fixed = Input::new(&action.replace("x=1,", "x=0,"), "")?;
         assert_ne!(

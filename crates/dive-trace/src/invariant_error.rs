@@ -140,11 +140,7 @@ pub(crate) fn stage(
                     ));
                 };
                 if !model.constraints.is_empty()
-                    || model
-                        .ir
-                        .node(first.pred.expr)
-                        .effects
-                        .intersects(dive_ir::Effects::IMPURE)
+                    || crate::silent::acts(model, first.pred.expr)
                     || model.evaluator.scope_has_effects(&first.pred.scope)
                     || !closed_state(model, &candidate, &driver)?
                 {
@@ -234,11 +230,7 @@ pub(crate) fn replay(
         ));
     };
     if !model.constraints.is_empty()
-        || model
-            .ir
-            .node(first.pred.expr)
-            .effects
-            .intersects(dive_ir::Effects::IMPURE)
+        || crate::silent::acts(model, first.pred.expr)
         || model.evaluator.scope_has_effects(&first.pred.scope)
     {
         return Ok(refused(

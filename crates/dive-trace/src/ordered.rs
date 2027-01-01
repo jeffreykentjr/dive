@@ -657,13 +657,12 @@ impl Driver<'_> {
     /// one found before.
     fn invariants_hold(&self, here: &St) -> Result<bool, EvalError> {
         use dive_ir::Effects;
-        let varies = Effects::IMPURE
-            .union(Effects::LIVE_TLCGET)
-            .union(Effects::READS_LEVEL);
+        let varies = Effects::LIVE_TLCGET.union(Effects::READS_LEVEL);
         self.at_site(Site::Invariant);
         for invariant in &self.model.invariants {
             let pred = &invariant.pred;
             if self.model.ir.node(pred.expr).effects.intersects(varies)
+                || crate::silent::acts(self.model, pred.expr)
                 || self.model.evaluator.scope_has_effects(&pred.scope)
                 || !matches!(self.holds(invariant, here, Site::Invariant)?, Ok(true))
             {

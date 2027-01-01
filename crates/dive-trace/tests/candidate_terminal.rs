@@ -128,9 +128,12 @@ fn diagnostic_error_priority_history_and_host_refusals_are_executed() -> TestRes
         assert!(
             matches!(view.try_read(&request(&model)?)?.0.validation,Validation::Unsupported(ref feature) if feature.contains("VIEW"))
         );
-        let (effects, model) = input("x'=2 /\\ y'=PrintT(0)", "", "", options)?;
+        let (prints, model) = input("PrintT(0) /\\ x'=2 /\\ y'=0", "", "", options)?;
+        let doc = request(&model)?;
+        assert_eq!(prints.try_read(&doc)?.0.validation, Validation::Valid);
+        let (draws, _) = input("x'=2 /\\ y'=RandomElement({0})", "", "", options)?;
         assert!(matches!(
-            effects.try_read(&request(&model)?)?.0.validation,
+            draws.try_read(&doc)?.0.validation,
             Validation::Unsupported(_)
         ));
     }
