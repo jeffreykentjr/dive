@@ -392,7 +392,7 @@ fn summary(tally: &Tally) -> String {
 }
 
 /// Fixed-seed runs Core refuses by name; a change means Core gained or lost one.
-const REFUSED_RUNS: usize = 3;
+const REFUSED_RUNS: usize = 2;
 
 #[test]
 fn fixed_seeds_validate() -> Result<()> {

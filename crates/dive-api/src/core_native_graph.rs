@@ -77,11 +77,11 @@ pub(crate) fn source_error(error: AnalysisError) -> Verdict {
         AnalysisError::Limit(bound) => Verdict::ResourceLimit {
             message: bound.into(),
         },
-        AnalysisError::Unsupported(_) | AnalysisError::UnsupportedValue(_) => {
-            Verdict::Unsupported {
-                feature: error.to_string(),
-            }
-        }
+        // The report of the whole check says what kind of refusal it is.
+        AnalysisError::Unsupported(feature) => Verdict::Unsupported {
+            feature: feature.into(),
+        },
+        AnalysisError::UnsupportedValue(feature) => Verdict::Unsupported { feature },
         _ => bug(&error.to_string()),
     }
 }

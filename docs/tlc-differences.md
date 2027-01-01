@@ -3496,9 +3496,13 @@ report another one than TLC: with `P == <>(x = 0) \/ 1 \div x = 1` and a
 deadlock at `x = 0`, TLC reports the division by zero and dive the deadlock.
 When `Init` reads strings, model values or records, dive reports a violated
 initial state first. Core gives TLC's error for a property of the form `<>S`,
-with the violating state when an invariant also fails on an initial state, and
-refuses when the order of such names decides. For other forms it may report that
-invariant.
+with the violating state when an invariant also fails on an initial state. For
+other forms, and when the order of such names decides, it may report that
+invariant; `--compat=tlc` refuses when the order decides.
+
+When a property has no value on two initial states, TLC and
+`--strategy symbolic-path` exit 75. Core reports the first of these errors with
+its state and exits 255, and `--compat=tlc` refuses by name.
 
 Two evaluation errors can also change the exit code, which follows the error
 that is reported. TLC computes every successor of a state before it checks the
