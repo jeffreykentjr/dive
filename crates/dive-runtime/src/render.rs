@@ -149,11 +149,7 @@ pub fn render_human(r: &CheckResult, ctx: Ctx) -> String {
             seen.admitted_keys, r.workers.used
         );
         if let Some(failure) = &seen.first_failure {
-            let _ = writeln!(
-                out,
-                "Seen storage {:?} failure: {}",
-                failure.phase, failure.error
-            );
+            let _ = writeln!(out, "Seen storage failure: {}", failure.error);
         }
     }
     for n in &r.notes {

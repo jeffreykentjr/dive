@@ -496,7 +496,7 @@ fn errors_match_tlc() {
         let out = stdout("errors", spec);
         let want = message(&out, err.tlc_code())
             .unwrap_or_else(|| panic!("{spec}: no TLC message {}", err.tlc_code()));
-        assert_eq!(err.message(), want, "{spec}");
+        assert_eq!(err.tlc_text(), want, "{spec}");
     }
 }
 

@@ -2191,7 +2191,7 @@ fn ended_result(
         && matches!(&trace, Some(Ok(t)) if t.len() == 2)
     {
         draw_note = Some(format!(
-            "The search reached {verdict:?}; its first-successor random trace has an unproved TLC replay/printing contract. Statistics record that stopping prefix, not a completed certification."
+            "The search ended with: {verdict}. Its first-successor random trace has an unproved TLC replay/printing contract. Statistics record that stopping prefix, not a completed certification."
         ));
         verdict = unsupported("TLC initial-predecessor random counterexample replay is not proved");
         trace = None;
@@ -2250,7 +2250,7 @@ fn ended_result(
     for (var, at) in &out.warnings {
         let name = plan.vars.get(usize::from(*var)).map_or("?", String::as_str);
         r.output.push(format!(
-            "@!@!@STARTMSG 2143:3 @!@!@\nThe variable {name} was changed while it is specified as UNCHANGED at\n{}\n@!@!@ENDMSG 2143 @!@!@",
+            "Warning: The variable {name} was changed while it is specified as UNCHANGED at\n{}",
             model.evaluator.location(ExprId(*at))
         ));
     }
@@ -2951,7 +2951,7 @@ fn check_once(
             r.diagnostic_witness = None;
         }
         if let Some(event) = usage.deciding_event_before_failure {
-            r.notes.push(format!("Core disk storage failed after the observed search event {event:?}; it supplies no certified model verdict."));
+            r.notes.push(format!("Core disk storage failed after the search had ended with: {event}. It supplies no certified model verdict."));
         }
     }
     (finish(r), run)

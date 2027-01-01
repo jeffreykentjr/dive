@@ -221,7 +221,7 @@ impl Module {
             .unwrap_or_default();
         let analysis = dive_sema::analyze_file(&revision.module, &super::search_options(revision))
             .map_err(|error| error.to_string())?;
-        let ir = dive_ir::lower(&analysis).map_err(|error| format!("{error:?}"))?;
+        let ir = dive_ir::lower(&analysis).map_err(|error| error.to_string())?;
         let names = ir
             .module(ir.root())
             .context

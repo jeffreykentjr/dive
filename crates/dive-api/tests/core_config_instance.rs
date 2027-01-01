@@ -530,7 +530,7 @@ fn demanded_initial_argument_errors_keep_the_context_report_and_validate_the_cau
             for field in ["generated", "distinct", "depth"] {
                 assert_eq!(doc["statistics"][field], 1);
             }
-            assert!(doc["message"].as_str().expect("cause").contains("2179"));
+            assert_eq!(doc["cause"]["code"], 2179, "{doc}");
             // Authored cause witness, not a producer-emitted formal trace. This
             // independently proves the demanded error and rejects forged causes.
             let cause = json!({"counterexample":{"trace":{

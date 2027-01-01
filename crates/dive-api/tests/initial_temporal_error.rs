@@ -432,7 +432,7 @@ fn the_first_violated_predicate_is_named() -> TestResult {
             };
             assert!(
                 human.contains(&format!(
-                    "The second argument of \\div is 0.\n@!@!@ENDMSG 2179 @!@!@\nError: {word} {name} is violated by the initial state:\nx = 1\n"
+                    "The second argument of \\div is 0.\nError: {word} {name} is violated by the initial state:\nx = 1\n"
                 )),
                 "{at}: {human}"
             );

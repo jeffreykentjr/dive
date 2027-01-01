@@ -642,7 +642,7 @@ impl Source {
             self.control.clone(),
         )
         .map_err(|error| match error {
-            ControlledBindError::Binding(failure) => Error::refusal(format!("{failure:?}")),
+            ControlledBindError::Binding(failure) => Error::refusal(failure.to_string()),
             other => Error::refusal(other.to_string()),
         })?;
         let scope = self

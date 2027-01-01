@@ -77,7 +77,11 @@ pub fn refuse_unproved_temporal_next_error(model: &Model, result: &mut CheckResu
     if cause.is_eval_exception() {
         return false;
     }
-    let observed = format!("Observed {site:?} evaluation error: {}", cause.tool_text());
+    let observed = format!(
+        "Evaluation error in the {} check: {}",
+        site.name(),
+        cause.message()
+    );
     result.verdict = Verdict::Unsupported {
         feature: "post-Next temporal-demand primary error classification without a reached-row replay certificate".into(),
     };
@@ -338,7 +342,11 @@ pub fn next_error_behind_initial_tableau_error(
         {
             (
                 first,
-                format!("Observed {site:?} evaluation error: {}", cause.tool_text()),
+                format!(
+                    "Evaluation error in the {} check: {}",
+                    site.name(),
+                    cause.message()
+                ),
             )
         }
         // The word of a failed check on a step ends with the step's candidate.
@@ -359,7 +367,11 @@ pub fn next_error_behind_initial_tableau_error(
         {
             (
                 first,
-                format!("Observed {site:?} evaluation error: {}", cause.tool_text()),
+                format!(
+                    "Evaluation error in the {} check: {}",
+                    site.name(),
+                    cause.message()
+                ),
             )
         }
         (

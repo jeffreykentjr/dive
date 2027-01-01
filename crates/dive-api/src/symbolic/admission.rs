@@ -62,7 +62,7 @@ pub(super) fn bind_with_policy(
 }
 
 fn binding_failed(failure: &dive_model::Failure) -> ExportError {
-    super::startup::while_binding(failure).unwrap_or_else(|| rejected(format!("{failure:?}")))
+    super::startup::while_binding(failure).unwrap_or_else(|| rejected(failure.to_string()))
 }
 
 pub(super) fn check_config(

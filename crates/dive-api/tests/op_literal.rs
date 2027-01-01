@@ -68,6 +68,43 @@ fn first_error(stdout: &str) -> Option<String> {
     None
 }
 
+/// The nested code of TLC's error text, and the text dive reports for it: the
+/// `-tool` markers left out, and the argument's position and value in place of
+/// the Java method and its `ClassCastException`.
+fn reported(text: &str) -> (u64, String) {
+    let code = text
+        .lines()
+        .find_map(|line| line.strip_prefix("@!@!@STARTMSG "))
+        .and_then(|rest| rest.split(':').next()?.parse().ok())
+        .expect("a nested message");
+    let plain: Vec<&str> = text.lines().filter(|l| !l.starts_with("@!@!@")).collect();
+    let plain = plain.join("\n");
+    let Some((head, java)) = plain.split_once("Attempted to apply the operator overridden") else {
+        return (code, plain);
+    };
+    let (which, op) = if java.contains("SequencesExt.foldLeft(") {
+        ("first", "FoldLeft")
+    } else {
+        assert!(java.contains("FiniteSetsExt.quantify("), "{text}");
+        ("second", "Quantify")
+    };
+    let value = if java.contains("Cannot cast tlc2.value.impl.StringValue to") {
+        "\"s\""
+    } else {
+        assert!(
+            java.contains("Cannot cast tlc2.value.impl.IntValue to"),
+            "{text}"
+        );
+        "0"
+    };
+    (
+        code,
+        format!(
+            "{head}The {which} argument of {op} should be an operator, but instead it is:\n{value}"
+        ),
+    )
+}
+
 #[test]
 fn literal_bodies_reach_java_methods_as_values() {
     let mut names: Vec<String> = std::fs::read_dir(root().join("specs"))
@@ -117,7 +154,11 @@ fn literal_bodies_reach_java_methods_as_values() {
                 assert_eq!(compat_verdict, core["verdict"], "{at}: {core:#}");
             }
             match &error {
-                Some(text) => assert_eq!(Some(text.as_str()), core["message"].as_str(), "{at}"),
+                Some(text) => {
+                    let (nested, message) = reported(text);
+                    assert_eq!(core["message"], message, "{at}");
+                    assert_eq!(core["cause"]["code"], nested, "{at}");
+                }
                 None => assert_eq!(core["verdict"], "success", "{at}: {core:#}"),
             }
         }

@@ -123,7 +123,7 @@ impl NativeQuotient<'_, '_> {
         let vals = self
             .values
             .read_retained(self.graph, row, self.control)
-            .map_err(|e| format!("{e:?}"))?;
+            .map_err(|e| e.to_string())?;
         vals.iter()
             .cloned()
             .collect::<Option<Vec<Value>>>()

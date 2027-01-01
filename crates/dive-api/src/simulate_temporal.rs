@@ -1471,9 +1471,9 @@ impl NativeTemporal {
                     AnalysisError::Stopped(_) | AnalysisError::BudgetMeasurement(_) => {
                         Outcome::Canceled
                     }
-                    other => Outcome::Internal(format!(
-                        "simulation native temporal predicate: {other:?}"
-                    )),
+                    other => {
+                        Outcome::Internal(format!("simulation native temporal predicate: {other}"))
+                    }
                 })
             })
     }
@@ -1499,7 +1499,7 @@ fn reference(
         } else {
             Outcome::Unsupported(format!(
                 "simulation temporal predicate evaluation: {}",
-                error.tool_text()
+                error.message()
             ))
         })
     })

@@ -212,6 +212,36 @@ pub struct TlcClass {
     pub verified: bool,
 }
 
+/// Why a check ended, in one sentence without a state: for a note or for the
+/// message of another verdict.
+impl std::fmt::Display for Verdict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Success => f.write_str("no error has been found"),
+            Self::InvariantViolated { property, .. } => {
+                write!(f, "invariant {property} is violated")
+            }
+            Self::PropertyViolatedInitially { property } => {
+                write!(f, "property {property} is violated by an initial state")
+            }
+            Self::ActionPropertyViolated { property } => {
+                write!(f, "action property {property} is violated")
+            }
+            Self::Deadlock => f.write_str("deadlock reached"),
+            Self::AssumptionFalse { message, .. }
+            | Self::PostconditionFalse { message, .. }
+            | Self::ModelError { message, .. }
+            | Self::NotCompletelySpecified { message, .. }
+            | Self::EvaluationError { message, .. }
+            | Self::ResourceLimit { message }
+            | Self::InternalError { message } => f.write_str(message),
+            Self::Unsupported { feature } => f.write_str(feature),
+            Self::Stopped(stopped) => stopped.fmt(f),
+            Self::BudgetMeasurement { error } => error.fmt(f),
+        }
+    }
+}
+
 impl Verdict {
     /// The verdict's kebab-case name in dive's output.
     #[must_use]

@@ -221,7 +221,7 @@ fn literal_enabled_in_a_safety_check_keeps_tlcs_error_under_compat() {
             assert_eq!(d["verdict"], "evaluation-error", "{cfg}: {d}");
             assert_eq!(d["tlc"]["exit_status"], exit, "{cfg}: {d}");
             let message = d["message"].as_str().expect("message");
-            assert!(!message.contains("STARTMSG 2280"), "{cfg}: {d}");
+            assert_ne!(d["cause"]["code"], 2280, "{cfg}: {d}");
             assert!(message.contains(TLC_MESSAGE), "{cfg}: {d}");
         }
     }

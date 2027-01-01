@@ -200,11 +200,11 @@ fn caller_order_distinguishes_receiver_normalization_from_conversion() {
             }
             let d = core.to_json();
             let message = d["message"].as_str().expect("argument message");
-            assert!(message.contains("STARTMSG 2283:"), "{message}");
+            assert_eq!(d["cause"]["code"], 2283, "{d}");
             assert!(!message.contains("Attempted to compare boolean"));
             if name == "AntiFunctionRawEmpty" {
                 assert!(message.contains("The argument of AntiFunction"));
-                assert!(message.contains("\n{}\n"));
+                assert!(message.ends_with("\n{}"));
             } else {
                 assert!(message.contains("The argument of LongestCommonPrefix"));
             }
@@ -252,7 +252,7 @@ fn prefix_diagnostic_preserves_selective_original_product_demand() {
             assert_eq!(
                 d["message"],
                 format!(
-                    "@!@!@STARTMSG 2283:0 @!@!@\nThe argument of LongestCommonPrefix should be a non-empty set, but instead it is:\n{set}\n@!@!@ENDMSG 2283 @!@!@"
+                    "The argument of LongestCommonPrefix should be a non-empty set, but instead it is:\n{set}"
                 ),
                 "{name}/{compat}"
             );

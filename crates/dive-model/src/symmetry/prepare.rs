@@ -404,6 +404,7 @@ fn prepare_group(
             }
             let (Value::Model(domain), Value::Model(range)) = (&domain, range) else {
                 return Err(symmetry_runtime_error(
+                    &declaration.name,
                     "Symmetry function must have model values as domain and range.",
                 ));
             };

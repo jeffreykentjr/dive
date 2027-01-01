@@ -42,15 +42,16 @@ type Graph = (dive_value::Set, dive_value::Set);
 
 /// A Java exception thrown inside an override's method, as `MethodValue`
 /// reports it (`TLC_MODULE_VALUE_JAVA_METHOD_OVERRIDE`, with the JVM's
-/// message, measured on the pinned JRE 17).
-fn java_exception(op: StdOp, message: &str) -> EvalError {
+/// message, measured on the pinned JRE 17). `report` is dive's text for it.
+fn java_exception(op: StdOp, message: &str, report: String) -> EvalError {
     match crate::std::java_signature(op) {
         Some(sig) => EvalError::eval_exception(
             Ec::JavaMethodOverride,
-            format!(
-                "Attempted to apply the operator overridden by the Java method\n{sig},\nbut it produced the following error:\n{message}"
-            ),
-        ),
+            report,
+        )
+        .with_tlc_text(format!(
+            "Attempted to apply the operator overridden by the Java method\n{sig},\nbut it produced the following error:\n{message}"
+        )),
         None => refuse_case(op, "a Java exception inside the override"),
     }
 }
@@ -87,7 +88,7 @@ impl Core {
         let o = |k: usize| -> Result<&OpVal> {
             match args.get(k) {
                 Some(StdArg::Op(o)) => Ok(o),
-                Some(StdArg::V(x)) => Err(self.cast_error(op, x, "OpValue")),
+                Some(StdArg::V(x)) => Err(self.cast_error(op, x, Some(k), "OpValue")),
                 None => Err(EvalError::bug(format!(
                     "{} argument {k}",
                     op.qualified_name()
@@ -147,6 +148,7 @@ impl Core {
                         return Err(java_exception(
                             op,
                             "Cannot invoke \"tlc2.value.impl.Value.normalize()\" because the return value of \"tlc2.value.impl.Value.toSetEnum()\" is null",
+                            self.wrong_argument(op, Some(0), "a finite set", s),
                         ));
                     };
                     Ok(Value::tuple(elems.to_vec()))
@@ -364,10 +366,10 @@ impl Core {
                 StdOp::FiniteSetsExtFoldSet => {
                     let set = v(2)?;
                     let Value::Set(s) = set else {
-                        return Err(self.cast_error(op, set, "Enumerable"));
+                        return Err(self.cast_error(op, set, Some(2), "Enumerable"));
                     };
                     if !is_enumerable(set) {
-                        return Err(self.cast_error(op, set, "Enumerable"));
+                        return Err(self.cast_error(op, set, Some(2), "Enumerable"));
                     }
                     let elems = self.tlc_elements(s, "FoldSet")?;
                     let f = o(0)?;
@@ -476,8 +478,15 @@ impl Core {
     // -------------------------------------------------------------------------
 
     /// The `ClassCastException` the method handle's spreader throws for an
-    /// argument of the wrong class, as `MethodValue` reports it.
-    pub(crate) fn cast_error(&self, op: StdOp, v: &Value, class: &str) -> EvalError {
+    /// argument of the wrong class, as `MethodValue` reports it. `position` is
+    /// the argument's index in the call, where it is known.
+    pub(crate) fn cast_error(
+        &self,
+        op: StdOp,
+        v: &Value,
+        position: Option<usize>,
+        class: &str,
+    ) -> EvalError {
         let msg = format!(
             "Cannot cast tlc2.value.impl.{} to tlc2.value.impl.{class}",
             java_class(v)
@@ -485,10 +494,20 @@ impl Core {
         match crate::std::java_signature(op) {
             Some(sig) => EvalError::eval_exception(
                 Ec::JavaMethodOverride,
-                format!(
-                    "Attempted to apply the operator overridden by the Java method\n{sig},\nbut it produced the following error:\n{msg}"
+                self.wrong_argument(
+                    op,
+                    position,
+                    match class {
+                        "OpValue" => "an operator",
+                        "Enumerable" => "a finite set",
+                        _ => "an integer",
+                    },
+                    v,
                 ),
-            ),
+            )
+            .with_tlc_text(format!(
+                "Attempted to apply the operator overridden by the Java method\n{sig},\nbut it produced the following error:\n{msg}"
+            )),
             None => EvalError::unsupported(format!(
                 "a {} argument to {}",
                 java_class(v),
@@ -497,13 +516,35 @@ impl Core {
         }
     }
 
+    /// The text for an argument `v` of `op` that is not `expected`.
+    fn wrong_argument(
+        &self,
+        op: StdOp,
+        position: Option<usize>,
+        expected: &str,
+        v: &Value,
+    ) -> String {
+        let which = match position {
+            Some(0) => "The first",
+            Some(1) => "The second",
+            Some(2) => "The third",
+            Some(3) => "The fourth",
+            _ => "An",
+        };
+        format!(
+            "{which} argument of {} should be {expected}, but instead it is:\n{}",
+            crate::error::operator_name(op),
+            self.ppr(v)
+        )
+    }
+
     /// An argument declared `IntValue`: TLC's `int`.
     fn java_int(&self, op: StdOp, v: &Value) -> Result<i32> {
         match v {
             Value::Int(i) => i32::try_from(*i)
                 .map_err(|_| refuse_case(op, "an integer outside TLC's 32-bit range")),
             Value::BigInt(_) => Err(refuse_case(op, "an integer outside TLC's 32-bit range")),
-            _ => Err(self.cast_error(op, v, "IntValue")),
+            _ => Err(self.cast_error(op, v, None, "IntValue")),
         }
     }
 
@@ -673,6 +714,7 @@ impl Core {
             return Err(java_exception(
                 op,
                 "Cannot read field \"values\" because \"fcn\" is null",
+                self.wrong_argument(op, Some(1), "a bag", b),
             ));
         };
         // TLA+ comparisons (ADR 0172) do not depend on the order the bag is
@@ -1092,6 +1134,10 @@ impl Core {
                         return Err(java_exception(
                             op,
                             &format!("String index out of range: {idx}"),
+                            format!(
+                                "Evaluating {} failed.\nThe strings have different lengths, and one of them has only {idx} characters.",
+                                crate::error::operator_name(op)
+                            ),
                         ));
                     };
                     if prefix[idx] != *c {
@@ -1141,19 +1187,20 @@ impl Core {
         }
         // `s.size() <= t.size()` with `s` or `t` null (locals 2 and 3 of a
         // class compiled without variable names).
-        let npe = |local: u8| {
+        let npe = |local: u8, v: &Value| {
             java_exception(
                 op,
                 &format!(
                     "Cannot invoke \"tlc2.value.impl.TupleValue.size()\" because \"<local{local}>\" is null"
                 ),
+                self.wrong_argument(op, Some(usize::from(local) - 2), "a sequence", v),
             )
         };
         let Some(s) = self.to_tuple(a) else {
-            return Err(npe(2));
+            return Err(npe(2, a));
         };
         let Some(t) = self.to_tuple(b) else {
-            return Err(npe(3));
+            return Err(npe(3, b));
         };
         if s.len() > t.len() {
             return Ok(Value::FALSE);
@@ -1430,11 +1477,16 @@ impl Core {
                 None => Err(EvalError::coded(
                     Ec::JavaMethodOverride,
                     format!(
-                        "Attempted to apply the operator overridden by the Java method\n{},\nbut it produced the following error:\nAttempted to access nonexistent field '{name}' of record\n{}",
-                        crate::std::java_signature(op).unwrap_or(""),
+                        "Evaluating {} failed.\nAttempted to access nonexistent field '{name}' of record\n{}",
+                        crate::error::operator_name(op),
                         self.ppr(val)
                     ),
-                )),
+                )
+                .with_tlc_text(format!(
+                    "Attempted to apply the operator overridden by the Java method\n{},\nbut it produced the following error:\nAttempted to access nonexistent field '{name}' of record\n{}",
+                    crate::std::java_signature(op).unwrap_or(""),
+                    self.ppr(val)
+                ))),
             }
         };
         let d = field("den")?;

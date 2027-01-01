@@ -143,7 +143,7 @@ fn initial_guard_checks_the_function_before_selecting_an_entry() {
                 assert_eq!(doc["tlc"]["name"], "TLC_NESTED_EXPRESSION", "{doc}");
                 assert_eq!(doc["tlc"]["code"], 2103);
                 assert_eq!(doc["tlc"]["verified"], false);
-                assert!(doc["message"].as_str().expect("cause").contains("2179"));
+                assert_eq!(doc["cause"]["code"], 2179, "{doc}");
                 for field in ["generated", "distinct", "depth"] {
                     assert_eq!(doc["statistics"][field], 0, "{name}: {doc}");
                 }

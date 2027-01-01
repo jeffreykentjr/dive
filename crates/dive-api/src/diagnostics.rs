@@ -381,7 +381,7 @@ mod tests {
             .into_config()
             .ok_or("valid configuration")?;
         let model = dive_model::bind(ir, &config, &dive_model::BindOptions::tlc())
-            .map_err(|e| format!("{e:?}"))?;
+            .map_err(|e| e.to_string())?;
         // The planner's own refusal of an action-level temporal guard, as the
         // checker reports it before any search.
         let Err(planning) = dive_liveness::plan::lower_violation(

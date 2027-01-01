@@ -360,7 +360,7 @@ impl std::fmt::Display for Error {
             | Self::PrefixValidation { report, .. }
             | Self::EndpointValidation { report } => write!(
                 f,
-                "{}: temporal candidate did not pass independent validation: {:?}",
+                "{}: temporal candidate did not pass independent validation: {}",
                 self.code(),
                 report.validation
             ),

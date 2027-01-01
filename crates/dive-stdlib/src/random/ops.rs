@@ -56,6 +56,8 @@ pub enum RandomError {
         method: &'static str,
         /// The exception's message.
         message: String,
+        /// The failure in the terms of the specification.
+        report: String,
     },
     /// A value-layer error that TLC reports with its own class.
     Value(ValueError),
@@ -73,9 +75,18 @@ impl RandomError {
         }
     }
 
-    /// The message TLC prints.
+    /// The message: TLC's text, except that no Java method is named.
     #[must_use]
     pub fn message(&self) -> String {
+        match self {
+            Self::JavaOverride { report, .. } => report.clone(),
+            _ => self.tlc_text(),
+        }
+    }
+
+    /// The text TLC prints, for a comparison with its output.
+    #[must_use]
+    pub fn tlc_text(&self) -> String {
         match self {
             Self::Argument {
                 position,
@@ -92,7 +103,9 @@ impl RandomError {
             } => {
                 format!("Applying {op} to the following value,\nwhich is not {expected}:\n{value}")
             }
-            Self::JavaOverride { method, message } => format!(
+            Self::JavaOverride {
+                method, message, ..
+            } => format!(
                 "Attempted to apply the operator overridden by the Java method\n{method},\n\
                  but it produced the following error:\n{message}"
             ),
@@ -127,9 +140,17 @@ fn in_override(method: &'static str) -> impl Fn(ValueError) -> RandomError {
         k if k.tlc_code() == 1000 => RandomError::JavaOverride {
             method,
             message: e.message().to_owned(),
+            report: format!("Evaluating {} failed.\n{}", operator(method), e.message()),
         },
         _ => RandomError::Value(e),
     }
+}
+
+/// The operator that the Java method with the signature `method` overrides:
+/// the two have the same name.
+fn operator(method: &str) -> &str {
+    let name = method.split('(').next().unwrap_or(method);
+    name.rsplit('.').next().unwrap_or(name)
 }
 
 /// Infinite sets: TLC's `toSetEnum` gives `null` for them, and `isFinite` is false.
@@ -175,6 +196,12 @@ pub fn random_element(set: &Value, ctx: Ctx, src: &mut dyn RandomSource) -> Resu
         expected: "a finite set",
         value: ppr(v, ctx),
     };
+    let empty = |v: &Value| {
+        format!(
+            "The argument of RandomElement should be a non-empty set, but instead it is:\n{}",
+            ppr(v, ctx)
+        )
+    };
     let Value::Set(s) = set else {
         return Err(wrong(set));
     };
@@ -216,6 +243,7 @@ pub fn random_element(set: &Value, ctx: Ctx, src: &mut dyn RandomSource) -> Resu
                     "Attempted to retrieve out-of-bounds element from the interval value {}.",
                     ppr(set, ctx)
                 ),
+                report: empty(set),
             });
         }
         let v = lo
@@ -235,6 +263,7 @@ pub fn random_element(set: &Value, ctx: Ctx, src: &mut dyn RandomSource) -> Resu
             // Java's ArrayIndexOutOfBoundsException text. TLC's length is the
             // backing array's capacity, 0 for literal and most other empty sets.
             message: format!("Index {idx} out of bounds for length {len}"),
+            report: empty(set),
         })
 }
 
@@ -286,6 +315,9 @@ pub fn random_subset(
     let negative = || RandomError::JavaOverride {
         method: RANDOM_SUBSET_METHOD,
         message: k.to_string(),
+        report: format!(
+            "The first argument of RandomSubset should be a nonnegative integer, but instead it is:\n{k}"
+        ),
     };
 
     if s.as_fcn_set().is_some() || s.as_rcd_set().is_some() || s.as_product().is_some() {

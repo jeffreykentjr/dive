@@ -139,6 +139,37 @@ pub enum Verdict {
     },
 }
 
+/// How the search ended, in words.
+impl std::fmt::Display for Verdict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Success => f.write_str("no error has been found"),
+            Self::InvariantViolated { property, .. } => {
+                write!(f, "invariant {property} is violated")
+            }
+            Self::Deadlock => f.write_str("deadlock reached"),
+            Self::NoNextAction => f.write_str("there is no next-state action"),
+            Self::PropertyViolatedInitially { property } => {
+                write!(f, "property {property} is violated by an initial state")
+            }
+            Self::ActionPropertyViolated { property } => {
+                write!(f, "action property {property} is violated")
+            }
+            Self::Failed => f.write_str("an evaluation error or an incomplete state"),
+            Self::Unsupported { feature } => f.write_str(feature),
+            Self::Budget => f.write_str("a run limit was reached"),
+            Self::TraceBudget => {
+                f.write_str("a run limit was reached while building the counterexample")
+            }
+            Self::Admission { max, .. } => write!(f, "the limit of {max} was reached"),
+            Self::GraphStop => f.write_str("the behavior graph could not be kept"),
+            Self::PrefixStop { level } => write!(f, "stopped after level {level}"),
+            Self::CheckpointPaused { next_level } => write!(f, "paused before level {next_level}"),
+            Self::CheckpointError { message } | Self::Internal { message } => f.write_str(message),
+        }
+    }
+}
+
 /// An admission limit (`--max-states`, `--max-depth`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Limit {

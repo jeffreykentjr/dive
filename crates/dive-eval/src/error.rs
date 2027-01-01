@@ -285,6 +285,9 @@ struct Inner {
     class: ErrorClass,
     ec: Ec,
     message: String,
+    /// TLC's text, where [`Self::message`] says it in the terms of the
+    /// specification.
+    tlc: Option<String>,
     origin: Option<ExprId>,
     /// Whether TLC raises this as an `EvalException` (not wrapped by a Java
     /// override) rather than as a `TLCRuntimeException`.
@@ -323,6 +326,7 @@ impl EvalError {
             class,
             ec,
             message,
+            tlc: None,
             origin: None,
             eval_exception,
             exception_kind: None,
@@ -437,17 +441,33 @@ impl EvalError {
 
     /// Constructs the actual native wrapper without recovering its cause from
     /// presentation text. Only the evaluator's native dispatch uses this path.
-    pub(crate) fn wrapped_override(
-        operator: dive_ir::StdOp,
-        message: String,
-        cause: &Self,
-    ) -> Self {
-        let mut error = Self::coded(Ec::JavaMethodOverride, message);
+    pub(crate) fn wrapped_override(operator: dive_ir::StdOp, tlc: String, cause: &Self) -> Self {
+        let mut error = Self::failed_operator(operator, tlc, cause);
         error.0.override_cause = Some((operator, cause.ec()));
         error.0.lazy_elements = cause.0.lazy_elements;
         error.0.not_enumerable = cause.0.not_enumerable;
         error.0.cause = cause.0.cause;
         error
+    }
+
+    /// The failure `cause` of a library operator, for which TLC says `tlc`: it
+    /// names the operator's Java method.
+    pub(crate) fn failed_operator(operator: dive_ir::StdOp, tlc: String, cause: &Self) -> Self {
+        Self::coded(
+            Ec::JavaMethodOverride,
+            format!(
+                "Evaluating {} failed.\n{}",
+                operator_name(operator),
+                cause.message()
+            ),
+        )
+        .with_tlc_text(tlc)
+    }
+
+    /// This error, for which TLC says `text`.
+    pub(crate) fn with_tlc_text(mut self, text: String) -> Self {
+        self.0.tlc = Some(text);
+        self
     }
 
     /// This error of an open comparison, standing for the failure of a later
@@ -642,11 +662,19 @@ impl EvalError {
         self.0.ec
     }
 
-    /// The message: TLC's text for an evaluation error, the feature for a
-    /// refusal.
+    /// The message: the text for an evaluation error, the feature for a
+    /// refusal. It is TLC's text, except where that names a Java method, a Java
+    /// class or a nested `-tool` message ([`Self::tlc_text`]).
     #[must_use]
     pub fn message(&self) -> &str {
         &self.0.message
+    }
+
+    /// The text TLC prints for this error with `-tool`, for a comparison with
+    /// its output. A report prints [`Self::message`].
+    #[must_use]
+    pub fn tlc_text(&self) -> &str {
+        self.0.tlc.as_ref().unwrap_or(&self.0.message)
     }
 
     /// The node the error was raised at.
@@ -725,6 +753,9 @@ impl EvalError {
         if self.is_eval() {
             self.0.class = ErrorClass::Unsupported;
             self.0.message.insert_str(0, PAST_SET_LIMIT);
+            if let Some(tlc) = &mut self.0.tlc {
+                tlc.insert_str(0, PAST_SET_LIMIT);
+            }
         }
         self
     }
@@ -739,6 +770,11 @@ impl EvalError {
             return (error, message);
         };
         kept.clone_into(&mut error.0.message);
+        if let Some(tlc) = &mut error.0.tlc
+            && let Some(kept) = tlc.strip_prefix(PAST_SET_LIMIT).map(str::to_owned)
+        {
+            *tlc = kept;
+        }
         error.0.class = ErrorClass::Eval;
         (error, message.replacen(PAST_SET_LIMIT, "", 1))
     }
@@ -755,10 +791,13 @@ impl EvalError {
     /// whether a value is an element: `SetPredValue.member` raises a general
     /// error in place of an `EvalException`. The text keeps the cause.
     pub(crate) fn in_membership(&self) -> Self {
-        let error = Self::general(format!(
-            "Cannot decide if a value is an element of a set {{x \\in S : P}}, because P fails for it:\n{}",
-            self.0.message
-        ));
+        let say = |cause: &str| {
+            format!(
+                "Cannot decide if a value is an element of a set {{x \\in S : P}}, because P fails for it:\n{cause}"
+            )
+        };
+        let mut error = Self::general(say(&self.0.message));
+        error.0.tlc = self.0.tlc.as_deref().map(say);
         match self.0.origin {
             Some(origin) => error.at(origin),
             None => error,
@@ -779,18 +818,27 @@ impl EvalError {
 
     /// The error as TLC prints it nested in another `-tool` message: the bare
     /// message for `GENERAL`, or the message wrapped in its own
-    /// `@!@!@STARTMSG code:0 @!@!@` block.
+    /// `@!@!@STARTMSG code:0 @!@!@` block. For a comparison with TLC's output,
+    /// never for a report.
     #[must_use]
     pub fn tool_text(&self) -> String {
         match self.0.ec {
-            Ec::General => self.0.message.clone(),
+            Ec::General => self.tlc_text().to_owned(),
             ec => format!(
                 "@!@!@STARTMSG {}:0 @!@!@\n{}\n@!@!@ENDMSG {} @!@!@",
                 ec.code(),
-                self.0.message,
+                self.tlc_text(),
                 ec.code()
             ),
         }
+    }
+}
+
+/// `op` as a specification writes it.
+pub(crate) fn operator_name(op: dive_ir::StdOp) -> &'static str {
+    match op.name() {
+        "-." => "-",
+        name => name,
     }
 }
 

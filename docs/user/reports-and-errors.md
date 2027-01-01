@@ -130,6 +130,13 @@ budget stop. The tests normalize only fixture paths, elapsed times and the
 host's memory metric. See the
 [fixture guide](../../crates/dive-cli/tests/fixtures/report-schema/README.md).
 
+For an evaluation error, `message` says where it came up and what failed, and
+`cause` gives TLC's `code` and `name` for the error itself, for example 2179 and
+`TLC_MODULE_DIVISION_BY_ZERO`. `tlc` gives the class that decides the exit code,
+which can be that of the check around it, such as 2111 for an invariant. The
+message has TLC's text, except that an error inside a library operator names the
+operator where TLC names its Java method.
+
 Stable diagnostic codes and spans belong to the report; display text is for
 people. Not every TLC deciding error class is classified. Record the profile
 and schema version in any automation that reads reports.

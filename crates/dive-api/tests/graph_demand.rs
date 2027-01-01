@@ -199,12 +199,7 @@ fn demanded_comparisons_and_argument_diagnostics_retain_errors_or_guarded_refusa
             } else {
                 2154
             };
-            assert!(
-                doc["message"]
-                    .as_str()
-                    .is_some_and(|message| message.contains(&format!("STARTMSG {nested}:"))),
-                "{name}: {doc}"
-            );
+            assert_eq!(doc["cause"]["code"], nested, "{name}: {doc}");
         }
     }
 }

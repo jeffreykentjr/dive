@@ -867,7 +867,7 @@ fn check_file_on_stack(
     let ir = match dive_ir::lower(&analysis) {
         Ok(ir) => Arc::new(ir),
         Err(e) => {
-            report.phase = Phase::Unlowered(format!("lowering the specification: {e:?}"));
+            report.phase = Phase::Unlowered(format!("lowering the specification: {e}"));
             return Ok(report);
         }
     };
@@ -1254,7 +1254,7 @@ fn independent_check(
         .map_err(|error| error.to_string())?;
         match replay::validate(&value, ir, config, options, None, control)? {
             replay::Read::Report(dive_trace::Validation::Valid) => Ok(()),
-            replay::Read::Report(invalid) => Err(format!("{invalid:?}")),
+            replay::Read::Report(invalid) => Err(invalid.to_string()),
             replay::Read::Fault(bug) => Err(bug),
         }
     });
@@ -1518,7 +1518,7 @@ fn certify_next_receiver(
             }
         }
         Ok((report, _)) => result.notes.push(format!(
-            "Next function receiver diagnostic lifetime remains unproved: {:?}",
+            "Next function receiver diagnostic lifetime remains unproved: {}",
             report.validation
         )),
         Err(error) => result.notes.push(format!(
@@ -2083,6 +2083,7 @@ impl CheckReport {
     ///            | "internal-error",
     ///   "property": string | null, "message": string | null,
     ///   "error_site": string | null,
+    ///   "cause": { "code", "name" },   (only for an evaluation error)
     ///   "tlc": { "code", "name", "exit_status", "reported", "verified" } | null,
     ///   "statistics": { "generated", "distinct", "left_on_queue", "depth",
     ///                   "initial_generated", "reported_by_tlc" } | null,
@@ -2411,8 +2412,12 @@ impl CheckReport {
                 if let Verdict::Stopped(stopped) = v {
                     doc["stopped"] = stopped_json(stopped);
                 }
-                if let Verdict::EvaluationError { site, .. } = v {
+                if let Verdict::EvaluationError { site, cause, .. } = v {
                     doc["error_site"] = Value::from(site.name());
+                    doc["cause"] = json!({
+                        "code": cause.ec().code(),
+                        "name": dive_runtime::eval_code_name(cause.ec().code()),
+                    });
                 }
                 if let Some(c) = v.tlc() {
                     doc["tlc"] = json!({
@@ -2669,8 +2674,12 @@ impl CheckReport {
         if let Some(request) = &self.checkpoint_request {
             let _ = writeln!(
                 out,
-                "native checkpoint {:?}, counters {:?}; trusted local archive, not an independent certificate",
-                request.action, request.counters
+                "native checkpoint: {}; trusted local archive, not an independent certificate",
+                match request.action {
+                    dive_runtime::checkpoint::Action::PauseAfterLevels(n) =>
+                        format!("pause after {n} levels"),
+                    dive_runtime::checkpoint::Action::Recover => "recover".to_owned(),
+                }
             );
             if let Some(receipt) = &self.checkpoint_receipt {
                 let _ = writeln!(

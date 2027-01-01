@@ -2464,10 +2464,9 @@ P == <> (x=1)
                             .expect("reference disabled")
                     );
                     assert!(
-                        printed
-                            .take()
-                            .iter()
-                            .any(|line| line.warning && line.text.contains("2144"))
+                        printed.take().iter().any(
+                            |line| line.warning && line.text.contains("The EXCEPT was applied")
+                        )
                     );
                 }
             }
@@ -2810,7 +2809,7 @@ P == <>(x=1)
                 );
                 let lines = capture.take();
                 assert_eq!(lines.len(), 1);
-                assert!(lines[0].warning && lines[0].text.contains("2144"));
+                assert!(lines[0].warning && lines[0].text.contains("The EXCEPT was applied"));
             });
         }
     }

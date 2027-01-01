@@ -20,6 +20,17 @@ pub enum KeyError {
     Internal(String),
 }
 
+impl std::fmt::Display for KeyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Limit(message) | Self::Unsupported(message) | Self::Internal(message) => {
+                f.write_str(message)
+            }
+            Self::Interrupted => f.write_str("the run stopped"),
+        }
+    }
+}
+
 enum Task {
     Value(Handle),
     Integer(i64),

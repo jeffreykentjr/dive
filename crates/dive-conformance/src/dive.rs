@@ -2096,9 +2096,7 @@ mod tests {
         let mut report = unproved_initial_invariant_report();
         report["error_site"] = serde_json::json!("initial-states");
         report["tlc"]["reported"] = serde_json::json!(1000);
-        report["message"] = serde_json::json!(
-            "@!@!@STARTMSG 2179:0 @!@!@\nThe second argument of \\div is 0.\n@!@!@ENDMSG 2179 @!@!@"
-        );
+        report["message"] = serde_json::json!("The second argument of \\div is 0.");
         for field in [
             "generated",
             "distinct",

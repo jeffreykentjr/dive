@@ -181,7 +181,7 @@ impl Program {
                 }
                 self.certify(&rows, id, property, out.violated)?
             }
-            verdict => return Err(miss(format!("ineligible search ending: {verdict:?}"))),
+            verdict => return Err(miss(format!("ineligible search ending: {verdict}"))),
         };
         if rows.len() as u64 != out.stats.distinct {
             return Err(miss("capture is incomplete"));
@@ -318,7 +318,7 @@ pub(crate) fn bind(
         .ok_or_else(|| miss("configuration rejected"))?;
     let analysis = analysis.analysis();
     let identity = Identity::new(analysis, cfg, temporal)?;
-    let ir = Arc::new(dive_ir::lower(analysis).map_err(|e| miss(format!("lowering: {e:?}")))?);
+    let ir = Arc::new(dive_ir::lower(analysis).map_err(|e| miss(format!("lowering: {e}")))?);
     if let Some(reason) = core_engine::edit_input_refusal(&ir, cfg) {
         return Err(miss(reason));
     }
@@ -331,7 +331,7 @@ pub(crate) fn bind(
     let mut options = dive_runtime::CheckOptions::dive(0);
     options.store = dive_store::StoreMode::Exact;
     let prepared = core_engine::prepare(&ir, cfg, &options, false, Opts::default(), temporal)
-        .map_err(|r| miss(format!("binding or compilation: {:?}", r.verdict)))?;
+        .map_err(|r| miss(format!("binding or compilation: {}", r.verdict)))?;
     // The binder installs a supported local class by replacing its IR.
     // Catch even a class that appeared between the identity read and bind.
     if !Arc::ptr_eq(&ir, &prepared.model.ir) || prepared.start.has_diagnostics() {

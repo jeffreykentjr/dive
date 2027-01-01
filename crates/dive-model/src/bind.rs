@@ -264,6 +264,7 @@ impl<'a> Binder<'a> {
                 Value::set(out, self.ctx()).map_err(|e| BindError {
                     kind: ErrorKind::Eval { code: 1000 },
                     message: e.message().to_owned(),
+                    tlc: None,
                 })?
             }
         })
@@ -969,22 +970,26 @@ impl<'a> Binder<'a> {
                     if level > 0 {
                         self.drain_prints();
                         // `(e instanceof EvalException) ? "" : " - specifically: " + e.getMessage()`.
-                        let addendum = if e.class() != ErrorClass::Eval {
+                        let error = |addendum: &str| {
+                            BindError::tlc(
+                                Ec::TlcConfigSubstitutionNonConstant,
+                                &[&d.name, &ir.def(def).name, addendum],
+                            )
+                        };
+                        if e.class() != ErrorClass::Eval {
                             return Err(BindError::unsupported(format!(
                                 "the message TLC prints when the definition {} that the configuration substitutes for {} fails at start-up ({e})",
                                 ir.def(def).name,
                                 d.name
                             )).into());
-                        } else if e.is_eval_exception() {
-                            String::new()
-                        } else {
-                            format!(" - specifically: {}", e.tool_text())
-                        };
-                        return Err(BindError::tlc(
-                            Ec::TlcConfigSubstitutionNonConstant,
-                            &[&d.name, &ir.def(def).name, &addendum],
-                        )
-                        .into());
+                        }
+                        if e.is_eval_exception() {
+                            return Err(error("").into());
+                        }
+                        let tlc = error(&format!(" - specifically: {}", e.tool_text()));
+                        return Err(error(&format!(" - specifically: {}", e.message()))
+                            .with_tlc_text(tlc.message)
+                            .into());
                     }
                     self.note_startup_failure(def, &e, input_refusal)?;
                 }

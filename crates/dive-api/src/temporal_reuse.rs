@@ -112,10 +112,10 @@ impl Program {
             config.graph_labels,
             Some(limits.periodic),
         )
-        .map_err(|e| miss(format!("temporal planning: {:?}", e.failure)))?;
+        .map_err(|e| miss(format!("temporal planning: {}", e.failure)))?;
         if check
             .source_rows_possible()
-            .map_err(|e| miss(format!("source row planning: {e:?}")))?
+            .map_err(|e| miss(format!("source row planning: {e}")))?
         {
             return Err(miss("requires evaluation during source expansion"));
         }
@@ -146,7 +146,7 @@ impl Program {
             &options,
             Some(&mut level),
         )
-        .map_err(|e| miss(format!("graph admission: {e:?}")))?;
+        .map_err(|e| miss(format!("graph admission: {e}")))?;
         sink.use_exact_identities();
         let out = dive_explore::explore_with_storage(
             &prepared.plan,
@@ -168,7 +168,7 @@ impl Program {
             },
         );
         if let Some(e) = sink.take_error() {
-            return Err(miss(format!("graph capture: {e:?}")));
+            return Err(miss(format!("graph capture: {e}")));
         }
         let (graph, values) = sink.finish();
         drop(values);
@@ -178,14 +178,14 @@ impl Program {
             || !out.printed.is_empty()
         {
             return Err(miss(format!(
-                "ineligible temporal graph ending: {:?}",
+                "ineligible temporal graph ending: {}",
                 out.verdict
             )));
         }
         for id in 0..graph.input().retained_rows {
             if graph
                 .row(id)
-                .map_err(|e| miss(format!("state row: {e:?}")))?
+                .map_err(|e| miss(format!("state row: {e}")))?
                 .iter()
                 .any(|h| h.as_int().is_none() && h.as_bool().is_none())
             {
@@ -355,7 +355,7 @@ impl Artifact {
         let guarded_names = crate::core_temporal::fixed_name_domain(&current.prepared);
         let start_names = model.names.len();
         let mut values = NativeValues::new(model, current.prepared.store.clone(), &options.budget)
-            .map_err(|e| miss(format!("graph values: {e:?}")))?;
+            .map_err(|e| miss(format!("graph values: {e}")))?;
         let mut atoms = core_native_atoms::NativeAtoms::prepare(
             model,
             &current.prepared.store,
@@ -363,7 +363,7 @@ impl Artifact {
             &control,
             Opts::default(),
         )
-        .map_err(|e| miss(format!("current native atoms: {e:?}")))?;
+        .map_err(|e| miss(format!("current native atoms: {e}")))?;
         let mut reader = core_native_atoms::Reader::new(&self.graph, &mut values, &mut atoms);
         reader.allow_inline_rows();
         let input = self.graph.input();
@@ -376,7 +376,7 @@ impl Artifact {
         for b in &self.boundaries {
             let prefix = b.input(&input, &mut offsets)?;
             let csr = CsrCapture::checked_targets(prefix, limits.graph, &control)
-                .map_err(|e| miss(format!("captured level: {e:?}")))?;
+                .map_err(|e| miss(format!("captured level: {e}")))?;
             if !driver.native_level_due(b.stats) {
                 return Err(miss(
                     "captured schedule boundary differs from current checker",
@@ -395,10 +395,10 @@ impl Artifact {
             limits.graph,
             &control,
         )
-        .map_err(|e| miss(format!("graph completion: {e:?}")))?;
+        .map_err(|e| miss(format!("graph completion: {e}")))?;
         let analysis = driver
             .finish_native_with_reader(complete, &mut reader)
-            .map_err(|e| miss(format!("temporal analysis: {:?}", e.failure)))?;
+            .map_err(|e| miss(format!("temporal analysis: {}", e.failure)))?;
         let report = temporal::core_native_report(
             &model.ir,
             &current.cfg,
@@ -408,7 +408,7 @@ impl Artifact {
             model.symmetry_liveness().clone(),
             started,
         )
-        .map_err(|e| miss(format!("independent validation: {e:?}")))?;
+        .map_err(|e| miss(format!("independent validation: {e}")))?;
         if !matches!(
             report.outcome(),
             temporal::Outcome::NativeHolds(_) | temporal::Outcome::NativeViolation(_)

@@ -72,23 +72,27 @@ impl Model {
         self.read_symmetry(Limits::default().entries)
     }
 
-    fn read_symmetry(&self, work: usize) -> Result<Option<Declaration>, BindError> {
+    /// The definition that `SYMMETRY` names, before it is evaluated.
+    fn symmetry_operator(&self) -> Result<Option<(&String, dive_ir::DefId)>, BindError> {
         let Some(name) = self.symmetry.as_ref() else {
             return Ok(None);
         };
-        let definition = match &self.symmetry_definition {
-            None => {
-                return Err(BindError::tlc(
-                    Ec::TlcConfigSpecifiedNotDefined,
-                    &["symmetry function", name],
-                ));
-            }
-            Some(Look::Def(definition)) => *definition,
-            Some(_) => {
-                return Err(symmetry_runtime_error(&format!(
-                    "The symmetry function {name} must specify a set of permutations."
-                )));
-            }
+        match &self.symmetry_definition {
+            None => Err(BindError::tlc(
+                Ec::TlcConfigSpecifiedNotDefined,
+                &["symmetry function", name],
+            )),
+            Some(Look::Def(definition)) => Ok(Some((name, *definition))),
+            Some(_) => Err(symmetry_runtime_error(
+                name,
+                &format!("The symmetry function {name} must specify a set of permutations."),
+            )),
+        }
+    }
+
+    fn read_symmetry(&self, work: usize) -> Result<Option<Declaration>, BindError> {
+        let Some((name, definition)) = self.symmetry_operator()? else {
+            return Ok(None);
         };
         let def = self.ir.def(definition);
         let node = self.ir.node(def.body);
@@ -127,7 +131,12 @@ impl Model {
                 {
                     // Tool.getSymmetryPerms evaluates before assumptions;
                     // TLC's outer catch reports this EvalException as GENERAL.
-                    symmetry_exception("tlc2.tool.EvalException", &error.tool_text())
+                    symmetry_exception(
+                        name,
+                        "tlc2.tool.EvalException",
+                        error.message(),
+                        &error.tool_text(),
+                    )
                 }
                 ErrorClass::Eval => BindError::unsupported(format!(
                     "SYMMETRY {name} declaration evaluation error ({}): {}",
@@ -137,11 +146,13 @@ impl Model {
             })?;
         let Value::Set(set) = value else {
             return Err(symmetry_runtime_error(
+                name,
                 "The symmetry operator must specify a set of functions.",
             ));
         };
         if !matches!(set.kind(), SetKind::Enum | SetKind::Raw) {
             return Err(symmetry_runtime_error(
+                name,
                 "The symmetry operator must specify a set of functions.",
             ));
         }
@@ -152,7 +163,9 @@ impl Model {
                     "SYMMETRY {name} set normalization: {}",
                     error.message()
                 )),
-                dive_value::ErrorKind::Incomparable => symmetry_runtime_error(error.message()),
+                dive_value::ErrorKind::Incomparable => {
+                    symmetry_runtime_error(name, error.message())
+                }
                 _ => BindError::unsupported(format!(
                     "SYMMETRY {name} set normalization: {}",
                     error.message()
@@ -163,6 +176,7 @@ impl Model {
             _ => true,
         }) {
             return Err(symmetry_runtime_error(
+                name,
                 "The symmetry values must be function records.",
             ));
         }
@@ -174,19 +188,20 @@ impl Model {
     }
 }
 
-fn symmetry_runtime_error(message: &str) -> BindError {
-    symmetry_exception("java.lang.RuntimeException", message)
+fn symmetry_runtime_error(name: &str, message: &str) -> BindError {
+    symmetry_exception(name, "java.lang.RuntimeException", message, message)
 }
 
 // MP.ECGeneralMsg disguises Assert.TLCRuntimeException as RuntimeException,
 // while an EvalException retains its real class. Other exception families
 // remain unsupported until their startup classification has been measured.
-fn symmetry_exception(class: &str, message: &str) -> BindError {
-    BindError::tlc(
-        Ec::General,
-        &[&format!(
-            "TLC threw an unexpected exception.\nThis was probably caused by an error in the spec or model.\nSee the User Output or TLC Console for clues to what happened.\nThe exception was a {class}\n: {message}"
-        )],
+// The report names the `SYMMETRY` operator in place of the exception; TLC's
+// text, with `tlc` for the error, stays for a comparison.
+fn symmetry_exception(name: &str, class: &str, message: &str, tlc: &str) -> BindError {
+    BindError::tlc(Ec::General, &[&format!("SYMMETRY {name}: {message}")]).with_tlc_text(
+        format!(
+            "TLC threw an unexpected exception.\nThis was probably caused by an error in the spec or model.\nSee the User Output or TLC Console for clues to what happened.\nThe exception was a {class}\n: {tlc}"
+        ),
     )
 }
 

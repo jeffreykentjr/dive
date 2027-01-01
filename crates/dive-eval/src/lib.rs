@@ -199,7 +199,8 @@ pub enum AssumptionOutcome {
         def: DefId,
         /// The error.
         error: EvalError,
-        /// TLC's message (for an evaluation error).
+        /// The message: TLC's first line, then the error's
+        /// [`message`](EvalError::message).
         message: String,
     },
 }
@@ -842,7 +843,7 @@ impl Evaluator {
                     Ec::ExpectedValue,
                     format!("TLC expected a boolean value, but did not find one. {loc}"),
                 );
-                let message = format!("Evaluating assumption {loc} failed.\n{}", error.tool_text());
+                let message = format!("Evaluating assumption {loc} failed.\n{}", error.message());
                 AssumptionOutcome::Error {
                     def: a,
                     error,
@@ -850,7 +851,7 @@ impl Evaluator {
                 }
             }
             Err(error) => {
-                let message = format!("Evaluating assumption {loc} failed.\n{}", error.tool_text());
+                let message = format!("Evaluating assumption {loc} failed.\n{}", error.message());
                 AssumptionOutcome::Error {
                     def: a,
                     error,

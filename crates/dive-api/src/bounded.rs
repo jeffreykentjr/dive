@@ -182,7 +182,7 @@ pub fn check_file(request: &Request) -> Result<Report, ApiError> {
                 Ok((_, validation)) if validation.contradicts() => (
                     "internal-error",
                     Some(format!(
-                        "independent bounded path replay rejected the counterexample: {:?}",
+                        "independent bounded path replay rejected the counterexample: {}",
                         validation.validation
                     )),
                     4,
@@ -190,7 +190,7 @@ pub fn check_file(request: &Request) -> Result<Report, ApiError> {
                 Ok((_, validation)) => (
                     "unsupported",
                     Some(format!(
-                        "independent bounded path replay: {:?}",
+                        "independent bounded path replay: {}",
                         validation.validation
                     )),
                     3,

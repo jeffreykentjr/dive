@@ -111,8 +111,11 @@ fn dive_part(dir: &Path, name: &str, dump_trace: bool) -> Result<String, String>
                     if error.class() != dive_eval::ErrorClass::Eval {
                         return Err(error.to_string());
                     }
+                    // The first line names the assumption; TLC nests its own text.
+                    let head = message.lines().next().unwrap_or_default();
+                    let error = error.tool_text();
                     out.push(format!(
-                        "@!@!@STARTMSG 2105:1 @!@!@\n{message}\n@!@!@ENDMSG 2105 @!@!@"
+                        "@!@!@STARTMSG 2105:1 @!@!@\n{head}\n{error}\n@!@!@ENDMSG 2105 @!@!@"
                     ));
                 }
             }

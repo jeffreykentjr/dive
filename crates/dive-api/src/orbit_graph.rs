@@ -195,7 +195,7 @@ fn prepare(
             "carrier must be a configured literal set of these untyped model values".into(),
         );
     }
-    let ir = Arc::new(dive_ir::lower(analysis.analysis()).map_err(|e| format!("lowering: {e:?}"))?);
+    let ir = Arc::new(dive_ir::lower(analysis.analysis()).map_err(|e| format!("lowering: {e}"))?);
     if let Some(reason) = core_engine::edit_input_refusal(&ir, cfg) {
         return Err(reason.into());
     }
@@ -204,7 +204,7 @@ fn prepare(
     options.workers = workers;
     let opts = Opts::default();
     let prepared = core_engine::prepare(&ir, cfg, &options, true, opts, false)
-        .map_err(|r| format!("original program could not be prepared: {:?}", r.verdict))?;
+        .map_err(|r| format!("original program could not be prepared: {}", r.verdict))?;
     let plan = &prepared.plan;
     if prepared.start.has_diagnostics()
         || plan.vars.is_empty()
@@ -301,7 +301,7 @@ pub fn certify(
         || stats.generated != (graph.initial.len() + graph.targets.len()) as u64
     {
         return Err(format!(
-            "incomplete original safety graph: {:?}, {} captured, {} completed, {} generated",
+            "incomplete original safety graph: {}, {} captured, {} completed, {} generated",
             outcome.verdict, graph.emitted, graph.completed, stats.generated
         ));
     }
