@@ -703,15 +703,20 @@ fn fixed_native_names_admit_pure_tuple_calls_but_refuse_new_name_demands() {
                 );
             }
             let producer = run("FixedNames/NameProducer", workers, tlc, false);
-            assert_eq!(producer["verdict"], "unsupported", "{producer}");
-            assert!(producer["counterexample"].is_null());
             if tlc {
+                assert_eq!(producer["verdict"], "unsupported", "{producer}");
+                assert!(producer["counterexample"].is_null());
                 assert!(
                     producer["message"]
                         .as_str()
                         .expect("reason")
                         .contains("after start-up")
                 );
+            } else {
+                // As in TLC (#3031).
+                assert_eq!(producer["verdict"], "liveness-violation", "{producer}");
+                let word = &producer["counterexample"];
+                assert_eq!(word["validation"], "valid", "{producer}");
             }
             for every in [false, true] {
                 let atom = run("FixedNames/NameAtom", workers, tlc, every);

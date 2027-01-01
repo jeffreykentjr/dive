@@ -81,7 +81,7 @@ impl Value {
     /// with cached elements is refused because its source may contain names
     /// the cache does not expose.
     pub fn validate_names(&self, names: &Interner) -> Result<(), NameError> {
-        self.walk_names(names, None)
+        self.walk_names(None, |atom, _| check_atom(atom, names))
     }
 
     /// [`Self::validate_names`], and also checks that every stored set,
@@ -103,14 +103,47 @@ impl Value {
     /// # Errors
     /// As [`Self::validate_names`], or a value sorted in another order.
     pub fn validate_names_in(&self, names: &Interner, order: ValueOrder) -> Result<(), NameError> {
-        self.walk_names(names, Some(order))
+        self.walk_names(Some(order), |atom, _| check_atom(atom, names))
     }
 
-    fn walk_names(&self, names: &Interner, order: Option<ValueOrder>) -> Result<(), NameError> {
+    /// [`Self::validate_names`] of the model values only: a string or a field
+    /// name may be new to `names`, as one that a specification makes in a
+    /// state is to the table of another run.
+    ///
+    /// ```
+    /// use dive_value::{Interner, NameError, Value};
+    /// let names = Interner::new();
+    /// let other = Interner::new();
+    /// assert_eq!(Value::string(&other, "n1").validate_model_values(&names), Ok(()));
+    /// assert_eq!(
+    ///     Value::model(&other, "m").validate_model_values(&names),
+    ///     Err(NameError::ForeignAtom)
+    /// );
+    /// ```
+    ///
+    /// # Errors
+    /// As [`Self::validate_names`].
+    pub fn validate_model_values(&self, names: &Interner) -> Result<(), NameError> {
+        self.walk_names(None, |atom, model| {
+            if model {
+                check_atom(atom, names)
+            } else {
+                Ok(())
+            }
+        })
+    }
+
+    /// Calls `check` with each stored name and whether it is a model value.
+    fn walk_names(
+        &self,
+        order: Option<ValueOrder>,
+        check: impl Fn(&Atom, bool) -> Result<(), NameError>,
+    ) -> Result<(), NameError> {
         let mut work = vec![self];
         while let Some(value) = work.pop() {
             match value {
-                Self::Str(atom) | Self::Model(atom) => check_atom(atom, names)?,
+                Self::Str(atom) => check(atom, false)?,
+                Self::Model(atom) => check(atom, true)?,
                 Self::Fcn(fcn) => match &fcn.0.repr {
                     FcnRepr::Tuple(values) => work.extend(values.iter()),
                     _ if order.is_some_and(|o| fcn.order() != o) => {
@@ -118,7 +151,7 @@ impl Value {
                     }
                     FcnRepr::Record(fields) => {
                         for (atom, value) in fields {
-                            check_atom(atom, names)?;
+                            check(atom, false)?;
                             work.push(value);
                         }
                     }
@@ -149,7 +182,7 @@ impl Value {
                         }
                         SetRepr::RcdSet(fields) => {
                             for (atom, value) in fields {
-                                check_atom(atom, names)?;
+                                check(atom, false)?;
                                 work.push(value);
                             }
                         }

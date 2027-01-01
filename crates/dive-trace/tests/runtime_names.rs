@@ -989,6 +989,50 @@ fn foreign_typed_names_refuse_before_trace_lasso_or_enabledness_evaluation() {
     }
 }
 
+/// Strings of another run are read in the model's table, and validation finds
+/// whether the model makes them. A model value of another run stays foreign.
+#[test]
+fn strings_of_another_run_are_read_by_their_text() {
+    use dive_value::{Interner, Value};
+
+    let source = "---- MODULE EntryNames ----\nEXTENDS TLC\nVARIABLE x\n\
+         Init == x = <<\"a\", ToString(1)>>\nNext == x' = x\n====\n";
+    let m = entry_model(source, "INIT Init\nNEXT Next\n", false);
+    let other = Interner::new();
+    other.intern("padding");
+    let trace = |last: Value| Trace {
+        states: vec![Arc::from([Some(Value::tuple(vec![
+            Value::string(&other, "a"),
+            last,
+        ]))])],
+        labels: vec![None],
+        ending: Ending::Behavior,
+        length: None,
+        properties: Vec::new(),
+        occurrence: None,
+        concrete_closure: false,
+        shift: None,
+        trace_number: None,
+        view_closure: false,
+        simulation: false,
+        witnesses: Vec::new(),
+        draws: Vec::new(),
+    };
+    for (text, valid) in [("1", true), ("2", false)] {
+        let own = trace(Value::string(&other, text))
+            .with_strings_of(&m)
+            .expect("strings can be read");
+        let answer = validate(&m, &own).validation;
+        assert_eq!(answer == Validation::Valid, valid, "{text}: {answer:?}");
+        assert!(own.with_strings_of(&m).is_none());
+    }
+    assert!(
+        trace(Value::model(&other, "1"))
+            .with_strings_of(&m)
+            .is_none()
+    );
+}
+
 #[test]
 fn opaque_typed_states_refuse_without_evaluation_or_callbacks() {
     use dive_value::{Ctx, DeferredKind, DeferredSet, Value};

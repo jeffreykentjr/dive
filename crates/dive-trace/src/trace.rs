@@ -289,6 +289,27 @@ impl Trace {
         })
     }
 
+    /// This trace with its strings in the name table of `model`, which has
+    /// not met those that the states of another run made, as by `ToString`.
+    /// Whether `model` makes such a string is for validation to find: it
+    /// generates each state.
+    ///
+    /// `None` when there is nothing to change, or when the states also hold a
+    /// model value that `model` does not have or a value without a form in a
+    /// document. Validation refuses those.
+    #[must_use]
+    pub fn with_strings_of(&self, model: &Model) -> Option<Self> {
+        let values = || self.states.iter().flat_map(|state| state.iter().flatten());
+        let foreign = values().any(|value| {
+            value.validate_names(&model.names) == Err(dive_value::NameError::ForeignAtom)
+        });
+        let known = || values().all(|value| value.validate_model_values(&model.names).is_ok());
+        if !foreign || !known() {
+            return None;
+        }
+        Self::decode(model, &self.to_doc(model).ok()?).ok()
+    }
+
     /// The trace in dive's format.
     ///
     /// # Errors
