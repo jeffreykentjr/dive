@@ -55,16 +55,12 @@ pub(crate) fn replay(
         if let Some(control) = control {
             control.check().map_err(EvalError::interrupted)?;
         }
-        if model
-            .ir
-            .node(action.expr())
-            .effects
-            .intersects(dive_ir::Effects::IMPURE)
+        if crate::silent::acts(model, action.expr())
             || model.evaluator.action_shares_side_effects(action)
             || action.scope().has_substitutions()
         {
             return Ok(refuse(
-                "the validator does not confirm this error when Init or Next has side effects, such as printing or TLCSet, or comes from an INSTANCE with substitutions",
+                "the validator does not confirm this error when Init or Next draws at random, performs I/O or prints through an operator argument, or comes from an INSTANCE with substitutions",
             ));
         }
     }
@@ -198,31 +194,23 @@ pub(crate) fn first_source(
         if let Some(control) = control {
             control.check().map_err(EvalError::interrupted)?;
         }
-        if model
-            .ir
-            .node(action.expr())
-            .effects
-            .intersects(dive_ir::Effects::IMPURE)
+        if crate::silent::acts(model, action.expr())
             || model.evaluator.action_shares_side_effects(action)
             || action.scope().has_substitutions()
         {
             return refuse(
-                "the validator does not confirm this error when Init or Next has side effects, such as printing or TLCSet, or comes from an INSTANCE with substitutions",
+                "the validator does not confirm this error when Init or Next draws at random, performs I/O or prints through an operator argument, or comes from an INSTANCE with substitutions",
             );
         }
     }
     if model.constraints.iter().any(|constraint| {
         let pred = &constraint.pred;
-        model
-            .ir
-            .node(pred.expr)
-            .effects
-            .intersects(dive_ir::Effects::IMPURE)
+        crate::silent::acts(model, pred.expr)
             || model.evaluator.scope_has_effects(&pred.scope)
             || pred.scope.has_substitutions()
     }) {
         return refuse(
-            "the validator does not confirm this error when a CONSTRAINT has side effects or comes from an INSTANCE with substitutions",
+            "the validator does not confirm this error when a CONSTRAINT draws at random or performs I/O, or comes from an INSTANCE with substitutions",
         );
     }
     let mut poll = || control.map_or(Ok(()), |c| c.check().map_err(EvalError::interrupted));

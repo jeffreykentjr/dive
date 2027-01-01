@@ -137,7 +137,7 @@ fn preflight(
             )));
         }
     }
-    crate::next_error::actions_preflight_for(model, false, control, None, temporal)
+    crate::next_error::actions_preflight_for(model, false, control, temporal)
 }
 
 fn check_diagnostic(

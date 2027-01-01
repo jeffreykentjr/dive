@@ -155,12 +155,7 @@ fn preflight(model: &Model, invariant: bool) -> Option<String> {
         );
     }
     let impure = |pred: &dive_model::Pred| {
-        (!invariant
-            && model
-                .ir
-                .node(pred.expr)
-                .effects
-                .intersects(dive_ir::Effects::IMPURE))
+        (!invariant && crate::silent::acts(model, pred.expr))
             || model.evaluator.scope_has_effects(&pred.scope)
     };
     if model
@@ -168,12 +163,7 @@ fn preflight(model: &Model, invariant: bool) -> Option<String> {
         .iter()
         .chain(&model.actions)
         .any(|action| {
-            (!invariant
-                && model
-                    .ir
-                    .node(action.expr())
-                    .effects
-                    .intersects(dive_ir::Effects::IMPURE))
+            (!invariant && crate::silent::acts(model, action.expr()))
                 || model.evaluator.action_shares_side_effects(action)
         })
         || model
@@ -186,7 +176,7 @@ fn preflight(model: &Model, invariant: bool) -> Option<String> {
             .chain(&model.view)
             .any(|named| impure(&named.pred))
     {
-        return Some("the validator does not confirm this error in a model whose evaluation has side effects, such as printing or TLCSet".into());
+        return Some("the validator does not confirm this error in a model that draws at random, performs I/O or prints through an operator argument".into());
     }
     None
 }

@@ -292,9 +292,9 @@ earlier warnings such as a constant invariant that evaluates to `TRUE`.
   prints in checks that only a newly discovered state requires. One-source
   levels run inline. Random draws, checker registers and other ordered modes
   retain their single-worker behavior. In a run that ends in a
-  violation or a deadlock, each line is printed once; TLC prints some again
-  ([D-090](../tlc-differences.md#d-090-printed-lines-of-a-run-that-ends-in-a-violation)).
-  These refuse: a run that prints and then ends in an evaluation error; a print inside a function constructor, filter or set map; and a
+  violation, a deadlock or an evaluation error, each line is printed once; TLC prints some again
+  ([D-090](../tlc-differences.md#d-090-printed-lines-of-a-run-that-ends-in-a-violation-or-an-error)).
+  These refuse: a print inside a function constructor, filter or set map; and a
   set that TLC may hold as an interval and print as `1..3` (a set of
   consecutive integers, in a specification that uses `..` or `DOMAIN`).
 

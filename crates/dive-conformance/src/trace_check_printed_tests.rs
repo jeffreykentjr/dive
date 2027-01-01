@@ -191,12 +191,12 @@ fn a_claim_with_a_deciding_code_is_not_the_printed_error() -> Result {
 }
 
 /// The validator does not decide an error of `Next` in a specification that
-/// calls `TLCSet`.
+/// reads a register.
 #[test]
 fn an_undecided_trace_is_not_accepted() -> Result {
-    let decided = Case::new("n # 77777777 /\\ [f |-> n].g = 1")?;
+    let decided = Case::new("n # 777777777 /\\ [f |-> n].g = 1")?;
     assert!(decided.check(&decided.report)?.validated);
-    let open = Case::new("TLCSet(1, 1) /\\ [f |-> n].g = 1")?;
+    let open = Case::new("TLCGet(1) = 1 /\\ [f |-> n].g = 1")?;
     let word = open.word(&decided.report)?;
     assert!(matches!(word, Validation::Unsupported(_)), "{word:?}");
     let result = decided.result(&decided.report)?;

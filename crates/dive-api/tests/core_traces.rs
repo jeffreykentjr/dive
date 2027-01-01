@@ -154,6 +154,7 @@ fn core_counterexamples_equal_reference_with_explicit_unconfirmed_endings() {
         // has no agreed record; its trace, if any, is validated below.
         if !["NxIfCase", "PropAbs", "EnabConstInstanceInit"].contains(&name)
             && !name.starts_with("ErPropInit")
+            && (name == "ErPrintOverflow" || !crate::core_rules::prints_and_fails(name))
         {
             agreed::check_eq(
                 AGREED,

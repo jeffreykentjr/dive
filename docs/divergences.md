@@ -32,7 +32,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | `EXCEPT` on a record at a tuple (D-068) | `[[a \|-> 1] EXCEPT ![<<1, 2>>] = 2]` stops with an error, as a record takes string arguments only | The record is unchanged: a tuple of another length than each field name is outside the domain | Core and symbolic checking report `unsupported` under `--compat=tlc` | changing | default (standing correct-by-default ruling) | `except-record-tuple-key` `ExceptRecordTupleKey`; `crates/dive-api/tests/symbolic_except_record_tuple_key.rs`; D-068 |
 | Text of a large `kSubset` (D-092) | `ToString`, `Print` and messages write a `kSubset(k, S)` with 64 or more elements as `{s \in SUBSET (S) : Cardinality(s) = k}` | The elements are written, as for any other set | `--compat=tlc` does the same; a documented gap | permanent | default (standing correct-by-default ruling) | `crates/dive-cli/tests/state_forms.rs`; [D-092](tlc-differences.md#d-092-text-of-a-large-ksubset) |
 | Folds over a `UNION` with overlapping members (D-091) | `FoldSet`, `SumSet`, `ProductSet`, `ReduceSet`, `FoldFunctionOnSet` and `SumFunctionOnSet` take an element once for each member of a lazy `UNION` that holds it, and so do `FoldFunction` and `SumFunction` of a function over such a union, so `SumSet(UNION {0..2, {0, 2}})` is 5 | An element of a set is taken once: 3 | `--compat=tlc` does the same; a documented gap | permanent | default (standing correct-by-default ruling) | `crates/dive-cli/tests/state_forms.rs`; [D-091](tlc-differences.md#d-091-folds-over-a-union-with-overlapping-members) |
-| Printed lines of a run that ends in a violation (D-090) | Evaluates the steps of a counterexample again to show it, so `Print` and `PrintT` write those lines again | Each line is printed once, as the search evaluated it; warnings follow the printed lines | `--compat=tlc` does the same; a documented gap | permanent | default (standing correct-by-default ruling) | `crates/dive-api/tests/core_effects_verdict.rs`; [D-090](tlc-differences.md#d-090-printed-lines-of-a-run-that-ends-in-a-violation) |
+| Printed lines of a run that ends in a violation or an error (D-090) | Evaluates the steps of a counterexample again to show it, so `Print` and `PrintT` write those lines again | Each line is printed once, as the search evaluated it; warnings follow the printed lines | `--compat=tlc` does the same; a documented gap | permanent | default (standing correct-by-default ruling) | `crates/dive-api/tests/core_effects_verdict.rs`; [D-090](tlc-differences.md#d-090-printed-lines-of-a-run-that-ends-in-a-violation-or-an-error) |
 | Symbolic checks print nothing (D-066) | `Print` and `PrintT` write a line at each evaluation | The symbolic strategies evaluate the message, give TLC's value and print nothing; `dive check` prints | None | permanent | default | `symbolic-tlc-module` `TlcOps/TlcOps.cfg` |
 | Violating successor of a wide next-state choice (D-065) | After an invariant fails on a successor of an initial state, TLC generates all of that state's successors again to print it; over `0..1000000000` it prints the initial state alone, which does not violate the invariant | Print both states | `--compat=tlc` does the same; a documented gap | changing | default (standing correct-by-default ruling) | `interval-streaming` `WideIntervalNext`; `a_wide_successor_violation_prints_both_states` in `crates/dive-api/tests/core_default.rs`; D-065 |
 | Apalache's `Gen` and `Guess` (D-064) | Evaluates the placeholder body in `Apalache.tla` (`Gen(n) == {}`, `Guess(S) == CHOOSE x \in S: TRUE`), so a spec that Apalache finds a violation in can report success | Refuses by name (`unsupported`, exit 3) when a checked definition reaches either; a cfg that replaces the name is honored | `--compat=tlc` evaluates the body, as TLC does | changing | default (owner may overrule, see open questions) | `apalache_placeholders_are_refused_by_default_and_kept_under_compat` in `crates/dive-api/tests/core_default.rs` |
@@ -1748,16 +1748,16 @@ ordinary set and always list them. Comparison, membership and cardinality are
 those of the set in both. See
 [the user explanation](tlc-differences.md#d-092-text-of-a-large-ksubset).
 
-## D-090: Printed lines of a run that ends in a violation
+## D-090: Printed lines of a run that ends in a violation or an error
 
 TLC reconstructs a counterexample by evaluating its steps again with the same
 evaluator, so `Print` and `PrintT` write their lines again, and `TLCSet` sets
 its registers again. Core rebuilds the states with printing off, and the
 independent validator evaluates the arguments and discards the lines. A
 register that `TLCSet` writes has no influence unless something reads it, so a
-violation in such a run is reported when the validator accepts its
-counterexample. See
-[the user explanation](tlc-differences.md#d-090-printed-lines-of-a-run-that-ends-in-a-violation).
+violation or an evaluation error in such a run is reported when the validator
+accepts its trace. See
+[the user explanation](tlc-differences.md#d-090-printed-lines-of-a-run-that-ends-in-a-violation-or-an-error).
 
 ## D-091: Folds over a UNION with overlapping members
 

@@ -459,19 +459,15 @@ These words are version 1. An endpoint is not a lasso, violation, count or
 completion proof, and a generic error without one is `unsupported`. Earlier
 complete candidates get the usual completeness, constraint, fingerprint and
 safety checks. These refuse by name: unknown newness or alias history, raw or
-symbolic fingerprints, `VIEW`, symmetry, temporal obligations, executed effects,
+symbolic fingerprints, `VIEW`, symmetry, temporal obligations, random draws,
 and nested, effectful or non-TLA composition. Pure bounded composition in
 `tla` mode can reconstruct the source error.
 
-Next-error and partial-Next replay also admit direct diagnostics in a closed
-first-order action. For example, `Print(1 \div 0, TRUE)` fails while evaluating
-its argument. The validator can confirm the division error and its source.
-For an ordered assertion failure with code 2132, the validator can also
-evaluate `Print` and `PrintT` silently after startup under
-[D-066](../tlc-differences.md#d-066-symbolic-checks-print-nothing).
-Other output events refuse by name. A call through a user definition,
-configured operator or instance in the diagnostic action keeps the existing
-preflight refusal.
+Replay of an error evaluates the arguments of `Print`, `PrintT` and `TLCSet`
+of an integer register, and writes nothing. For example, `Print(1 \div 0, TRUE)`
+fails while evaluating its argument, and the validator confirms the division
+error and its source. An action that calls such an operator through an operator
+argument or an `INSTANCE` with substitutions refuses by name.
 
 When a disjunct emits a successor before another disjunct fails, the checker
 may need to know whether that successor is new to decide which invariants

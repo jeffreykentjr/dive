@@ -275,8 +275,8 @@ section 4 decide.
      speculative evaluation or library operator argument is refused: there
      TLC's evaluation count and order follow its value representation, not
      the expression. `Plan::effects` makes the engine run one worker, so
-     the output is in TLC's order, and refuse a run that ends in an
-     evaluation error. A violation prints each line once (D-090). Fixtures
+     the output is in TLC's order. A run that ends in a violation or an
+     evaluation error prints each line once (D-090). Fixtures
      `PrOps` (printed output equal to TLC's, at 1 and 4 workers), `PrViol`
      (a violation) and `PrLazy` (refused).
 

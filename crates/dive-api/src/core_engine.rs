@@ -2042,28 +2042,13 @@ fn ended_result(
     // what the search read there. A register that is only written, or keeps
     // its start-up value and is read in `Init`, does not matter: the
     // independent validator then decides whether the violation is reported
-    // (`certify_register_word`). An evaluation error is also replayed in the
-    // order of the search, which would write the registers again.
+    // (`certify_register_word`).
     if !owned_budget
-        && (ended_by_check && (store.register_read_after_init() || store.registers_vary())
-            || failed && (plan.effects.register_changes || store.register_read_after_init()))
+        && (ended_by_check || failed)
+        && (store.register_read_after_init() || store.registers_vary())
     {
         return searched_result(unsupported(
             "TLCSet or TLCGet in a run that does not end in success (M1 core)",
-        ));
-    }
-    if failed && plan.effects.prints && !owned_budget && !out.printed.is_empty() {
-        // The replay of an evaluation error does not reproduce its printed
-        // lines yet. A search that printed nothing is exempt.
-        //
-        // A refusal may come from a dependence on the order of the permuted
-        // values that was discarded, which the search without the reduction
-        // does not have.
-        if let Some(refused) = discarded_dependence(store) {
-            return searched_result(refused);
-        }
-        return searched_result(unsupported(
-            "Print or PrintT in a run that ends in an evaluation error (M1 core)",
         ));
     }
     if let dive_explore::Verdict::InvariantViolated { property, .. } = &out.verdict
@@ -2906,8 +2891,6 @@ fn check_once(
     let observed_stats = out.stats;
     let mut observed_output = start.output.clone();
     observed_output.extend(out.printed.iter().cloned());
-    let disk_print_replay =
-        disk_usage.is_some() && out.replayed.is_some() && !observed_output.is_empty();
     // The capture stops the search only at the run budget, which the
     // ordinary budget report then reads.
     let mut captured = match capture.map(crate::core_view::ViewCapture::finish) {
@@ -2971,12 +2954,6 @@ fn check_once(
         }
         if r.output.is_empty() {
             r.output = observed_output;
-        }
-        if disk_print_replay && usage.first_failure.is_none() {
-            r.verdict =
-                unsupported("Core disk invariant-error replay after actual Print/PrintT execution");
-            r.counterexample = None;
-            r.diagnostic_witness = None;
         }
         if let Some(event) = usage.deciding_event_before_failure {
             r.notes.push(format!("Core disk storage failed after the search had ended with: {event}. It supplies no certified model verdict."));

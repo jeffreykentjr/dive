@@ -265,7 +265,7 @@ fn effectful_specification_role_matches_resident_storage() {
 }
 
 #[test]
-fn actual_print_events_refuse_unproved_disk_error_output() {
+fn a_printed_run_on_disk_ends_as_one_in_memory() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/checker/disk-seen");
     for name in [
         "ReplayPrint",
@@ -296,16 +296,23 @@ fn actual_print_events_refuse_unproved_disk_error_output() {
                     let json = dive_api::check_file(&request)
                         .expect("diagnostic report")
                         .to_json();
-                    assert_eq!(json["verdict"], "unsupported", "{name}: {json}");
-                    assert!(
-                        json["message"]
-                            .as_str()
-                            .expect("feature")
-                            .contains("Print/PrintT")
-                    );
-                    assert_eq!(json["statistics"]["generated"], 2);
-                    assert_eq!(json["tlc"], serde_json::Value::Null);
-                    assert_eq!(json["counterexample"], serde_json::Value::Null);
+                    let memory = dive_api::check_file(&CheckRequest {
+                        seen_disk: None,
+                        ..request.clone()
+                    })
+                    .expect("report in memory")
+                    .to_json();
+                    assert_eq!(json["verdict"], "evaluation-error", "{name}: {json}");
+                    for key in [
+                        "verdict",
+                        "message",
+                        "tlc",
+                        "statistics",
+                        "counterexample",
+                        "output",
+                    ] {
+                        assert_eq!(json[key], memory[key], "{name}, {key}: {json}");
+                    }
                     assert_eq!(json["options"]["workers"]["requested"], width);
                     assert_eq!(json["options"]["workers"]["used"], 1);
                     assert!(json["seen_storage"]["replay"].is_null(), "{json}");

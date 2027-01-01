@@ -2290,7 +2290,7 @@ stands in place of the `kSubset`.
 
 ---
 
-## D-090: Printed lines of a run that ends in a violation
+## D-090: Printed lines of a run that ends in a violation or an error
 
 ```tla
 Init == x = 0
@@ -2311,12 +2311,15 @@ A run that prints and also warns, such as about a variable changed under
 `UNCHANGED`, lists the printed lines first and the warnings after them. TLC
 writes them as they occur.
 
+An evaluation error follows the same rule, also when it is in an argument of
+`Print`, `PrintT` or `TLCSet`. TLC evaluates the failing state again to
+describe the error, and prints again.
+
 `TLCSet(i, v)` with an integer `i` follows the same rule. When no check reads
-the register, the violation or deadlock is reported once the independent
-validator has confirmed its counterexample. These are refused by name: a run
-that ends in a violation after it read a register that the search can write, or
-used a string key such as `"s:n"`; and a run that printed or uses `TLCSet` and
-ends in an evaluation error.
+the register, the violation, deadlock or error is reported once the independent
+validator has confirmed its trace. A run that ends this way after it read a
+register that the search can write, or used a string key such as `"s:n"`, is
+refused by name.
 
 ---
 
@@ -2368,7 +2371,7 @@ Next == /\ x < 2
 The symbolic strategies work on sets of states and print nothing. The verdict
 and counts are TLC's. A symbolic search can report an action assertion
 and replay its counterexample silently. For the lines of a Core run, see
-[D-090](#d-090-printed-lines-of-a-run-that-ends-in-a-violation).
+[D-090](#d-090-printed-lines-of-a-run-that-ends-in-a-violation-or-an-error).
 
 ---
 

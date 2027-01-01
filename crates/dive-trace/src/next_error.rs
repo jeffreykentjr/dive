@@ -42,13 +42,9 @@ pub(crate) fn replay(
         }
         temporal_bystander = true;
     }
-    if let Some(refusal) = actions_preflight_for(
-        model,
-        false,
-        control,
-        Some(host),
-        temporal_first || temporal_bystander,
-    )? {
+    if let Some(refusal) =
+        actions_preflight_for(model, false, control, temporal_first || temporal_bystander)?
+    {
         return Ok(refusal);
     }
     // A diagnostic receiver catch requires its actual first-source history.
@@ -294,16 +290,7 @@ pub(crate) fn preflight(
     initial: bool,
     control: Option<&dyn dive_eval::HostControl>,
 ) -> Result<Option<Validation>, EvalError> {
-    actions_preflight(model, initial, control, None)
-}
-
-pub(crate) fn actions_preflight(
-    model: &Model,
-    initial: bool,
-    control: Option<&dyn dive_eval::HostControl>,
-    host: Option<&crate::validate::TraceHost>,
-) -> Result<Option<Validation>, EvalError> {
-    actions_preflight_for(model, initial, control, host, false)
+    actions_preflight_for(model, initial, control, false)
 }
 
 /// `temporal_proved`: [`crate::next_temporal::first_source`] has admitted this
@@ -312,7 +299,6 @@ pub(crate) fn actions_preflight_for(
     model: &Model,
     initial: bool,
     control: Option<&dyn dive_eval::HostControl>,
-    host: Option<&crate::validate::TraceHost>,
     temporal_proved: bool,
 ) -> Result<Option<Validation>, EvalError> {
     if let Some(feature) = model.unsupported.iter().find(|feature| {
@@ -332,7 +318,7 @@ pub(crate) fn actions_preflight_for(
             "the validator does not confirm an error of Next in a model with VIEW, SYMMETRY or a temporal property".into(),
         )));
     }
-    effects_preflight(model, initial, control, host)
+    effects_preflight(model, initial, control)
 }
 
 /// Refuses a model that uses an unsupported feature.
@@ -350,13 +336,12 @@ pub(crate) fn feature_preflight(model: &Model) -> Option<Validation> {
 }
 
 /// Refuses a model that uses an unsupported feature or whose actions have
-/// side effects. Temporal properties and `SYMMETRY` are no reason to refuse:
+/// side effects that replay does not leave out ([`crate::silent`]). Temporal properties and `SYMMETRY` are no reason to refuse:
 /// they do not take part in the evaluation of an action.
 pub(crate) fn effects_preflight(
     model: &Model,
     initial: bool,
     control: Option<&dyn dive_eval::HostControl>,
-    host: Option<&crate::validate::TraceHost>,
 ) -> Result<Option<Validation>, EvalError> {
     if let Some(refusal) = feature_preflight(model) {
         return Ok(Some(refusal));
@@ -366,31 +351,15 @@ pub(crate) fn effects_preflight(
     } else {
         &model.actions
     };
-    let impure = |action: &dive_eval::next::Action| {
-        model
-            .ir
-            .node(action.expr())
-            .effects
-            .intersects(dive_ir::Effects::IMPURE)
-    };
-    // A guarded replay must establish the same closed syntax for every split
-    // action, including siblings whose callable targets are unknown before binding.
-    let guarded_prints = !initial
-        && host.is_some_and(|host| host.next_error.load(std::sync::atomic::Ordering::Relaxed))
-        && actions.iter().any(impure);
     for action in actions {
         if let Some(control) = control {
             control.check().map_err(EvalError::interrupted)?;
         }
         if model.evaluator.action_shares_side_effects(action)
-            || if guarded_prints {
-                !crate::diagnostic::closed_action(model, action.expr(), &action.scope())
-            } else {
-                impure(action)
-            }
+            || crate::silent::acts(model, action.expr())
         {
             return Ok(Some(Validation::Unsupported(
-                "the validator does not confirm an error of Next in a model whose evaluation has side effects, such as printing or TLCSet".into(),
+                "the validator does not confirm an error of Next in a model that draws at random, performs I/O or prints through an operator argument".into(),
             )));
         }
     }

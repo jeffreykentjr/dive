@@ -894,17 +894,8 @@ unknown error classes remain unverified. Unproved PROPERTY/SPECIFICATION context
 parallel disk/capture/temporal and recovery restrictions remain. See
 [the user guide](../user/disk-seen-safety.md) and source-bound replay study.
 
-The disk error-replay continuation has a separate output refusal: clean
-`ReplayPrint` emits `"expand"` three times at 2 generated/4 distinct/2 queued,
-where the pre-review native run emitted it once. Actual Print/PrintT execution
-before or during reconstruction now yields a named unsupported result in both
-profiles, including empty events, Init-only printing, wrappers and configured
-aliases. The original error/counts/output remain diagnostic; neither a TLC
-class nor a counterexample certificate is claimed. Earlier resource/storage
-causes retain precedence. Warnings and unexecuted Print definitions do not
-trigger this event-based guard. Pure positioned replay is unchanged; resident
-memory replay's repeated-output contract is not extended here. Clean primary
-records and the original failed output are retained in the replay study.
+A disk run that prints and ends in an error prints each line once, as in memory
+(D-090). TLC prints `"expand"` of `ReplayPrint` three times.
 
 
 **Historical checksum-era scope (superseded by issue #241):** The bounded acyclic procedure continuation also preserves TLC's call-list alias.

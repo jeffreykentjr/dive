@@ -1585,25 +1585,26 @@ fn an_error_found_with_the_reduction_is_reported_without_it() {
 }
 
 #[test]
-fn an_error_in_a_model_with_effects_is_refused_by_name() {
-    // The refusal is that of the model without `SYMMETRY`, and it starts no
-    // second search.
+fn an_error_in_a_model_with_effects_prints_each_line_once() {
+    // The lines are those of the search that is reported.
     let cfg = format!("{VALUES}{CHECK}");
-    for (effect, name) in [
-        ("PrintT(Cardinality(s))", "Print or PrintT"),
-        ("TLCSet(1, 0)", "TLCSet"),
-    ] {
+    for effect in ["PrintT(Cardinality(s))", "TLCSet(1, 0)"] {
         let text = module(&format!(
             "{GROW}Inv == {effect} /\\ (Cardinality(s) = 2 => 1 \\div 0 = 1)"
         ));
         let files = [("M.tla", text.as_str())];
         for symmetry in ["", "SYMMETRY Sym\n"] {
-            let report = run(&files, &format!("{cfg}{symmetry}"), 1, false);
-            assert_eq!(report["verdict"], "unsupported", "{report}");
-            assert_eq!(report["exit_code"], 3, "{report}");
-            let text = report.to_string();
-            assert!(text.contains(name), "{report}");
-            assert!(!text.contains(FAILED), "{report}");
+            for workers in [1, 4] {
+                let report = run(&files, &format!("{cfg}{symmetry}"), workers, false);
+                assert_eq!(report["verdict"], "evaluation-error", "{report}");
+                assert_eq!(report["counterexample"]["validation"], "valid", "{report}");
+                let lines = if effect.starts_with("PrintT") {
+                    serde_json::json!(["0", "1", "1", "1", "2"])
+                } else {
+                    serde_json::json!([])
+                };
+                assert_eq!(report["output"], lines, "{report}");
+            }
         }
     }
 }

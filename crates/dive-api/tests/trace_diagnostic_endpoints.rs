@@ -45,7 +45,7 @@ fn origin(source: &str, expr: &str) -> Result<Value, Box<dyn std::error::Error>>
 const CFG: &str = "INIT Init\nNEXT Next\n";
 
 #[test]
-fn ordered_error_replays_before_output_and_checks_its_source() -> TestResult {
+fn ordered_error_replays_without_output_and_checks_its_source() -> TestResult {
     for action in [
         r#"IF x=0 THEN x'=1 \div 0 ELSE PrintT("late") /\ x'=4"#,
         r"IF x=0 THEN Print(1 \div 0,TRUE) /\ x'=x ELSE x'=x",
@@ -71,9 +71,8 @@ fn ordered_error_replays_before_output_and_checks_its_source() -> TestResult {
             if action.contains("late") {
                 let mut reached = word.clone();
                 reached["states"][0]["values"]["x"] = json!(1);
-                assert!(
-                    matches!(validate(&reached)?,Validation::Unsupported(s) if s.contains("Print"))
-                );
+                // From this state Next prints and raises no error.
+                assert_ne!(validate(&reached)?, Validation::Valid);
             }
         }
     }
@@ -99,7 +98,7 @@ fn ordered_error_refuses_configured_effects_in_a_sibling_action() -> TestResult 
         let report =
             model(&source, &cfg, compat_tlc)?.try_validate(&TraceDoc::from_json(&word)?)?;
         assert!(
-            matches!(report.validation,Validation::Unsupported(ref why) if why.contains("side effects")),
+            matches!(report.validation,Validation::Unsupported(ref why) if why.contains("operator argument")),
             "{report:?}"
         );
     }

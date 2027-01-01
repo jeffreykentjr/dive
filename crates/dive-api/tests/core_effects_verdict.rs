@@ -1,5 +1,5 @@
-//! D-090: a violation or a deadlock in a specification that prints or writes
-//! TLC registers. Core reports what it reports without the effect, the
+//! D-090: a violation, a deadlock or an evaluation error in a specification
+//! that prints or writes TLC registers. Core reports what it reports without the effect, the
 //! independent validator confirms the counterexample, and each line is
 //! printed once.
 #![allow(clippy::expect_used, reason = "finite model controls")]
@@ -247,6 +247,114 @@ fn a_register_read_after_start_up_keeps_the_refusal() {
             assert_eq!(report["verdict"], "unsupported", "{text}{report:#}");
             assert_eq!(report["exit_code"], 3, "{report:#}");
             assert!(report["counterexample"].is_null(), "{report:#}");
+        }
+    }
+}
+
+/// The checks of an error model, each with an effect and an error that `x`
+/// decides.
+const ERROR_CFG: &str = "INIT Init\nNEXT Next\nINVARIANT Inv\nPROPERTY Prop\n\
+    CONSTRAINT Con\nACTION_CONSTRAINT Act\n";
+
+/// The model in which `effect` stands in every formula, and the formula
+/// `failing` does not evaluate once `x` is 2 (0 in `Init`).
+fn failing(effect: &str, failing: &str) -> String {
+    let at = |name: &str, x: &str| {
+        let divisor = if name == failing { x } else { "1" };
+        format!("{effect} /\\ 1 \\div ({divisor}) # 5")
+    };
+    format!(
+        "---- MODULE M ----\nEXTENDS Integers, TLC\nVARIABLE x\n\
+         Init == x = 0 /\\ {}\n\
+         Next == {} /\\ x' \\in {{x + 1, x + 2}} /\\ x < 9\n\
+         Inv == {}\nCon == {}\nAct == {}\nProp == [][{}]_x\n====\n",
+        at("Init", "x"),
+        at("Next", "x - 2"),
+        at("Inv", "x - 2"),
+        at("Con", "x - 2"),
+        at("Act", "x' - 2"),
+        at("Prop", "x' - 2"),
+    )
+}
+
+#[test]
+fn an_effect_leaves_an_evaluation_error_as_it_is() {
+    for place in ["Init", "Next", "Inv", "Con", "Act", "Prop"] {
+        // As wide as the effects, so that every position is the same.
+        let plain = result(&run(&failing("( 1 + 1 = 2 )", place), ERROR_CFG, 1, false));
+        assert_eq!(plain["verdict"], "evaluation-error", "{place}: {plain}");
+        for effect in ["PrintT(<<x>>)", "Print(x,TRUE)", "TLCSet(1,  x)"] {
+            let text = failing(effect, place);
+            let mut lines = None;
+            for tlc in [false, true] {
+                let plain = result(&run(&failing("( 1 + 1 = 2 )", place), ERROR_CFG, 1, tlc));
+                for workers in [1, 4] {
+                    let at = format!("{text}\n{workers} {tlc}");
+                    let report = run(&text, ERROR_CFG, workers, tlc);
+                    assert_eq!(result(&report), plain, "{at}{report:#}");
+                    if place != "Init" {
+                        assert_eq!(report["counterexample"]["validation"], "valid", "{at}");
+                    }
+                    let lines = lines.get_or_insert_with(|| report["output"].clone());
+                    assert_eq!(&report["output"], lines, "{at}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_error_in_the_argument_of_an_effect_is_found() {
+    for effect in ["PrintT(@)", "Print(@, TRUE)", "TLCSet(1, @)"] {
+        for (place, divisor) in [
+            ("init", "x"),
+            ("next", "x - 2"),
+            ("guard", "x - 2"),
+            ("inv", "x - 2"),
+        ] {
+            let effect = effect.replace('@', &format!("1 \\div ({divisor})"));
+            let mut spec = Spec {
+                init: NONE,
+                next: NONE,
+                guard: NONE,
+                inv: NONE,
+                ending: ("TRUE", "TRUE", "x < 9"),
+            };
+            let init = format!("x = 0 /\\ {effect}");
+            match place {
+                "init" => spec.init = &init,
+                "next" => spec.next = &effect,
+                "guard" => spec.guard = &effect,
+                _ => spec.inv = &effect,
+            }
+            let text = spec.text();
+            for tlc in [false, true] {
+                for workers in [1, 4] {
+                    let report = run(&text, CFG, workers, tlc);
+                    let at = format!("{text}\n{workers} {tlc}{report:#}");
+                    assert_eq!(report["verdict"], "evaluation-error", "{at}");
+                    if place != "init" {
+                        assert_eq!(report["counterexample"]["validation"], "valid", "{at}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Core evaluates the failing state's step again to find the error TLC ends
+/// with, and the evaluator evaluates the error itself again. Neither prints.
+#[test]
+fn the_lines_before_an_error_are_printed_once() {
+    let text = "---- MODULE M ----\nEXTENDS Integers, TLC\nVARIABLE x\nInit == x = 0\n\
+                Next == PrintT(<<\"from\", x>>) /\\ x' \\in {x + 1, x + 2}\n\
+                Inv == PrintT(<<\"at\", x>>) /\\ 1 \\div (x - 1) # 5\n====\n";
+    for tlc in [false, true] {
+        for workers in [1, 4] {
+            let report = run(text, "INIT Init\nNEXT Next\nINVARIANT Inv\n", workers, tlc);
+            assert_eq!(report["verdict"], "evaluation-error", "{report:#}");
+            let lines = [r#"<<"at", 0>>"#, r#"<<"from", 0>>"#, r#"<<"at", 1>>"#];
+            assert_eq!(report["output"], json!(lines), "{report:#}");
         }
     }
 }

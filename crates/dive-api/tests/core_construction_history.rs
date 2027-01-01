@@ -354,10 +354,15 @@ fn printed_and_register_effects_do_not_erase_an_actual_bulk_budget_stop() {
                 };
                 let report = check_file_core_opts(&req, "").expect("effect error");
                 let doc = report.to_json();
-                assert_eq!(doc["verdict"], "unsupported", "{doc}");
-                assert_eq!(report.exit_code(), 3);
+                assert_eq!(doc["verdict"], "evaluation-error", "{doc}");
+                assert_eq!(report.exit_code(), if compat { 255 } else { 13 });
                 assert!(doc["stopped"].is_null());
-                assert!(doc["tlc"].is_null());
+                let lines = if print {
+                    serde_json::json!(["\"effect-error\""])
+                } else {
+                    serde_json::json!([])
+                };
+                assert_eq!(doc["output"], lines, "{doc}");
             }
         }
     }

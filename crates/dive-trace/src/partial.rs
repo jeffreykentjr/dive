@@ -52,7 +52,7 @@ pub(crate) fn replay(
     if !matches!(ordered, Validation::Unsupported(_)) || endpoint.initial() {
         return Ok(ordered);
     }
-    any(model, state, terminal, endpoint, &expected, host, control)
+    any(model, state, terminal, endpoint, &expected, control)
 }
 
 /// Whether some action of `Next` generates the claimed incomplete candidate.
@@ -62,11 +62,9 @@ fn any(
     terminal: usize,
     endpoint: &PartialNextEndpoint,
     expected: &[Option<dive_value::Value>],
-    host: &crate::validate::TraceHost,
     control: Option<&dyn HostControl>,
 ) -> Result<Validation, EvalError> {
-    if let Some(refusal) = crate::next_error::effects_preflight(model, false, control, Some(host))?
-    {
+    if let Some(refusal) = crate::next_error::effects_preflight(model, false, control)? {
         return Ok(refusal);
     }
     let mut open = None;
@@ -161,13 +159,9 @@ fn first(
     {
         return Ok(refusal);
     }
-    if let Some(refusal) = crate::next_error::actions_preflight_for(
-        model,
-        endpoint.initial(),
-        control,
-        Some(host),
-        temporal,
-    )? {
+    if let Some(refusal) =
+        crate::next_error::actions_preflight_for(model, endpoint.initial(), control, temporal)?
+    {
         return Ok(refusal);
     }
     let driver = crate::ordered::Driver {

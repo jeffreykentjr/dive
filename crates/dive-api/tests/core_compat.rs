@@ -44,15 +44,6 @@ const REFERENCE_ONLY: &[&str] = &[
     "ErPostNonEnum",
     "ErPostOverflow",
     "ErPostTypeErr",
-    "ErPrintAssert",
-    "ErPrintChoose",
-    "ErPrintDivZero",
-    "ErPrintDomain",
-    "ErPrintEnabled",
-    "ErPrintNonBoolIf",
-    "ErPrintNonEnum",
-    "ErPrintOverflow",
-    "ErPrintTypeErr",
     "FpInfiniteSets",
     "FpInit",
     "FpRecordSet",
@@ -198,6 +189,14 @@ fn check_all(fixtures: Vec<(String, PathBuf, Option<PathBuf>)>) -> (usize, Vec<S
             continue;
         }
         assert_eq!(core["engine"], "core", "{name}");
+        if crate::core_rules::prints_and_fails(&name) {
+            let transcript = transcript.as_deref().expect("transcript");
+            let exit = tlc_runs::read_to_string(&transcript.with_extension("exit"));
+            let exit = exit.expect("TLC exit").trim().parse().expect("a number");
+            crate::core_rules::assert_error_as_tlc(&name, &core, transcript, exit);
+            agreed += 1;
+            continue;
+        }
         if name.starts_with("ErPropInit") {
             // The retired reference engine refused these, so TLC's record is
             // the one to match: exit 75 on the one initial state.

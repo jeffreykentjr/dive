@@ -228,8 +228,8 @@ cargo run -p dive-api --example disk_seen_replay --locked
 The checker exits 76 under TLC compatibility; the report is an error, not a
 successful check. `seen_storage.replay` keeps the original error, the concrete
 predecessor and the ordinal of the successor where it stopped, the frozen
-`generated` count, the extra `admitted_keys`, the `queued` contribution,
-`unproved_print_output` and any `halted_by` error. Keys admitted during replay
+`generated` count, the extra `admitted_keys`, the `queued` contribution
+and any `halted_by` error. Keys admitted during replay
 are not new predecessor or frontier rows. If replay hits an I/O or entry limit,
 the result is `resource-limit`, keeping the original error and the completed
 prefix. The trace is diagnostic and is not independently validated. An error at a site dive does
@@ -241,33 +241,22 @@ in-memory checking report 3 generated, 3 distinct and 1 queued. The
 describes the implementation and its validation. Per-action replay successor
 buffers are outside the disk-key budget.
 
-If `Print` or `PrintT` ran before or during the replay, the result is
-`unsupported`, naming the repeated output. For example, adding
-`PrintT("expand") /\` to `ReplayNew.Next` makes TLC print `"expand"` three
-times. Dive does not claim to match TLC's error class or output here: `tlc`
-and `counterexample` are null, and the original error, counts, output and
-`seen_storage.replay.unproved_print_output=true` are reported as diagnostics.
-Any `Print` event counts, including empty text, startup and Init output,
-wrappers, configured aliases and quiet reconstruction; warnings and unused
-definitions do not. Draining the output does not erase the event. This rule
-can also refuse a cached or Init-only print that would not repeat. An earlier
-storage or resource failure stays the first cause. In-memory checking prints
-as usual.
+`Print` and `PrintT` write each line once, as in memory. The replay writes
+nothing
+([D-090](../tlc-differences.md#d-090-printed-lines-of-a-run-that-ends-in-a-violation-or-an-error)).
 
 The replay controls include real `VIEW` and symmetry counterexamples, checked
 by the independent validator in both profiles and stores at 1, 4 and 8
 requested workers: 144 original counterexamples validate and all 864 mutants
 are rejected. The `VIEW` case has its own configured `VIEW`. The 576 disk runs
 match every concrete result field of the 384 in-memory runs, and the replay
-tests add 432 pure disk comparisons and 504 `Print` refusals against 104 inline
-references.
+tests add 432 pure disk comparisons against 104 inline references.
 
 A pure action `PROPERTY` uses the same replay. The pinned `ErInvReplayProp`
 model reports exit 76 (error class 2111), four generated and four distinct
 states, one queued state, depth 3, and the diagnostic prefix
 `(0,0) -> (1,0) -> (2,0)`, the same in memory and on disk. This trace is not
-independently validated. Temporal or effectful roles and error replay that
-depends on `Print` refuse by name.
+independently validated. Temporal or effectful roles refuse by name.
 
 See the [disk seen-state library](disk-seen-library.md) and the
 [storage and checkpoint design](../decisions/0083-storage-and-checkpoint.md).

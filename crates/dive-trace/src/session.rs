@@ -1193,21 +1193,6 @@ impl Session {
         control: Option<&Arc<dyn dive_eval::HostControl>>,
     ) -> Result<(Report, Option<TraceDoc>), crate::ValidationRunError> {
         use crate::{ValidationProgress, ValidationRunError};
-        // This untrusted claim selects a replay, never its result. Even
-        // with suppressed output every argument, error site and code must
-        // match on a fresh runtime. Do not permit printing during startup.
-        let silent_assertion = matches!(
-            &doc.ending,
-            Some(crate::Ending::NextStateError { ec, endpoint })
-                if ec == "TLC_VALUE_ASSERT_FAILED" && endpoint.ordered_codes() == Some((2132, 2132))
-        ) || matches!(
-            &doc.ending,
-            Some(crate::Ending::EvaluationError { ec, .. }) if ec == "TLC_VALUE_ASSERT_FAILED"
-        );
-        let silent_assertion =
-            silent_assertion && model.stateful_checking().is_none() && model.assumptions.is_empty();
-        host.silent_assertion
-            .store(silent_assertion, Ordering::Relaxed);
         let (prefix, checks_passed) = crate::validate::validate_next_prefix_controlled(
             &model,
             host,
@@ -1248,8 +1233,6 @@ impl Session {
         let Some(state) = trace.states.last() else {
             return finish_next(refusal("Next endpoint has no state".into(), 0), None);
         };
-        host.silent_assertion
-            .store(silent_assertion, Ordering::Relaxed);
         let mut report = crate::validate::replay_next_controlled(
             &model,
             Arc::clone(&host),
@@ -1483,14 +1466,6 @@ impl Session {
                 mode,
                 FreshMode::Temporal | FreshMode::Finite(true) | FreshMode::FiniteSuccessors(true)
             ),
-            Ordering::Relaxed,
-        );
-        // Invariant certification executes deterministic Print value semantics
-        // with the existing suppressed sink throughout its actual lifecycle.
-        // Other error endpoints keep their earlier effect refusal; random,
-        // registers and I/O retain their independent host guards.
-        host.next_error.store(
-            matches!(mode, FreshMode::NextPrefix | FreshMode::NextTerminal),
             Ordering::Relaxed,
         );
         let binding = if source_actions
