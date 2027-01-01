@@ -239,6 +239,9 @@ pub(crate) fn equals(heap: &Heap, a: Handle, b: Handle) -> Result<bool, Error> {
         if a == b {
             return Ok(true);
         }
+        if differ_early(heap, a, b) {
+            return Ok(false);
+        }
         return heap.stoppable(&[a, b], || equals3(heap, a, b));
     }
     require_materialized(heap, &[a, b])?;
@@ -342,6 +345,29 @@ pub(crate) fn settle(
             &kernel.explain(&text, yes, no, "TRUE", "FALSE"),
         )),
     }
+}
+
+/// Whether two functions with one domain of integers or strings hold
+/// different integers at the first point where their values are not one
+/// handle. [`equals3`] then finds them different, whatever follows.
+fn differ_early(heap: &Heap, a: Handle, b: Handle) -> bool {
+    if !a.is_compound() || !b.is_compound() {
+        return false;
+    }
+    let (a, b) = (heap.view(a), heap.view(b));
+    let one_domain = match (a.kind, b.kind) {
+        (Kind::IntFcn, Kind::IntFcn) => a.lo == b.lo && a.data.len() == b.data.len(),
+        (Kind::Fcn, Kind::Fcn) => {
+            a.keys() == b.keys() && a.keys().iter().all(|k| k.as_str_id().is_some())
+        }
+        _ => false,
+    };
+    one_domain
+        && a.values()
+            .iter()
+            .zip(b.values())
+            .find(|(x, y)| x != y)
+            .is_some_and(|(x, y)| x.as_int().is_some() && y.as_int().is_some())
 }
 
 /// `a = b` in the default profile, through the three-valued kernel
@@ -2036,6 +2062,40 @@ mod tests {
             values.push(h.set_from(&mut vec![v]));
         }
         values
+    }
+
+    #[test]
+    fn an_early_difference_is_what_the_kernel_finds() {
+        let mut h = heap();
+        let n = |i| Handle::int(i).unwrap();
+        let a = h.string("a").unwrap();
+        let b = h.string("b").unwrap();
+        let typed = Handle::model(h.store().strings().intern("t_a").unwrap());
+        let mut values = shape_values(&mut h);
+        for (x, y) in [(1, 2), (1, 3), (2, 2)] {
+            values.extend([
+                h.tuple(&[n(x), n(y)]),
+                h.int_fcn(0, &[n(x), n(y)]),
+                h.tuple(&[n(x), typed]),
+                h.tuple(&[typed, n(y)]),
+                h.record(&[a, b], &[n(x), n(y)]),
+                h.fcn_sorted(&[n(1), a], &[n(x), n(y)]),
+            ]);
+        }
+        let mut early = 0;
+        for &x in &values {
+            for &y in &values {
+                if differ_early(&h, x, y) {
+                    early += 1;
+                    assert!(matches!(equals3(&h, x, y), Ok(false)));
+                }
+            }
+        }
+        let (one_two, one_three) = (h.tuple(&[n(1), n(2)]), h.tuple(&[n(1), n(3)]));
+        assert!(differ_early(&h, one_two, one_three));
+        let (typed_one, typed_two) = (h.tuple(&[typed, n(1)]), h.tuple(&[Handle::TRUE, n(2)]));
+        assert!(!differ_early(&h, typed_one, typed_two));
+        assert!(early >= 18, "{early}");
     }
 
     fn original_guard_set(heap: &Heap, elems: &[Handle]) -> Result<(), Error> {
