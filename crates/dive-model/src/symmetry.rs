@@ -72,6 +72,16 @@ impl Model {
         self.read_symmetry(Limits::default().entries)
     }
 
+    /// Whether the specification defines the operator that `SYMMETRY` names, for
+    /// a run that does not use the reduction: TLC reads the name in every run.
+    ///
+    /// # Errors
+    /// TLC's error for a name that is not defined, or that the configuration
+    /// gives a value.
+    pub fn check_symmetry_name(&self) -> Result<(), BindError> {
+        self.symmetry_operator().map(|_| ())
+    }
+
     /// The definition that `SYMMETRY` names, before it is evaluated.
     fn symmetry_operator(&self) -> Result<Option<(&String, dive_ir::DefId)>, BindError> {
         let Some(name) = self.symmetry.as_ref() else {

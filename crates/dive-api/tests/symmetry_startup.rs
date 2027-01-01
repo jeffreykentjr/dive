@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use dive_api::CheckRequest;
+use dive_api::{CheckRequest, check_file};
 
 #[test]
 fn symmetry_errors_precede_assumptions_and_preserve_general_exit_class() {
@@ -35,7 +35,7 @@ fn symmetry_errors_precede_assumptions_and_preserve_general_exit_class() {
             )
             .unwrap();
             for compat_tlc in [false, true] {
-                let report = dive_api::check_file(&CheckRequest {
+                let report = check_file(&CheckRequest {
                     file: file.clone(),
                     config: Some(config.clone()),
                     compat_tlc,
@@ -70,4 +70,65 @@ fn symmetry_errors_precede_assumptions_and_preserve_general_exit_class() {
         }
     }
     std::fs::remove_dir_all(&scratch).unwrap();
+}
+
+/// TLC rejects an undefined `SYMMETRY` with exit 151 also beside a liveness
+/// property, whose run applies no reduction (issue #2960).
+#[test]
+fn an_undefined_symmetry_is_rejected_beside_a_liveness_property() {
+    let dir = std::env::temp_dir().join(format!("dive-symmetry-name-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("M.tla");
+    std::fs::write(
+        &file,
+        "---- MODULE M ----\nEXTENDS Integers, TLC\nCONSTANTS a, b\nVARIABLE n\n\
+         Perms == Permutations({a, b})\nInit == n = 0\nNext == n < 3 /\\ n' = n + 1\n\
+         Spec == Init /\\ [][Next]_n /\\ WF_n(Next)\nP == <>(n = 3)\n====\n",
+    )
+    .unwrap();
+    for (name, properties, exit) in [
+        ("Nope", "PROPERTY P\n", 151),
+        ("Nope", "", 151),
+        ("Perms", "PROPERTY P\n", 0),
+        ("Perms", "", 0),
+    ] {
+        std::fs::write(
+            dir.join("M.cfg"),
+            format!(
+                "SPECIFICATION Spec\nCHECK_DEADLOCK FALSE\nCONSTANTS a = a b = b\n\
+                 SYMMETRY {name}\n{properties}"
+            ),
+        )
+        .unwrap();
+        for compat_tlc in [false, true] {
+            for workers in [1, 4] {
+                let report = check_file(&CheckRequest {
+                    file: file.clone(),
+                    compat_tlc,
+                    workers: Some(workers),
+                    ..CheckRequest::default()
+                })
+                .unwrap();
+                let document = report.to_json();
+                let at = format!("{name} {properties} {compat_tlc}: {document}");
+                assert_eq!(
+                    report.exit_code_for(dive_api::ExitConvention::Tlc),
+                    exit,
+                    "{at}"
+                );
+                if exit == 0 {
+                    continue;
+                }
+                assert_eq!(document["verdict"], "model-error", "{at}");
+                assert_eq!(document["tlc"]["code"], 2229, "{at}");
+                assert_eq!(
+                    document["message"],
+                    "The symmetry function Nope specified in the configuration file\n\
+                     is not defined in the specification."
+                );
+                assert!(document["statistics"].is_null(), "{at}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }

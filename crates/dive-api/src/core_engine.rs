@@ -1317,6 +1317,14 @@ fn prepare_observed(
         )));
     }
     let mut sym = Symmetry::default();
+    // A run with a liveness property is not reduced (D-005), but a misspelled
+    // `SYMMETRY` is still an error of the configuration.
+    if !model.implied_temporals.is_empty()
+        && let Err(error) = model.check_symmetry_name()
+    {
+        let end = SymmetryEnd::Model(Verdict::from(&error));
+        return Err(early(end.into_result(options, ir)));
+    }
     if model.symmetry.is_some() && model.implied_temporals.is_empty() {
         // Showing that the model stays the same may evaluate constants.
         let controlled = control

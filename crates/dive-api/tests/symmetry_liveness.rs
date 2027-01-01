@@ -274,16 +274,13 @@ fn safety_roles_and_fairness_alone_keep_existing_reduction_and_declared_metadata
 }
 
 #[test]
-fn ignored_declaration_does_not_rebind_or_preempt_existing_role_errors() {
+fn an_undefined_declaration_is_an_error_and_does_not_preempt_role_errors() {
     let source = SOURCE.replace("P==[](x \\in {a,b})", "P==<>(x=b)");
     let missing = CONFIG.replace("SYMMETRY Sym", "SYMMETRY Missing");
-    let run = core_final::check(&source, &missing, &CheckOptions::dive(0));
-    let run = run.expect("ignored declaration lookup");
-    assert!(matches!(run.outcome(), core_final::Outcome::Holds(_)));
-    assert_eq!(
-        run.report().to_json()["symmetry_liveness"]["declared"],
-        "Missing"
-    );
+    // The run is not reduced, but TLC still looks the name up (#2960).
+    let json = core_final::run(&source, &missing, &CheckOptions::dive(0)).to_json();
+    assert_eq!(json["verdict"], "model-error", "{json}");
+    assert_eq!(json["tlc"]["code"], 2229, "{json}");
     let unknown = CONFIG.replace("PROPERTY P", "PROPERTY Unknown");
     let report = core_final::run(&source, &unknown, &CheckOptions::dive(0));
     let json = report.to_json();
