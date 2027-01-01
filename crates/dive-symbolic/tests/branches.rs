@@ -515,6 +515,28 @@ fn init_choices_need_a_certified_enumeration() -> Outcome<()> {
     Ok(())
 }
 
+/// The states that take a branch with no value for a variable are recorded,
+/// for the search to test.
+#[test]
+fn an_open_branch_is_recorded_with_its_states() -> Outcome<()> {
+    for (action, recorded) in [
+        (r"x = A /\ x' = A", true),
+        (r"x = A /\ x # A /\ x' = A", false),
+        (r"x' = A /\ got' = {}", false),
+    ] {
+        let doc = document(&paint(action), &paint_constants())?;
+        let bound = bind_with(&doc).map_err(text)?;
+        let partials: Vec<&String> = bound.model.action_partials.keys().collect();
+        let expected: &[&str] = if recorded {
+            &["incomplete state assignment"]
+        } else {
+            &[]
+        };
+        assert_eq!(partials, expected, "{action}");
+    }
+    Ok(())
+}
+
 #[test]
 fn encoding_refusals() -> Outcome<()> {
     let table = r"---- MODULE Table ----
@@ -526,7 +548,6 @@ Next == ACTION
 ====
 ";
     let cases = [
-        (r"x' = A /\ got' = {}", "incomplete state assignment"),
         (
             r"f' = [c \in {A} |-> A] /\ UNCHANGED <<x, got>>",
             "function domain mismatch",

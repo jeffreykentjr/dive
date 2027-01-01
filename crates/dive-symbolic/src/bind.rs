@@ -30,6 +30,7 @@ use crate::bdd::{Bdd, Manager};
 use crate::branches;
 use crate::conjuncts;
 use crate::dialect::{self, Base, Dialect};
+use crate::encode;
 use crate::error::{Coord, Error, require, require_index_permutation};
 use crate::eval;
 use crate::input::{InputFormat, SymbolicInput, Symmetry, VIEW_OBLIGATION};
@@ -276,6 +277,11 @@ fn formulas(
             expanded <= WITNESS_LIMIT,
             "transition exceeds 100000 expanded action witnesses",
         )?;
+        if cx.model.deferring.is_some() && assigned.len() < cx.model.names.len() {
+            // TLC reports the step where a reached state takes it. Until then
+            // it has no successor to add.
+            return ops::reached(cx, &guard, encode::INCOMPLETE);
+        }
         let bits = dialect::encode(cx, assigned, Some(&guard))?;
         let mut change = Bits::new();
         for (bit, value) in bits.iter() {
