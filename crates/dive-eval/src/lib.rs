@@ -48,6 +48,7 @@ pub mod inputs;
 mod analysis_frames;
 mod bounded_domain;
 pub mod capture;
+mod certain;
 mod community;
 mod context;
 mod core;
@@ -529,6 +530,29 @@ impl Evaluator {
     /// evaluated before.
     pub fn restart_work_count(&self) {
         Core::restart_work_count();
+    }
+
+    /// What is known of the expression `e` as a constant part: one that reads
+    /// no variable and no name bound outside it.
+    ///
+    /// The answer depends on the expression and the configuration alone. Where
+    /// the form of the part proves nothing, the part is evaluated once, within
+    /// a fixed bound on the work.
+    #[must_use]
+    pub fn constant_part(&self, e: dive_ir::ExprId) -> dive_ir::certain::Constant {
+        self.core.constant_part(e)
+    }
+
+    /// The kind of the value of the definition `def` in `st`, if it has one
+    /// under every reading of an open equality.
+    ///
+    /// # Errors
+    /// As [`Self::eval_def`], where `st` or `def` does not fit this evaluator.
+    pub fn certain_kind(&self, def: DefId, st: &St) -> Result<Option<dive_ir::certain::Kind>> {
+        self.validate_state_context(st)?;
+        let d = self.admit_def(def)?;
+        let env = Env::new(def, d.depth, d.frame.len(), None, Dyn::default());
+        Ok(self.core.certain_kind(&env, st, d.body))
     }
 
     /// The installed host, if any.

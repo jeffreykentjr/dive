@@ -756,6 +756,9 @@ pub struct Code {
     /// The filters of large constant definitions left to their uses, by
     /// their nodes.
     pub left: HashMap<P, std::sync::Arc<crate::kept::Kept>>,
+    /// Which nodes have a value under every reading of an open equality.
+    /// Empty under `--compat=tlc`, which leaves no equality open.
+    pub certain: crate::certain::Table,
 }
 
 impl Code {

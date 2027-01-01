@@ -93,6 +93,8 @@ pub use core_worker::{CoreWorker, prepare_core_worker};
 pub use dive_explore::distributed::{
     Options as DistributedOptions, Usage as DistributedUsage, WorkerInfo,
 };
+#[cfg(test)]
+mod certain_tests;
 mod core_ending;
 mod core_engine;
 #[cfg(test)]

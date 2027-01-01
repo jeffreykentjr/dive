@@ -1188,7 +1188,7 @@ impl Machine {
     /// # Errors
     /// Evaluation errors, or a non-boolean result.
     pub fn eval_bool(&mut self, code: &Code, p: P) -> Result<bool, Error> {
-        let v = self.eval(code, p)?;
+        let v = self.eval(code, p).map_err(Error::must_be_boolean)?;
         bool_of(v)
     }
 
@@ -1299,19 +1299,24 @@ impl Machine {
     /// can be settled.
     #[cold]
     fn eval_failed(&mut self, code: &Code, p: P, e: Error) -> Result<Handle, Error> {
-        // A wrapper's value is its body's, which settled already. An operator
-        // with an effect (`PrintT`) shows its arguments, so their open value
-        // is its result's.
-        let settled = match code.nodes.get(p as usize) {
-            Some(Node::Lazy { .. } | Node::Scope { .. } | Node::Memo { .. }) => true,
-            Some(Node::Lib { op, .. }) => op.impure(),
-            _ => false,
-        };
-        if settled || !crate::eq3::is_open(&e) || crate::eq3::reading_active() {
-            return Err(after_effect(code, p, e));
+        match code.nodes.get(p as usize) {
+            // A wrapper's value is its body's, which settled already.
+            Some(Node::Lazy { .. } | Node::Scope { .. } | Node::Memo { .. }) => {
+                Err(after_effect(code, p, e))
+            }
+            // An operator with an effect (`PrintT`) shows its arguments, so
+            // their open value is its result's.
+            Some(Node::Lib { op, .. }) if op.impure() => Err(after_effect(code, p, e.of_part())),
+            _ if crate::eq3::is_open(&e) => {
+                let settled = if crate::eq3::reading_active() {
+                    Err(self.judged(code, p, e))
+                } else {
+                    self.settle_node(code, p, e)
+                };
+                settled.map_err(|e| after_effect(code, p, e))
+            }
+            _ => self.past_part(e, |m| m.eval_scalar(code, p), shown_scalar),
         }
-        self.settle_node(code, p, e)
-            .map_err(|e| after_effect(code, p, e))
     }
 
     #[allow(
@@ -1398,7 +1403,16 @@ impl Machine {
                 }
             }
             Node::Equiv(a, b) => {
-                let x = self.eval_bool(code, *a)?;
+                let x = match self.eval_bool(code, *a) {
+                    // The other side may still fail.
+                    Err(e) if e.is_boolean() => {
+                        self.open_branches += 1;
+                        let other = self.eval_bool(code, *b);
+                        self.open_branches -= 1;
+                        return Err(e.boolean(gives_boolean(&other.map(Handle::bool))));
+                    }
+                    x => x?,
+                };
                 let y = self.eval_bool(code, *b)?;
                 Ok(Handle::bool(x == y))
             }
@@ -1413,7 +1427,7 @@ impl Machine {
             }
             Node::Case(arms, other) => {
                 for &(g, v) in arms {
-                    if self.eval_bool(code, g)? {
+                    if self.eval_bool(code, g).map_err(Error::of_part)? {
                         return self.eval(code, v);
                     }
                 }
@@ -2475,7 +2489,7 @@ impl Machine {
                 Ok(v) => vals.push(v),
                 Err(e) => {
                     self.give_scratch(vals);
-                    return Err(e);
+                    return Err(e.of_part());
                 }
             }
         }
@@ -3293,6 +3307,13 @@ impl Machine {
             return self.member(x, m);
         }
         let v = self.heap.view(set);
+        // Where the reading makes `x` an integer, the set is asked for that.
+        if matches!(v.kind, Kind::Interval | Kind::Nat | Kind::Int)
+            && !self.heap.is_int(x)
+            && let Some(integer) = crate::eq3::reading_integer(&self.heap, x)
+        {
+            return self.member(integer, set);
+        }
         match v.kind {
             Kind::Set => {
                 let indexed = if self.fuel == u64::MAX && !v.is_lazy() {
@@ -3897,6 +3918,11 @@ impl Machine {
         if vx.kind != Kind::Set || vy.kind != Kind::Set || vy.data.len() >= vx.data.len() {
             return Ok(None);
         }
+        // The lookup below finds an element by its representation, and a
+        // reading may make two of them one value.
+        if crate::eq3::reading_active() {
+            return Ok(None);
+        }
         let (xs, ys) = (vx.data, vy.data);
         let mut drop = Vec::with_capacity(ys.len());
         for &z in ys {
@@ -4401,7 +4427,7 @@ impl Machine {
                 self.each_freed_binding(code, binds, &mut |m: &mut Self| {
                     m.kleene_bool(code, body, kleene, open)
                         .map(|b| b.unwrap_or(true))
-                })?
+                })
             }
             Quant::Exists => {
                 let mut found = false;
@@ -4411,15 +4437,18 @@ impl Machine {
                         return Ok(false);
                     }
                     Ok(true)
-                })?;
-                found
+                })
+                .map(|_| found)
             }
             Quant::Forall => self.for_each_binding(code, binds, &mut |m: &mut Self| {
                 m.kleene_bool(code, body, kleene, open)
                     .map(|b| b.unwrap_or(true))
-            })?,
-            Quant::Choose => return self.choose(code, binds, body, None),
-        };
+            }),
+            Quant::Choose => {
+                return self.choose(code, binds, body, None).map_err(Error::of_part);
+            }
+        }
+        .map_err(Error::of_part)?;
         // FALSE decides `\A` and TRUE decides `\E` whatever the open
         // bindings mean; otherwise an open binding leaves the result open.
         let decided = match kind {
@@ -4756,6 +4785,8 @@ impl Machine {
                 return Err(e.clone());
             }
         }
+        let boolean = cond.is_boolean() && gives_boolean(&x) && gives_boolean(&y);
+        let cond = cond.boolean(boolean);
         let (Ok(x), Ok(y)) = (x, y) else {
             return Err(cond);
         };
@@ -4813,27 +4844,26 @@ impl Machine {
     /// can be compared across readings; a compound one keeps the error.
     /// Where the node fails under a reading, as `IF 1 = "a" THEN 1 ELSE
     /// Head(<<>>)` does, the error stands for that failure, and nothing
-    /// around the node decides past it.
+    /// around the node decides past it. The same holds where a reading was not
+    /// finished, unless no reading can make the node fail: its operands show
+    /// it ([`passes_on`]) or its form does ([`Self::certain_kind`]).
+    ///
+    /// Under a reading the same proof is asked for ([`Self::judged`]).
     fn settle_node(&mut self, code: &Code, p: P, error: Error) -> Result<Handle, Error> {
         if self.debugger.is_some() || crate::eq3::reading_active() {
             return Err(error);
         }
+        let proven = error.is_boolean() && passes_on(code, p);
         let mut compound = false;
+        let mut boolean = true;
         let (verdict, met) = self.under_readings(
             |m| {
-                let h = m.eval_inner(code, p)?;
-                if h.is_compound() {
-                    compound = true;
-                    return Ok(Handle::EMPTY);
-                }
+                let h = m.eval_scalar(code, p)?;
+                boolean &= h.tag() == crate::handle::Tag::Bool;
+                compound |= h.is_empty();
                 Ok(h)
             },
-            |m, h| {
-                if h.is_empty() {
-                    return String::new();
-                }
-                crate::eq3::show(&m.heap, h)
-            },
+            shown_scalar,
         )?;
         let settled = match verdict {
             dive_value::readings::Verdict::Error(Failure(e)) => Err(e),
@@ -4841,12 +4871,74 @@ impl Machine {
             verdict => concluded(error, false, verdict, &met),
         };
         settled.map_err(|e| {
-            if met.failed && crate::eq3::is_open(&e) {
-                e.failing()
+            if !crate::eq3::is_open(&e) {
+                return e.of_part();
+            }
+            let finished = met.fails == Fails::No && !met.refused && !met.incomplete;
+            let kind = if proven {
+                Some(true)
+            } else if finished {
+                Some(boolean)
             } else {
-                e
+                self.certain_kind(code, p)
+                    .map(|kind| kind == dive_ir::certain::Kind::Bool)
+            };
+            match kind {
+                _ if met.fails == Fails::Seen => e.failing(),
+                Some(boolean) => e.valued(boolean),
+                // The value is not one that the readings compare.
+                None if compound => crate::eq3::undecided_after(&e).unproven(),
+                None => e.unproven(),
             }
         })
+    }
+
+    /// The value of the node `p` as readings compare it: `EMPTY` for a
+    /// compound one.
+    fn eval_scalar(&mut self, code: &Code, p: P) -> Result<Handle, Error> {
+        let h = self.eval_inner(code, p)?;
+        Ok(if h.is_compound() { Handle::EMPTY } else { h })
+    }
+
+    /// The error of the computation `run`, a part of which stopped with `e`. A
+    /// possible failure of the part ([`Error::unproven`]) is that of the whole
+    /// only if two readings give the whole two values. Else the whole may have
+    /// a value, as `IF e THEN x > 5 ELSE FALSE` does where `x` is 0, and the
+    /// answer is a refusal.
+    pub(crate) fn past_part<T: Copy + PartialEq>(
+        &mut self,
+        e: Error,
+        run: impl FnMut(&mut Self) -> Result<T, Error>,
+        show: impl Fn(&Self, T) -> String,
+    ) -> Result<T, Error> {
+        if self.debugger.is_none()
+            && e.is_unproven()
+            && crate::eq3::is_unspecified(&e)
+            && !crate::eq3::reading_active()
+        {
+            // An effect that happened must not happen again.
+            let _passed_over = dive_value::readings::PassedOver::new();
+            let (verdict, _) = self.under_readings(run, show)?;
+            if matches!(verdict, dive_value::readings::Verdict::Unspecified(..)) {
+                return Err(e);
+            }
+        }
+        Err(e.beside_others())
+    }
+
+    /// The error of the node `p`, which stays open under the reading being
+    /// run. The reading stands for several, and `p` may fail in one of them
+    /// unless it is proven that none can make it. Without the proof nothing
+    /// around `p` decides past it, as in `("b" = 1 /\ "b" \in Nat /\
+    /// Fails(1)) \/ TRUE` where `"b"` is 1.
+    fn judged(&self, code: &Code, p: P, error: Error) -> Error {
+        if error.is_boolean() && passes_on(code, p) {
+            return error;
+        }
+        match self.certain_kind(code, p) {
+            Some(kind) => error.valued(kind == dive_ir::certain::Kind::Bool),
+            None => error.unproven(),
+        }
     }
 
     /// A CASE test with an open guard can be passed over by a deciding
@@ -4866,7 +4958,9 @@ impl Machine {
         match verdict {
             Verdict::Error(Failure(e)) => Err(e),
             Verdict::Agreed(Shown(b, _)) => Ok(b),
-            Verdict::Unspecified(..) if !met.incomplete && !met.failed && !met.refused => {
+            Verdict::Unspecified(..)
+                if !met.incomplete && met.fails == Fails::No && !met.refused =>
+            {
                 concluded(error, false, verdict, &met)
             }
             _ => Err(crate::eq3::undecided_after(&error).failing()),
@@ -4890,24 +4984,11 @@ impl Machine {
         run: impl FnMut(&mut Self) -> Result<T, Error>,
         show: impl Fn(&Self, T) -> String,
     ) -> Result<T, Error> {
-        self.settle_readings(error, false, run, show)
-    }
-
-    /// [`Self::settle_jointly`]. With `failed`, `run` met a failure after
-    /// `error`: a value under one reading and an error under another are then
-    /// `error`, where the computation stops.
-    fn settle_readings<T: Copy + PartialEq>(
-        &mut self,
-        error: Error,
-        failed: bool,
-        run: impl FnMut(&mut Self) -> Result<T, Error>,
-        show: impl Fn(&Self, T) -> String,
-    ) -> Result<T, Error> {
         if self.debugger.is_some() || crate::eq3::reading_active() {
             return Err(error);
         }
         let (verdict, met) = self.under_readings(run, show)?;
-        concluded(error, failed, verdict, &met)
+        concluded(error, false, verdict, &met)
     }
 
     /// Runs `run` under every consistent reading of the equalities it meets.
@@ -4925,6 +5006,8 @@ impl Machine {
         let mark = self.heap.mark();
         let speculative = self.heap.set_speculative(true);
         let mut met = Met::default();
+        // Whether readings are left after the last one.
+        let mut more = false;
         let mut stopped = None;
         let verdict = dive_value::readings::explore(|prefix| {
             crate::eq3::begin_reading(prefix);
@@ -4932,6 +5015,7 @@ impl Machine {
             // One reading may be too short to ask for a stop, and all of
             // them together long.
             let r = self.poll_work().and_then(|()| run(self));
+            let mut fails = Fails::No;
             let outcome = match r {
                 Ok(v) => Outcome::Value(Shown(v, show(self, v))),
                 Err(e) if e.kind() == crate::ErrorKind::Stop || e.is_no_room() => {
@@ -4939,17 +5023,26 @@ impl Machine {
                     Outcome::Abort
                 }
                 Err(e) if crate::eq3::is_open(&e) => Outcome::Open,
+                Err(e) if e.fails() => {
+                    fails = Fails::Perhaps;
+                    Outcome::Open
+                }
                 Err(e) => {
-                    met.refused |= e.kind() != crate::ErrorKind::Eval;
+                    if e.kind() == crate::ErrorKind::Eval {
+                        fails = Fails::Seen;
+                    } else {
+                        met.refused = true;
+                    }
                     Outcome::Error(Failure(e))
                 }
             };
             let finished = crate::eq3::end_reading(&self.heap);
             met.incomplete |=
                 !finished.dead && (finished.partial || matches!(outcome, Outcome::Open));
-            met.failed |= !finished.dead
-                && matches!(&outcome, Outcome::Error(Failure(e))
-                    if e.kind() == crate::ErrorKind::Eval || e.0.fails);
+            if !finished.dead {
+                met.fails = met.fails.max(fails);
+            }
+            more = dive_value::readings::next_prefix(&finished.decisions).is_some();
             self.heap.defer_reclamation = defer;
             self.frame.clone_from(&frame);
             self.transient_slots.truncate(slots);
@@ -4963,6 +5056,7 @@ impl Machine {
                 reading: finished.reading,
             }
         });
+        met.incomplete |= more;
         self.heap.set_speculative(speculative);
         // The stop of the run is no answer under a reading.
         if let Some(stop) = stopped {
@@ -4974,6 +5068,7 @@ impl Machine {
     /// The result of a conjunction whose conjunct failed with `e` after the
     /// conjuncts in `open`. `run` evaluates the conjunction. It is what every
     /// reading makes it, `FALSE` for a contradiction before the failure.
+    /// If all readings give values but disagree, the result stays open.
     /// Otherwise it stops with the first open conjunct's error, where TLC
     /// stops (D-062), and nothing around it decides past that, as nothing
     /// decides past `e` alone.
@@ -4988,13 +5083,19 @@ impl Machine {
         show: impl Fn(&Self, T) -> String,
     ) -> Result<T, Error> {
         let Some(first) = open.before_failure(&e) else {
-            return Err(e);
+            return self.past_part(e, run, show);
         };
-        if crate::eq3::reading_active() {
-            return Err(first);
+        if self.debugger.is_some() || crate::eq3::reading_active() {
+            return Err(first.failing());
         }
-        self.settle_readings(first, true, run, show)
-            .map_err(Error::failing)
+        let (verdict, met) = self.under_readings(run, show)?;
+        let open = matches!(verdict, dive_value::readings::Verdict::Unspecified(..))
+            && !(met.incomplete || met.fails != Fails::No || met.refused);
+        concluded(first, !open, verdict, &met).map_err(|e| match met.fails {
+            _ if open => e.of_part(),
+            Fails::Seen => e.failing(),
+            _ => e.unproven(),
+        })
     }
 
     /// The result of a disjunction, an implication or a quantifier in which
@@ -5023,7 +5124,9 @@ impl Machine {
         let (verdict, met) = self.under_readings(run, show)?;
         match verdict {
             Verdict::Agreed(Shown(value, _)) => Ok(value),
-            Verdict::Unspecified(..) if !met.incomplete && !met.failed && !met.refused => {
+            Verdict::Unspecified(..)
+                if !met.incomplete && met.fails == Fails::No && !met.refused =>
+            {
                 concluded(first, false, verdict, &met)
             }
             _ => Err(e),
@@ -5940,6 +6043,18 @@ impl Machine {
     }
 }
 
+/// Whether a reading that can hold was met under which a computation fails.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Fails {
+    /// None was.
+    #[default]
+    No,
+    /// A part of it may fail there: nothing proves that it cannot.
+    Perhaps,
+    /// It failed.
+    Seen,
+}
+
 /// What the runs of a computation under each reading met.
 #[derive(Default)]
 struct Met {
@@ -5947,8 +6062,52 @@ struct Met {
     incomplete: bool,
     /// A refusal.
     refused: bool,
-    /// A failure under a reading that can hold.
-    failed: bool,
+    /// A failure.
+    fails: Fails,
+}
+
+/// Whether a node gives a Boolean under every reading if the error of its open
+/// result says so ([`Error::boolean`]). The forms it was compiled from decide
+/// ([`dive_ir::certain::passes_on`]), and the node must evaluate its operands
+/// as they do. A node with an effect does not: it may have been left out.
+fn passes_on(code: &Code, p: P) -> bool {
+    code.certain.passes_on(p)
+        && !code.certain.impure(p)
+        && matches!(
+            code.nodes.get(p as usize),
+            Some(
+                Node::And(_)
+                    | Node::Or(_)
+                    | Node::Implies(..)
+                    | Node::Not(_)
+                    | Node::Equiv(..)
+                    | Node::If(..)
+                    | Node::Case(..)
+                    | Node::Quant {
+                        kind: Quant::Exists | Quant::Forall,
+                        ..
+                    }
+                    | Node::Call { .. }
+                    | Node::Late { .. }
+                    | Node::Spec(_)
+            )
+        )
+}
+
+/// Whether an operand has a Boolean value or gives one under every reading.
+fn gives_boolean(operand: &Result<Handle, Error>) -> bool {
+    match operand {
+        Ok(value) => value.tag() == crate::handle::Tag::Bool,
+        Err(error) => error.is_boolean(),
+    }
+}
+
+/// The text of a value of [`Machine::eval_scalar`].
+fn shown_scalar(m: &Machine, h: Handle) -> String {
+    if h.is_empty() {
+        return String::new();
+    }
+    crate::eq3::show(&m.heap, h)
 }
 
 /// The error `e` of the node `p`. An effect of an open node may have happened
@@ -5977,11 +6136,14 @@ pub struct Open {
     /// Held from the first open operand on, with its error.
     first: Option<(Error, dive_value::readings::PassedOver)>,
     several: bool,
+    /// Whether an operand may give no Boolean under some reading.
+    unproven: bool,
 }
 
 impl Open {
     /// Records an open operand's error.
     pub fn note(&mut self, e: Error) {
+        self.unproven |= !e.is_boolean();
         if self.first.is_some() {
             self.several = true;
         } else {
@@ -5994,8 +6156,9 @@ impl Open {
     /// would not have met.
     #[must_use]
     pub fn before_failure(&mut self, e: &Error) -> Option<Error> {
-        if (e.kind() == crate::ErrorKind::Eval || e.0.fails) && !crate::eq3::is_open(e) {
-            self.first.take().map(|(first, _)| first.first_opened())
+        if (e.kind() == crate::ErrorKind::Eval || e.fails()) && !crate::eq3::is_open(e) {
+            let (first, _) = self.first.take()?;
+            Some(first.first_opened().of_part())
         } else {
             None
         }
@@ -6005,16 +6168,19 @@ impl Open {
     #[must_use]
     pub fn error(self) -> Option<Error> {
         let (first, _) = self.first?;
+        let boolean = !self.unproven;
         if !self.several {
-            return Some(first);
+            return Some(first.boolean(boolean));
         }
-        Some(crate::eq3::undecided("a result that combines several comparisons").opened_by(first))
+        let several = crate::eq3::undecided("a result that combines several comparisons");
+        Some(several.opened_by(first).boolean(boolean))
     }
 }
 
 /// The result of an open computation whose first error was `error`, from its
-/// runs under each reading ([`Machine::settle_jointly`]). `failed` is as for
-/// [`Machine::settle_readings`].
+/// runs under each reading ([`Machine::settle_jointly`]). With `failed`, they
+/// met a failure after `error`: a value under one reading and an error under
+/// another are then `error`, where the computation stops.
 fn concluded<T>(
     error: Error,
     failed: bool,

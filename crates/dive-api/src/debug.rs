@@ -1007,6 +1007,7 @@ fn evaluate_scalar(
         deferred: std::collections::BTreeSet::new(),
         unevaluated: std::collections::BTreeSet::new(),
         startup_evaluator: None,
+        constant_parts: None,
         startup_control: None,
         assumptions: Vec::new(),
         init: Vec::new(),

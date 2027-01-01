@@ -51,6 +51,7 @@
 
 pub mod arena;
 pub mod candidate_codec;
+pub mod certain;
 mod compare;
 pub mod compile;
 pub mod convert;
@@ -123,10 +124,9 @@ pub struct ErrorData {
     /// `None` is an unclassified error, which the engine must not report
     /// as a verdict: it names it as unsupported instead.
     pub tlc: Option<TlcClass>,
-    /// Whether this is an open comparison's error that stands for the failure
-    /// of a later conjunct (D-062): no other operand decides past it, as none
-    /// decides past that failure.
-    pub fails: bool,
+    /// What an open comparison's error says of the readings that dive did not
+    /// finish.
+    pub readings: Readings,
     /// The first open comparison's error, when this is the undecided refusal
     /// of a result that combines several.
     pub opened: Option<Error>,
@@ -139,6 +139,23 @@ pub struct ErrorData {
     /// The rule that made the error, where other code must know it
     /// ([`Error::cause`]).
     pub cause: Option<dive_value::Cause>,
+}
+
+/// What the error of an open expression says of its value under each reading.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Readings {
+    /// Nothing.
+    Unknown,
+    /// Each gives a Boolean.
+    Boolean,
+    /// Each gives a value, and that of one may be no Boolean.
+    Value,
+    /// The error stands for the failure of a later conjunct (D-062): no other
+    /// operand decides past it, as none decides past that failure.
+    Fail,
+    /// One may fail, as nothing proves that it does not. No other operand
+    /// decides past that either.
+    MayFail,
 }
 
 /// How TLC raises an evaluation error: its `EC` code and whether it is an
@@ -176,7 +193,7 @@ impl Error {
             kind,
             message,
             tlc: None,
-            fails: false,
+            readings: Readings::Unknown,
             opened: None,
             too_large: false,
             no_room: false,
@@ -257,7 +274,7 @@ impl Error {
             kind: ErrorKind::Eval,
             message: what.into(),
             tlc: Some(tlc),
-            fails: false,
+            readings: Readings::Unknown,
             opened: None,
             too_large: false,
             no_room: false,
@@ -266,11 +283,88 @@ impl Error {
     }
 
     /// This error of an open comparison, standing for the failure of a later
-    /// conjunct ([`ErrorData::fails`]).
+    /// conjunct ([`Readings::Fail`]).
     #[must_use]
     pub(crate) fn failing(mut self) -> Self {
-        self.0.fails = true;
+        self.0.readings = Readings::Fail;
         self
+    }
+
+    /// This error of an open expression, which gives a Boolean under every
+    /// reading if `boolean`. A connective of such operands and of operands
+    /// with a value gives one too.
+    #[must_use]
+    pub(crate) fn boolean(mut self, boolean: bool) -> Self {
+        if !self.fails() {
+            self.0.readings = if boolean {
+                Readings::Boolean
+            } else {
+                Readings::Unknown
+            };
+        }
+        self
+    }
+
+    /// This error of an open expression that may fail under a reading
+    /// ([`Readings::MayFail`]).
+    #[must_use]
+    pub(crate) fn unproven(mut self) -> Self {
+        self.0.readings = Readings::MayFail;
+        self
+    }
+
+    /// Whether this stands for a failure or for a possible one
+    /// ([`Readings::Fail`], [`Readings::MayFail`]).
+    pub(crate) fn fails(&self) -> bool {
+        matches!(self.0.readings, Readings::Fail | Readings::MayFail)
+    }
+
+    /// Whether this is the error of a possible failure ([`Self::unproven`]).
+    pub(crate) fn is_unproven(&self) -> bool {
+        self.0.readings == Readings::MayFail
+    }
+
+    /// This error where another operand may decide. A possible failure is then
+    /// a refusal: the whole may have a value.
+    pub(crate) fn beside_others(self) -> Self {
+        if self.is_unproven() {
+            crate::eq3::undecided_after(&self).unproven()
+        } else {
+            self
+        }
+    }
+
+    /// Whether the open expression gives a Boolean under every reading.
+    pub(crate) fn is_boolean(&self) -> bool {
+        self.0.readings == Readings::Boolean
+    }
+
+    /// This error of an open expression that gives a value under every reading,
+    /// always a Boolean if `boolean`.
+    pub(crate) fn valued(mut self, boolean: bool) -> Self {
+        self.0.readings = if boolean {
+            Readings::Boolean
+        } else {
+            Readings::Value
+        };
+        self
+    }
+
+    /// This error of an expression that must give a Boolean: it stands for a
+    /// failure if a reading may give another value.
+    pub(crate) fn must_be_boolean(self) -> Self {
+        if self.0.readings == Readings::Value {
+            self.failing()
+        } else {
+            self
+        }
+    }
+
+    /// This error of one part of an expression, which says nothing about the
+    /// parts that were not evaluated.
+    #[must_use]
+    pub(crate) fn of_part(self) -> Self {
+        self.boolean(false)
     }
 
     /// This undecided refusal of a result that combines `first` with other

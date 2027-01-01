@@ -252,11 +252,14 @@ impl Look<'_> {
             Ok(Ev::V(Value::Bool(value))) => Ok(Operand::of(Possible::only(value))),
             Ok(_) => Ok(Operand::NONE),
             // Where TLA+ leaves one equality open, no value is right.
-            Err(error) if crate::eq3::is_open(&error) => Ok(if crate::eq3::is_undecided(&error) {
-                Operand::of(Possible::BOTH)
-            } else {
-                Operand::UNKNOWN
-            }),
+            // One that may also fail has the same values.
+            Err(error) if crate::eq3::is_open(&error) || error.is_unproven() => {
+                Ok(if crate::eq3::is_undecided(&error) {
+                    Operand::of(Possible::BOTH)
+                } else {
+                    Operand::UNKNOWN
+                })
+            }
             Err(error) if error.is_eval() || error.is_failing() => {
                 self.failed(env, st, e).or_else(without)
             }

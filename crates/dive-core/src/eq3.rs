@@ -274,7 +274,7 @@ pub(crate) fn undecided(what: &str) -> Error {
 ///
 /// Not one that stands for a later conjunct's failure ([`Error::failing`]).
 pub(crate) fn is_open(e: &Error) -> bool {
-    !e.0.fails
+    !e.fails()
         && ((e.kind() == crate::ErrorKind::Eval && e.message().starts_with(UNSPECIFIED))
             || (e.kind() == crate::ErrorKind::Unsupported && e.message().starts_with(UNDECIDED)))
 }
@@ -1666,6 +1666,16 @@ pub(crate) fn identified_inside(heap: &Heap, h: Handle) -> bool {
             return false;
         };
         !st.identified.is_empty() && holds_any(heap, h, &st.identified, 0)
+    })
+}
+
+/// The integer that the current reading makes equal to `h`.
+pub(crate) fn reading_integer(heap: &Heap, h: Handle) -> Option<Handle> {
+    READING.with(|r| {
+        let r = r.borrow();
+        let mut classes = r.as_ref()?.classes.iter();
+        let class = classes.find(|class| class.iter().any(|&x| heap.same(x, h)))?;
+        class.iter().copied().find(|&x| heap.is_int(x))
     })
 }
 

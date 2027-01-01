@@ -2476,7 +2476,19 @@ under another also stops the check wherever it is evaluated, with
 `1 # "a" \/ (IF 2 = "a" THEN Head(<<>>) = 1 ELSE TRUE)` is `TRUE`: `2 = "a"`
 matters only if `1 = "a"`, and then it is false. If all readings give a
 Boolean but disagree, a later operand can still decide the result. A
-failure under even one possible reading prevents that.
+failure under even one possible reading prevents that, and an operand that is no
+Boolean under one, as `IF 1 = "a" THEN TRUE ELSE 5`, counts as a failure. A reading
+that dive cannot evaluate prevents it too, unless dive knows that no reading makes the expression fail.
+It knows that of operands that have a value and are joined by `/\`, `\/`,
+`=>`, `<=>`, `~`, `IF`, `CASE` or a quantifier: `("a" \in Nat /\ x < 7 \div (x + 1)) \/ TRUE`
+is `TRUE`. Where a part has no single value, dive knows it of comparisons, Boolean operators, quantifiers, filters, `IF`,
+`CASE` with `OTHER` and integer sums over values of the right kind:
+`"a" \in Nat \/ TRUE` is `TRUE`. Operators that can fail, as `\div` and
+`Head`, count only in a part that reads no variable, parameter or bound name.
+Such a part is evaluated once, with a fixed limit on the work. So
+`(IF "a" \in Nat THEN 7 \div 2 ELSE 1) > 0 \/ TRUE` is `TRUE`, and dive refuses
+the same formula with `7 \div (x + 1)` by name. It also refuses one with an
+operator that has an effect, as `(PrintT("p") /\ "a" = 1) \/ TRUE`.
 
 When the domain of a filter such as `{k \in ({"a", 2} \ {1, 2}) : P(k)}`
 may contain an element, dive checks the condition for that element too.
