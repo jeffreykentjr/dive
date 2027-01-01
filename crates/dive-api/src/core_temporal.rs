@@ -1120,6 +1120,11 @@ fn check_configured_inner(
     }
     let captured_safety = safety.clone();
     let checks = graph_check.periodic_checks();
+    let label_atoms: Vec<_> = if model.evaluator.options().is_tlc() {
+        Vec::new()
+    } else {
+        graph_check.native_predicates().cloned().collect()
+    };
     let analysis = finish(
         &graph,
         &mut values,
@@ -1218,8 +1223,15 @@ fn check_configured_inner(
         && !bug
         && !model.evaluator.options().is_tlc()
     {
-        match label_error::find(&model, &graph, &mut values, &failure.failure, &control) {
-            Ok(Some(found)) => {
+        match label_error::find(
+            &model,
+            &graph,
+            &mut values,
+            &failure.failure,
+            &label_atoms,
+            &control,
+        ) {
+            Ok(label_error::Found::Error(found)) => {
                 return CoreOutcome::Checked(Box::new(found.into_result(captured_safety, failure)));
             }
             Err(verdict @ (Verdict::Stopped(_) | Verdict::BudgetMeasurement { .. })) => {
@@ -1232,7 +1244,8 @@ fn check_configured_inner(
                 )));
             }
             Err(Verdict::InternalError { message }) => return internal(&message, options, ir),
-            Ok(None) | Err(_) => {}
+            Ok(label_error::Found::Limit(feature)) => return refused(feature, options, ir),
+            Ok(label_error::Found::Nothing) | Err(_) => {}
         }
     }
     // ENABLED with a subscript that reads a free primed variable it cannot

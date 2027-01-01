@@ -956,3 +956,40 @@ fn a_limit_reached_while_an_error_is_confirmed_stops_the_run()
     }
     Ok(())
 }
+
+/// The search for a state where a temporal property needs a part that has no
+/// value ends with the run's limit, without a verdict.
+#[test]
+fn a_time_limit_stops_the_search_for_a_later_temporal_error()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = scratch()?;
+    let file = scratch.0.join("Later.tla");
+    std::fs::write(
+        &file,
+        "---- MODULE Later ----\nEXTENDS Integers\nVARIABLE n\nInit == n = 0\n\
+         Next == n < 9 /\\ n' = n + 1\nSpec == Init /\\ [][Next]_n /\\ WF_n(Next)\n\
+         Q == (n = 5) ~> ([f |-> n].g = 1)\n====\n",
+    )?;
+    std::fs::write(
+        file.with_extension("cfg"),
+        "SPECIFICATION Spec\nPROPERTY Q\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    for workers in [1, 4] {
+        let limited = |time_limit| {
+            dive_api::check_file(&CheckRequest {
+                time_limit: BudgetSetting::Explicit(time_limit),
+                hold_time_until: Some(dive_runtime::budget::HoldPoint::LabelSearch),
+                ..request(&file, false, workers)
+            })
+        };
+        let whole = limited(Duration::from_secs(3600))?.to_json();
+        assert_eq!(whole["verdict"], "evaluation-error", "{whole}");
+        assert_eq!(whole["counterexample"]["length"], 6, "{whole}");
+        let stopped = limited(Duration::ZERO)?;
+        let json = stopped.to_json();
+        assert_eq!(stopped.exit_code(), exit::STOPPED, "{json}");
+        assert_eq!(json["stopped"]["resource"], "time", "{json}");
+        assert!(json["counterexample"].is_null(), "{json}");
+    }
+    Ok(())
+}

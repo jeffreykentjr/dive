@@ -307,8 +307,16 @@ end; see [error endpoints](traces.md#error-endpoints). `tlc.verified` is false,
 because TLC may meet another error first. A constant part that fails ends the
 check before the initial states, without a trace.
 
+A part can fail in many states and matter in few. In
+`(n = 1) ~> ([f |-> n].g = 1)` the right side fails everywhere, and no property
+needs it before a state with `n = 1`. dive looks through the states and steps of
+the graph, the closest to an initial state first, and reports the first one
+where a property needs the part. After 1,000,000 steps of evaluation, which
+count the parts it evaluates and the elements they go through, it stops and
+refuses by name (exit 3).
+
 dive returns `unsupported` (exit 3) with diagnostic `DIVE-L0033` instead when
-no property needs the value of the part on that behavior, as in
+no property needs the value of the part in any of these states, as in
 `(n = 9) => <>P` where `n` starts at 0, when `VIEW` or `SYMMETRY` reduces the
 graph, when the part is not a Boolean, and under `--compat=tlc`.
 The diagnostic names the temporal property and its predicate's source span.

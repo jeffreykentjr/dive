@@ -100,7 +100,7 @@ pub(crate) fn polled<T>(
     core: &Core,
     run: impl FnOnce(&mut dyn FnMut() -> bool) -> std::result::Result<T, dive_value::ConstructionError>,
 ) -> Result<T> {
-    polled_every(1 << 14, &|| core.host.check_control(), run)
+    polled_every(1 << 14, &|| core.host.check_worked(), run)
 }
 
 /// [`polled`] for a scan that checks in once for 64 comparisons, or a sort. It

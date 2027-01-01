@@ -112,6 +112,11 @@ pub(crate) fn of_source<T>(
     }
 }
 
+/// Starts this thread's count of the steps before the next question again.
+pub fn restart() {
+    LEFT.with(|slot| slot.set(STEPS));
+}
+
 /// One step of a walk through a value.
 #[inline]
 pub fn tick() {

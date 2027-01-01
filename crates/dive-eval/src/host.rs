@@ -180,6 +180,17 @@ pub trait HostControl: Send + Sync + std::fmt::Debug {
     /// [`Interrupted`] when the driver has requested interruption.
     fn check(&self) -> Result<(), Interrupted>;
 
+    /// [`Self::check`] after a fixed amount of evaluator work: 1024 steps of
+    /// loops and recursive calls, or a comparison of many elements. A driver
+    /// that bounds the cost of evaluation counts these calls. They depend only
+    /// on what is evaluated since [`crate::Evaluator::restart_work_count`].
+    ///
+    /// # Errors
+    /// [`Interrupted`] when the driver has requested interruption.
+    fn worked(&self) -> Result<(), Interrupted> {
+        self.check()
+    }
+
     /// Asks only whether the run is to stop. A driver that bounds the work by
     /// the number of [`Self::check`] calls does not count this one: it comes
     /// from inside one operation on values, whose work was never counted.
@@ -843,6 +854,11 @@ impl HostSlot {
 
     pub(crate) fn check_control(&self) -> crate::Result<()> {
         self.ask_control(|control| control.check())
+    }
+
+    /// [`HostControl::worked`] of the installed control.
+    pub(crate) fn check_worked(&self) -> crate::Result<()> {
+        self.ask_control(|control| control.worked())
     }
 
     /// [`HostControl::stopping`] of the installed control.
