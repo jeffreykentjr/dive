@@ -190,13 +190,10 @@ fn demanded_comparisons_operand_errors_and_axis_history_remain_demanded() {
             let (nested, demanded) = match name {
                 "LazyProductOperandError" => (2179, "second argument"),
                 "LazyProductAxisOrder" => (2154, "Shouldn't call isEmpty() on value 0"),
-                _ => (2154, "Graphs.isStronglyConnected"),
+                _ => (2154, "Evaluating IsStronglyConnected failed."),
             };
             let message = doc["message"].as_str().expect("demanded error");
-            assert!(
-                message.contains(&format!("STARTMSG {nested}:")),
-                "{name}: {doc}"
-            );
+            assert_eq!(doc["cause"]["code"], nested, "{name}: {doc}");
             assert!(message.contains(demanded), "{name}: {doc}");
             assert_eq!(doc["tlc"]["verified"], name == "LazyProductOperandError");
             for switches in ["", "-fold,-memo", "-hashcons"] {

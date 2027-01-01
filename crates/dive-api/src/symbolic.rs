@@ -1305,7 +1305,7 @@ fn lower(analysis: &dive_sema::Analysis) -> Result<Arc<Ir>, ExportError> {
         )));
     }
     Ok(Arc::new(
-        dive_ir::lower(analysis).map_err(|e| rejected(format!("{e:?}")))?,
+        dive_ir::lower(analysis).map_err(|e| rejected(e.to_string()))?,
     ))
 }
 
@@ -1328,7 +1328,7 @@ fn reduction(
     cfg: &dive_config::ModelConfig,
     applies: Applies,
 ) -> Result<Option<Symmetry>, ExportError> {
-    let declared = declared(m, cfg).map_err(|e| rejected(format!("{e:?}")))?;
+    let declared = declared(m, cfg).map_err(|e| rejected(e.to_string()))?;
     // A reduction can hide a violation of a property from TLC. Its operator
     // is still evaluated, so that a wrong declaration is an error.
     if applies.drops_symmetry(cfg) || !m.implied_temporals.is_empty() {
@@ -1356,9 +1356,18 @@ fn reduction(
 /// variable in a run that does not take the steps of `Next`.
 fn check_output(m: &dive_model::Model, applies: Applies) -> Result<(), ExportError> {
     if !m.output.iter().all(is_startup_warning) {
+        let printed: Vec<&str> = m
+            .output
+            .iter()
+            .filter(|message| !is_startup_warning(message))
+            .map(|message| match message {
+                dive_model::Message::Print(text)
+                | dive_model::Message::Warning { message: text, .. } => text.as_str(),
+            })
+            .collect();
         return Err(unsupported(format!(
-            "unsupported startup diagnostic {:?}",
-            m.output
+            "unsupported startup output: {}",
+            printed.join("; ")
         )));
     }
     if !applies.steps_of_next && m.output.iter().any(is_subscript_warning) {

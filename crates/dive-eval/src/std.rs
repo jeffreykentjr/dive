@@ -371,12 +371,13 @@ impl Core {
                 op.qualified_name()
             ));
         };
-        let wrapped = EvalError::coded(
-            Ec::JavaMethodOverride,
+        let wrapped = EvalError::failed_operator(
+            op,
             format!(
                 "Attempted to apply the operator overridden by the Java method\npublic static tlc2.value.impl.Value {method}(tlc2.tool.impl.Tool,tla2sany.semantic.ExprOrOpArgNode[],tlc2.util.Context,tlc2.tool.TLCState,tlc2.tool.TLCState,int,tlc2.tool.coverage.CostModel),\nbut it produced the following error:\n{}",
                 err.tool_text()
             ),
+            &err,
         );
         match err.cause() {
             Some(cause) => wrapped.caused_by(cause),
@@ -615,7 +616,7 @@ impl Core {
                 integer_value(a.pow(&b, mode))
             }
             StdOp::IntegersNeg => {
-                let a = self.int_arg(op, v(0)?, 0)?;
+                let a = self.int_arg(op, v(0)?, "")?;
                 integer_value(a.neg(mode))
             }
             StdOp::NaturalsDotDot | StdOp::IntegersDotDot => {
@@ -1097,10 +1098,14 @@ impl Core {
     /// a non-integer makes the method handle's spreader throw a
     /// `ClassCastException`, which `MethodValue` wraps.
     fn int_args(&self, op: StdOp, a: &Value, b: &Value) -> Result<(Int, Int)> {
-        Ok((self.int_arg(op, a, 0)?, self.int_arg(op, b, 1)?))
+        Ok((
+            self.int_arg(op, a, "first ")?,
+            self.int_arg(op, b, "second ")?,
+        ))
     }
 
-    fn int_arg(&self, op: StdOp, a: &Value, _pos: usize) -> Result<Int> {
+    /// `a`, the `which` argument of `op`, as an integer.
+    fn int_arg(&self, op: StdOp, a: &Value, which: &str) -> Result<Int> {
         a.as_int().ok_or_else(|| {
             let class = java_class(a);
             let msg = format!(
@@ -1110,9 +1115,14 @@ impl Core {
                 Some(sig) => EvalError::coded(
                     Ec::JavaMethodOverride,
                     format!(
-                        "Attempted to apply the operator overridden by the Java method\n{sig},\nbut it produced the following error:\n{msg}"
+                        "The {which}argument of {} should be an integer, but instead it is:\n{}",
+                        crate::error::operator_name(op),
+                        self.ppr(a)
                     ),
-                ),
+                )
+                .with_tlc_text(format!(
+                    "Attempted to apply the operator overridden by the Java method\n{sig},\nbut it produced the following error:\n{msg}"
+                )),
                 None => EvalError::unsupported(format!("a non-integer argument to {}", op.qualified_name())),
             }
         })

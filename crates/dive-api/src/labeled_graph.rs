@@ -56,11 +56,11 @@ pub fn export(
     if !analysis.accepted() || cfg.view.is_some() || !cfg.properties.is_empty() {
         return Err("graph capture requires an accepted source without VIEW or PROPERTY".into());
     }
-    let ir = Arc::new(dive_ir::lower(analysis.analysis()).map_err(|e| format!("lowering: {e:?}"))?);
+    let ir = Arc::new(dive_ir::lower(analysis.analysis()).map_err(|e| format!("lowering: {e}"))?);
     let options = dive_runtime::CheckOptions::dive(0);
     let opts = Opts::default();
     let mut prepared = crate::core_engine::prepare(&ir, cfg, &options, false, opts, false)
-        .map_err(|e| format!("binding: {:?}", e.verdict))?;
+        .map_err(|e| format!("binding: {}", e.verdict))?;
     if prepared.plan.effects.any || prepared.plan.effects.level || prepared.plan.vars.is_empty() {
         return Err("labeled graph capture requires a pure stateful model".into());
     }
@@ -128,7 +128,7 @@ pub fn export(
         return Err(error);
     }
     if result.verdict != dive_explore::Verdict::Success || result.stats.left_on_queue != 0 {
-        return Err(format!("incomplete labeled graph: {:?}", result.verdict));
+        return Err(format!("incomplete labeled graph: {}", result.verdict));
     }
     writer.states.finish()?;
     writer.edges.finish()?;
@@ -238,7 +238,7 @@ impl Writer<'_> {
                     *handle = heap.intern(*handle).map_err(|e| e.to_string())?;
                 }
                 let key = dive_core::key::canonical(heap, &canonical, usize::MAX, &|| true)
-                    .map_err(|e| format!("canonical symmetry key: {e:?}"))?;
+                    .map_err(|e| format!("canonical symmetry key: {e}"))?;
                 self.classes.insert(key)
             } else {
                 true

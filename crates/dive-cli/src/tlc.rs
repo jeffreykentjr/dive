@@ -333,8 +333,8 @@ fn validate_trace(request: &dive_api::CheckRequest, doc: &mut Value) -> Result<(
         dive_api::trace::Validation::Unsupported(reason) => Err(Failure::Unsupported(format!(
             "independent counterexample validation: {reason}"
         ))),
-        dive_api::trace::Validation::Invalid(reason) => Err(Failure::Invalid(format!(
-            "independently rejected counterexample: {reason:?}"
+        invalid @ dive_api::trace::Validation::Invalid(_) => Err(Failure::Invalid(format!(
+            "independently rejected counterexample: {invalid}"
         ))),
         other => Err(Failure::Invalid(format!(
             "independent counterexample validation returned {}",

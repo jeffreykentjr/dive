@@ -65,10 +65,7 @@ fn subsequence_search_and_bag_folds_respect_profile_and_callback_order() {
                 assert_eq!(row["statistics"]["distinct"], json!(2));
             }
             if matches!(name, "Low" | "High") {
-                assert!(
-                    row["message"].as_str().is_some_and(|m| m.contains("2183")),
-                    "{row}"
-                );
+                assert_eq!(row["cause"]["code"], 2183, "{row}");
             }
         }
     }

@@ -47,10 +47,6 @@ use dive_eval::{Ec, ErrorClass, EvalError};
 
 use crate::result::{ErrorSite, Verdict};
 
-/// The text TLC prints for a non-`EvalException` caught while exploring
-/// (`MP.printError(EC.GENERAL, Throwable)`), before the exception's message.
-const GENERAL_PREFIX: &str = "TLC threw an unexpected exception.\nThis was probably caused by an error in the spec or model.\nSee the User Output or TLC Console for clues to what happened.\nThe exception was a java.lang.RuntimeException\n: ";
-
 /// `EvalException` codes whose replay class is measured: the module
 /// operators' own errors, never raised inside a value's method.
 const MEASURED_EVAL_EXCEPTIONS: [u32; 3] = [
@@ -229,7 +225,7 @@ pub fn search_error(e: &EvalError, site: ErrorSite, name: Option<&str>) -> Verdi
             2111,
             true,
             2111,
-            format!("Evaluating invariant {name} failed.\n{}", e.tool_text()),
+            format!("Evaluating invariant {name} failed.\n{}", e.message()),
             e,
             invariant.map(str::to_owned),
         ),
@@ -240,10 +236,7 @@ pub fn search_error(e: &EvalError, site: ErrorSite, name: Option<&str>) -> Verdi
                 code,
                 verified,
                 2113,
-                format!(
-                    "Evaluating action property {name} failed.\n{}",
-                    e.tool_text()
-                ),
+                format!("Evaluating action property {name} failed.\n{}", e.message()),
                 e,
                 None,
             )
@@ -254,12 +247,20 @@ pub fn search_error(e: &EvalError, site: ErrorSite, name: Option<&str>) -> Verdi
         }
         _ => {
             let (code, verified) = replayed(e);
-            let (reported, message) = if e.is_eval_exception() {
-                (e.ec().code(), e.message().to_owned())
+            let reported = if e.is_eval_exception() {
+                e.ec().code()
             } else {
-                (1000, format!("{GENERAL_PREFIX}{}", e.tool_text()))
+                1000
             };
-            verdict(site, code, verified, reported, message, e, None)
+            verdict(
+                site,
+                code,
+                verified,
+                reported,
+                e.message().to_owned(),
+                e,
+                None,
+            )
         }
     }
 }
@@ -333,10 +334,10 @@ pub fn init_error(v: Verdict, state: Option<&str>, diagnostic: Option<&EvalError
             2102,
             format!(
                 "{}\nWhile working on the initial state:\n{s}",
-                cause.tool_text()
+                cause.message()
             ),
         ),
-        _ => (1000, cause.tool_text()),
+        _ => (1000, cause.message().to_owned()),
     };
     // The replay (`doInit(cTool, true)`) normally reports exceptions as
     // `TLC_NESTED_EXPRESSION` (fixtures `ErInit*`, `ErPropInit*`). An actual
@@ -399,9 +400,9 @@ pub fn initial_temporal_error(e: &EvalError, state: &str) -> Verdict {
         return v;
     }
     let (code, message) = if e.is_eval_exception() {
-        (1000, e.tool_text())
+        (1000, e.message().to_owned())
     } else {
-        let text = e.tool_text();
+        let text = e.message();
         (
             2102,
             format!("{text}\nWhile working on the initial state:\n{state}"),
@@ -432,12 +433,12 @@ pub fn temporal_error(e: &EvalError, site: ErrorSite) -> Verdict {
     if let Some(v) = not_eval(e) {
         return v;
     }
-    let (code, message) = if e.is_eval_exception() {
-        (e.ec().code(), e.message().to_owned())
+    let code = if e.is_eval_exception() {
+        e.ec().code()
     } else {
-        (1000, format!("{GENERAL_PREFIX}{}", e.tool_text()))
+        1000
     };
-    verdict(site, code, false, code, message, e, None)
+    verdict(site, code, false, code, e.message().to_owned(), e, None)
 }
 
 /// A `POSTCONDITION` that fails to evaluate after a complete search
@@ -456,7 +457,7 @@ pub fn postcondition_error(e: &EvalError, name: &str, location: &str) -> Verdict
         2405,
         format!(
             "Evaluating postcondition {name} at {location} failed.\n{}",
-            e.tool_text()
+            e.message()
         ),
         e,
         None,

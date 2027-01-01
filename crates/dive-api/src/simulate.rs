@@ -667,8 +667,17 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
             if let Err(outcome) = dir.write(trace, deciding) {
                 match outcome {
                     Outcome::Internal(message) => trace_bug = Some(message),
-                    Outcome::Unsupported(message) => trace_refusal = Some(message),
-                    other => trace_refusal = Some(format!("{other:?}")),
+                    Outcome::Unsupported(message)
+                    | Outcome::Limit(message)
+                    | Outcome::Exit(message)
+                    | Outcome::Error { message, .. }
+                    | Outcome::Evaluation { message, .. } => trace_refusal = Some(message),
+                    Outcome::Canceled => {
+                        trace_refusal = Some("a run limit stopped the trace export".to_owned());
+                    }
+                    Outcome::Sampled | Outcome::Violation { .. } => {
+                        trace_refusal = Some("the trace could not be written".to_owned());
+                    }
                 }
                 break;
             }

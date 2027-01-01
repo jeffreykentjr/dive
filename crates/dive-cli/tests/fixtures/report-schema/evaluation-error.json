@@ -1,4 +1,8 @@
 {
+  "cause": {
+    "code": 2179,
+    "name": "TLC_MODULE_DIVISION_BY_ZERO"
+  },
   "check_kind": "safety",
   "collision": null,
   "command": "check",
@@ -210,7 +214,7 @@
     "search_event_before_storage_failure": null,
     "write_accounting_complete": true
   },
-  "message": "Evaluating invariant InvError failed.\n@!@!@STARTMSG 2179:0 @!@!@\nThe second argument of \\div is 0.\n@!@!@ENDMSG 2179 @!@!@",
+  "message": "Evaluating invariant InvError failed.\nThe second argument of \\div is 0.",
   "notes": [
     "The default profile explores sets in canonical order. When several violations are reachable at the same depth, which one is reported, and the counts at the stop, may differ under --compat=tlc; dive does not yet detect whether the order mattered in this run."
   ],

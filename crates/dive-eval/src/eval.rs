@@ -2691,10 +2691,7 @@ impl Core {
                             self.bind_one(env, &b.slots, true, x.as_ref(), e)?;
                         }
                         _ => {
-                            return Err(EvalError::coded(
-                                Ec::ArgumentMismatch,
-                                "Argument mismatch in operator application.%1",
-                            ));
+                            return Err(self.tuple_error(x.as_ref(), b.slots.len()));
                         }
                     }
                 } else {
@@ -4250,13 +4247,10 @@ impl Core {
             }
             match at {
                 None => {
-                    self.warn(
-                        2144,
-                        &format!(
-                            "The EXCEPT was applied to non-existing fields of the value at\n{}",
-                            self.loc(base)
-                        ),
-                    );
+                    self.warn(&format!(
+                        "The EXCEPT was applied to non-existing fields of the value at\n{}",
+                        self.loc(base)
+                    ));
                 }
                 Some(at) => {
                     let at = self.embed(at)?;
@@ -4279,15 +4273,14 @@ impl Core {
         Ok(result)
     }
 
-    /// Prints a TLC warning message.
+    /// Prints a warning, with the text TLC prints without `-tool`.
     /// As `MP.printWarning`, only while warnings are on, and each distinct
     /// message once per run.
-    pub(crate) fn warn(&self, code: u32, text: &str) {
+    pub(crate) fn warn(&self, text: &str) {
         if !self.opts.warnings {
             return;
         }
-        let msg = format!("@!@!@STARTMSG {code}:3 @!@!@\n{text}\n@!@!@ENDMSG {code} @!@!@");
-        self.print_warning(msg);
+        self.print_warning(format!("Warning: {text}"));
     }
 
     /// `takeExcept` along a path whose every step exists.

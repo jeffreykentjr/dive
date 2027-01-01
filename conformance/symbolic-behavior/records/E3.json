@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"Report false and unevaluable assumptions on the bound symbolic model (#2073)","slice":"E3","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"Error texts name the specification's terms, without tool-mode markers or Java names (#2957)","slice":"E3","entries":[
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-let","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-filter","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-map","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
@@ -8,6 +8,6 @@
 {"answers":[{"reason":"Evaluating assumption line 4, col 8 to line 4, col 33 of module M failed.\nAttempted to evaluate an expression of form {x \\in S : P(x)} when P was a string.\nline 4, col 23 to line 4, col 27 of module M","verdict":"assumption-failure"}],"exit":10,"id":"assume-filter-predicate"},
 {"answers":[{"reason":"Assumption line 4, col 8 to line 4, col 31 of module M is false.","verdict":"assumption-failure"}],"exit":10,"id":"assume-map-compound"},
 {"answers":[{"reason":"set map of compound values","verdict":"unsupported"}],"exit":3,"id":"assume-map-boolean"},
-{"answers":[{"reason":"Evaluating assumption line 4, col 8 to line 4, col 34 of module M failed.\n@!@!@STARTMSG 2170:0 @!@!@\nArgument mismatch in operator application.%1\n@!@!@ENDMSG 2170 @!@!@","verdict":"assumption-failure"}],"exit":10,"id":"assume-map-tuple"},
+{"answers":[{"reason":"Evaluating assumption line 4, col 8 to line 4, col 34 of module M failed.\nA bound tuple of 2 identifiers needs a tuple of length 2, but the value is:\n1","verdict":"assumption-failure"}],"exit":10,"id":"assume-map-tuple"},
 {"answers":[{"reason":"binder over a non-atomic set","verdict":"unsupported"}],"exit":3,"id":"assume-map-domain"}
 ]}

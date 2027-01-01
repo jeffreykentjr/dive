@@ -280,9 +280,23 @@ pub fn tlc_assumption_part(stdout: &str) -> String {
     out.join("\n")
 }
 
+/// A printed line as TLC prints it with `-tool`: a warning in its message
+/// block, any other line as it is.
+pub fn tool_line(line: &str) -> String {
+    let Some(text) = line.strip_prefix("Warning: ") else {
+        return line.to_owned();
+    };
+    let code = if text.starts_with("The EXCEPT was applied to non-existing fields") {
+        2144
+    } else {
+        2143
+    };
+    format!("@!@!@STARTMSG {code}:3 @!@!@\n{text}\n@!@!@ENDMSG {code} @!@!@")
+}
+
 /// dive's rendering of the same part.
 pub fn dive_assumption_part(printed: &[String], outcome: &AssumptionOutcome) -> String {
-    let mut out: Vec<String> = printed.to_vec();
+    let mut out: Vec<String> = printed.iter().map(|line| tool_line(line)).collect();
     match outcome {
         AssumptionOutcome::AllTrue => {}
         AssumptionOutcome::False { message, .. } => {
@@ -294,12 +308,15 @@ pub fn dive_assumption_part(printed: &[String], outcome: &AssumptionOutcome) -> 
             let code = error.ec().code();
             out.push(format!(
                 "@!@!@STARTMSG {code}:1 @!@!@\n{}\n@!@!@ENDMSG {code} @!@!@",
-                error.message()
+                error.tlc_text()
             ));
         }
-        AssumptionOutcome::Error { message, .. } => {
+        AssumptionOutcome::Error { message, error, .. } => {
+            // The first line names the assumption; TLC nests its own text.
+            let head = message.lines().next().unwrap_or_default();
+            let error = error.tool_text();
             out.push(format!(
-                "@!@!@STARTMSG 2105:1 @!@!@\n{message}\n@!@!@ENDMSG 2105 @!@!@"
+                "@!@!@STARTMSG 2105:1 @!@!@\n{head}\n{error}\n@!@!@ENDMSG 2105 @!@!@"
             ));
         }
     }

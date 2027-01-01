@@ -164,6 +164,22 @@ pub enum Validation {
     Unsupported(String),
 }
 
+impl std::fmt::Display for Validation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Valid => f.write_str("the trace is valid"),
+            Self::Invalid(failure) => write!(
+                f,
+                "the {} check fails at state {}: {}",
+                failure.check.name(),
+                failure.state + 1,
+                failure.detail
+            ),
+            Self::Unsupported(reason) => f.write_str(reason),
+        }
+    }
+}
+
 impl Validation {
     /// Whether the trace validated.
     #[must_use]

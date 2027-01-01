@@ -553,7 +553,7 @@ fn check_configured_inner(
         Err(Verdict::InternalError { message }) => return internal(&message, options, ir),
         Err(reason) => {
             return refused(
-                format!("the behavior graph on the core stopped: {reason:?}"),
+                format!("the behavior graph on the core stopped: {reason}"),
                 options,
                 ir,
             );
@@ -712,7 +712,7 @@ fn check_configured_inner(
                     }
                     Err(verdict) => {
                         return internal(
-                            &format!("unexpected trace verdict: {verdict:?}"),
+                            &format!("unexpected trace verdict: {verdict}"),
                             options,
                             ir,
                         );
@@ -889,11 +889,7 @@ fn check_configured_inner(
             }
             Err(Verdict::InternalError { message }) => return internal(&message, options, ir),
             Err(verdict) => {
-                return internal(
-                    &format!("unexpected trace verdict: {verdict:?}"),
-                    options,
-                    ir,
-                );
+                return internal(&format!("unexpected trace verdict: {verdict}"), options, ir);
             }
         };
         let prefix_states = word
@@ -988,7 +984,7 @@ fn check_configured_inner(
             }
             reason => {
                 record_metrics(run, &graph, &values, &atoms);
-                let reason = reason.map_or_else(|| "no reason".to_owned(), |v| format!("{v:?}"));
+                let reason = reason.map_or_else(|| "no reason".to_owned(), |v| v.to_string());
                 return refused(
                     format!("the behavior graph on the core stopped: {reason}"),
                     options,
@@ -1114,7 +1110,7 @@ fn check_configured_inner(
                 }
                 Err(Verdict::InternalError { message }) => internal(&message, options, ir),
                 Err(v) => refused(
-                    format!("the VIEW certificate on the core: {v:?}"),
+                    format!("the VIEW certificate on the core: {v}"),
                     options,
                     ir,
                 ),
@@ -1155,11 +1151,7 @@ fn check_configured_inner(
         }
         Err(Verdict::InternalError { message }) => return internal(&message, options, ir),
         Err(v) => {
-            return refused(
-                format!("the behavior graph on the core: {v:?}"),
-                options,
-                ir,
-            );
+            return refused(format!("the behavior graph on the core: {v}"), options, ir);
         }
     };
     // An atom that needs a set over the memory limit stops the run.
@@ -1732,13 +1724,15 @@ fn refuse_next_error_behind_later_tableau(
             site: ErrorSite::Next,
             cause,
             ..
-        } => (Some(cause.tool_text()), false),
+        } => (Some(cause.message().to_owned()), false),
         Verdict::EvaluationError {
             site: ErrorSite::Constraint | ErrorSite::ActionConstraint | ErrorSite::ImpliedAction,
             cause,
             verified,
             ..
-        } if *verified || !model.evaluator.options().is_tlc() => (Some(cause.tool_text()), true),
+        } if *verified || !model.evaluator.options().is_tlc() => {
+            (Some(cause.message().to_owned()), true)
+        }
         Verdict::NotCompletelySpecified { initial: false, .. } => (None, true),
         _ => return,
     };
@@ -1796,7 +1790,7 @@ fn refuse_next_error_behind_later_tableau(
     };
     result
         .notes
-        .push(format!("Observed Next evaluation error: {cause}"));
+        .push(format!("Evaluation error in the next-state check: {cause}"));
     result.verdict = verdict;
     result.tlc_prints_stats = false;
     result.counterexample = None;

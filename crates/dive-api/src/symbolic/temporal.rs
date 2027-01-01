@@ -61,7 +61,11 @@ fn slots(
                 under(ev, &inner, expr, instances);
                 out::Binding::Lazy(expr, slots(ev, ir, &inner, instances)?)
             }
-            other => return Err(unsupported(format!("temporal atom scope {other:?}"))),
+            _ => {
+                return Err(unsupported(
+                    "a temporal property inside an operator with an operator argument",
+                ));
+            }
         };
         found.push((i, binding));
     }

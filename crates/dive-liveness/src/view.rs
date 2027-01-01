@@ -648,7 +648,7 @@ impl Certifier<'_> {
         if let Some(e) = error {
             return Err(Uncertified::Read(e));
         }
-        outcome.map_err(|e| Uncertified::Read(format!("{e:?}")))?;
+        outcome.map_err(|e| Uncertified::Read(e.to_string()))?;
         for s in states {
             self.halt()?;
             if !self.concrete_in_model(&s)? {

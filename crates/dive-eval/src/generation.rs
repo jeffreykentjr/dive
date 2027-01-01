@@ -129,13 +129,13 @@ impl Contexts {
             let value = column.domain.at(index)?;
             if column.tuple {
                 let Value::Fcn(function) = &value else {
-                    return Err(tuple_error());
+                    return Err(core.tuple_error(&value, column.slots.len()));
                 };
                 let Some(tuple) = function.as_tuple() else {
-                    return Err(tuple_error());
+                    return Err(core.tuple_error(&value, column.slots.len()));
                 };
                 if tuple.len() != column.slots.len() {
-                    return Err(tuple_error());
+                    return Err(core.tuple_error(&value, column.slots.len()));
                 }
                 for (&slot, value) in column.slots.iter().zip(tuple) {
                     env.bind(slot, Sv::Val(value.clone()));
@@ -159,14 +159,19 @@ impl Contexts {
     }
 }
 
-fn tuple_error() -> EvalError {
-    EvalError::coded(
-        Ec::ArgumentMismatch,
-        "Argument mismatch in operator application.%1",
-    )
-}
-
 impl Core {
+    /// `value` is bound to a tuple of `len` identifiers and has another form.
+    pub(crate) fn tuple_error(&self, value: &Value, len: usize) -> EvalError {
+        EvalError::coded(
+            Ec::ArgumentMismatch,
+            format!(
+                "A bound tuple of {len} identifiers needs a tuple of length {len}, but the value is:\n{}",
+                self.ppr(value)
+            ),
+        )
+        .with_tlc_text("Argument mismatch in operator application.%1".to_owned())
+    }
+
     pub(crate) fn generation_contexts(
         self: &Arc<Self>,
         env: &mut Env,

@@ -121,7 +121,7 @@ fn parse(stdout: &str) -> Tlc {
     }
 }
 
-/// The `2143` warning blocks of a transcript or of dive's output.
+/// The `2143` warning blocks of a transcript.
 fn warnings(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = text;
@@ -153,7 +153,12 @@ fn run_with(specs: &Path, name: &str, opts: dive_eval::Options) -> Result<Checke
 }
 
 fn compare(tlc: &Tlc, dive: &Checked) -> Result<(), String> {
-    let mine = warnings(&dive.output.join("\n"));
+    let mine: Vec<String> = dive
+        .output
+        .iter()
+        .filter(|line| line.starts_with("Warning: The variable "))
+        .map(|line| harness::tool_line(line))
+        .collect();
     if tlc.warnings != mine {
         return Err(format!("warnings: TLC {:?}, dive {mine:?}", tlc.warnings));
     }

@@ -4,12 +4,12 @@
   "compare/0#1": "fnv1a64:2ae18ab6b6278006:282"
  },
  "a_primed_site_read_before_its_variable_is_assigned_raises_the_read_error": {
-  "compare/0#0": "fnv1a64:2dd9a7fcbc6ce6e6:1223",
-  "compare/0#1": "fnv1a64:2dd9a7fcbc6ce6e6:1223"
+  "compare/0#0": "fnv1a64:ce32d4ec1a72405e:961",
+  "compare/0#1": "fnv1a64:ce32d4ec1a72405e:961"
  },
  "an_error_in_a_primed_site_is_raised_as_without_it": {
-  "compare/0#0": "fnv1a64:c289ba0e952b898c:1239",
-  "compare/0#1": "fnv1a64:c289ba0e952b898c:1239"
+  "compare/0#0": "fnv1a64:e121355af81edb41:1029",
+  "compare/0#1": "fnv1a64:e121355af81edb41:1029"
  },
  "membership_in_a_primed_filter_does_not_build_it": {
   "compare/0#0": "fnv1a64:2e33ef6d708815da:1259",

@@ -57,20 +57,14 @@ fn symmetry_errors_precede_assumptions_and_preserve_general_exit_class() {
                 assert!(doc["counterexample"].is_null());
                 assert!(doc["collision"].is_null());
                 assert_eq!(doc["output"], serde_json::json!([]));
-                assert!(
-                    doc["message"]
-                        .as_str()
-                        .unwrap()
-                        .contains("TLC threw an unexpected exception")
-                );
+                let message = doc["message"].as_str().unwrap();
+                assert!(message.starts_with("SYMMETRY "), "{name}: {message}");
+                assert!(!message.contains("exception"), "{name}: {message}");
                 if name == "SyDivZero" {
                     assert!(
-                        doc["message"]
-                            .as_str()
-                            .unwrap()
-                            .contains("tlc2.tool.EvalException")
+                        message.ends_with(": The second argument of \\div is 0."),
+                        "{message}"
                     );
-                    assert!(doc["message"].as_str().unwrap().contains("STARTMSG 2179:0"));
                 }
             }
         }

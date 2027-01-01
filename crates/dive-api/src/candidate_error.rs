@@ -32,9 +32,10 @@ pub(super) fn certify(
         };
         if let Verdict::EvaluationError { site, cause, .. } = &result.verdict {
             result.notes.push(format!(
-                "Observed {site:?} primary {} before unproved candidate diagnostic replay: {}",
+                "Evaluation error ({}) in the {} check, whose replay did not confirm it: {}",
                 cause.ec().name(),
-                cause.tool_text()
+                site.name(),
+                cause.message()
             ));
         }
         result.verdict = verdict;
@@ -89,7 +90,7 @@ pub(super) fn certify_view(
             return;
         };
         result.notes.push(format!(
-            "Observed VIEW primary before unproved bounded source replay: {:?}",
+            "Evaluation error in the VIEW, whose replay did not confirm it: {}",
             result.verdict
         ));
         result.verdict = verdict;
@@ -204,7 +205,7 @@ pub(super) fn certify_invariant(
                 }
                 Checked::Broken(why) => Ok(Word::Broken(why)),
                 Checked::Read(open) => Err(unsupported(format!(
-                    "independent validation cannot read the invariant error word: {open:?}"
+                    "independent validation cannot read the invariant error word: {open}"
                 ))),
             }
         })();
@@ -277,7 +278,7 @@ fn publish(result: &mut CheckResult, verification: Result<Word, Verdict>) {
         }
         Err(verdict) => {
             result.notes.push(format!(
-                "Observed invariant primary before unproved bounded replay: {:?}",
+                "Evaluation error in the invariant, whose replay did not confirm it: {}",
                 result.verdict
             ));
             result.verdict = verdict;
@@ -311,9 +312,7 @@ enum Checked {
 fn broken(report: &dive_trace::Report) -> Option<String> {
     match report.bug() {
         Some(bug) => Some(bug.to_owned()),
-        None => report
-            .contradicts()
-            .then(|| format!("{:?}", report.validation)),
+        None => report.contradicts().then(|| report.validation.to_string()),
     }
 }
 
@@ -459,8 +458,8 @@ pub(super) fn certify_initial_temporal(
         Err(verdict) => {
             if let Verdict::EvaluationError { cause, .. } = &result.verdict {
                 result.notes.push(format!(
-                    "Observed initial temporal evaluation error: {}",
-                    cause.tool_text()
+                    "Evaluation error in a temporal property on an initial state: {}",
+                    cause.message()
                 ));
             }
             result.verdict = verdict;
@@ -540,7 +539,7 @@ fn verify_document(
                     "the search reported an evaluation error, but independent validation of its trace failed: {why}"
                 ),
             },
-            None => unsupported(format!("{:?}", report.validation)),
+            None => unsupported(report.validation.to_string()),
         }),
         Err(error) => Err(failed(control, error)),
     }

@@ -312,8 +312,11 @@ pub enum ErrorKind {
 pub struct BindError {
     /// What kind of error.
     pub kind: ErrorKind,
-    /// TLC's message text (for unsupported features and bugs, dive's).
+    /// The message: TLC's text, except where that names a Java class or a
+    /// nested `-tool` message; for unsupported features and bugs, dive's.
     pub message: String,
+    /// TLC's text, where `message` differs from it.
+    pub(crate) tlc: Option<String>,
 }
 
 impl BindError {
@@ -324,6 +327,7 @@ impl BindError {
         Self {
             kind: ErrorKind::Tlc(ec),
             message: ec.render(&params),
+            tlc: None,
         }
     }
 
@@ -334,6 +338,7 @@ impl BindError {
         Self {
             message: format!("unsupported: {feature}"),
             kind: ErrorKind::Unsupported { feature },
+            tlc: None,
         }
     }
 
@@ -354,6 +359,7 @@ impl BindError {
         Self {
             kind: ErrorKind::Bug,
             message: message.into(),
+            tlc: None,
         }
     }
 
@@ -367,13 +373,20 @@ impl BindError {
         }
     }
 
-    /// The error as TLC prints it with `-tool`.
+    /// This error, for which TLC says `text`.
+    pub(crate) fn with_tlc_text(mut self, text: String) -> Self {
+        self.tlc = Some(text);
+        self
+    }
+
+    /// The error as TLC prints it with `-tool`, for a comparison with its
+    /// output, never for a report.
     #[must_use]
     pub fn tool_text(&self) -> String {
         match self.code() {
             Some(c) => format!(
                 "@!@!@STARTMSG {c}:1 @!@!@\n{}\n@!@!@ENDMSG {c} @!@!@",
-                self.message
+                self.tlc.as_ref().unwrap_or(&self.message)
             ),
             None => self.message.clone(),
         }

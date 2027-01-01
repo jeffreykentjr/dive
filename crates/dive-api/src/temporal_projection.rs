@@ -109,7 +109,7 @@ impl Program {
         let config = Config::read(cfg, c)?;
         let a = src.analysis();
         let modules = closed_modules(a)?;
-        let ir = Arc::new(dive_ir::lower(a).map_err(|e| miss(format!("lowering: {e:?}")))?);
+        let ir = Arc::new(dive_ir::lower(a).map_err(|e| miss(format!("lowering: {e}")))?);
         let root = ir.module(ir.root()).name.clone();
         if let Some(reason) = core_engine::edit_input_refusal(&ir, c) {
             return Err(miss(reason));
@@ -126,7 +126,7 @@ impl Program {
         let options = limits.options();
         let opt = Opts::default();
         let p = core_engine::prepare(&ir, c, &options, false, opt, true)
-            .map_err(|r| miss(format!("current binding: {:?}", r.verdict)))?;
+            .map_err(|r| miss(format!("current binding: {}", r.verdict)))?;
         let m = &p.model;
         if !Arc::ptr_eq(&ir, &m.ir)
             || p.start.has_diagnostics()
@@ -164,17 +164,17 @@ impl Program {
             config_limits.graph_labels,
             Some(Schedule::DEFAULT),
         )
-        .map_err(|e| miss(format!("ordinary temporal planning: {:?}", e.failure)))?;
+        .map_err(|e| miss(format!("ordinary temporal planning: {}", e.failure)))?;
         if graph
             .source_rows_possible()
-            .map_err(|e| miss(format!("source-row planning: {e:?}")))?
+            .map_err(|e| miss(format!("source-row planning: {e}")))?
         {
             return Err(miss("temporal source-row evaluation"));
         }
         let ctl = EvaluationControl::new(&options.budget, Phase::Capture)
             .map_err(|e| miss(e.to_string()))?;
         let atoms = crate::core_native_atoms::NativeAtoms::prepare(m, &p.store, &graph, &ctl, opt)
-            .map_err(|e| miss(format!("native temporal atom planning: {e:?}")))?;
+            .map_err(|e| miss(format!("native temporal atom planning: {e}")))?;
         if !atoms.all_native() {
             return Err(miss("requires the all-native temporal atom path"));
         }

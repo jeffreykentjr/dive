@@ -5,9 +5,9 @@
   "a_closed_definition_too_large_to_fold_is_evaluated_once/0#2": "\"success\"",
   "a_closed_definition_too_large_to_fold_is_evaluated_once/0#3": "\"evaluation-error\"",
   "a_closed_definition_too_large_to_fold_is_evaluated_once/1#0": "fnv1a64:085d7366555fbec3:341",
-  "a_closed_definition_too_large_to_fold_is_evaluated_once/1#1": "fnv1a64:b6edce1dd79c5b17:453",
+  "a_closed_definition_too_large_to_fold_is_evaluated_once/1#1": "fnv1a64:09bef434b7f3c5b8:401",
   "a_closed_definition_too_large_to_fold_is_evaluated_once/1#2": "fnv1a64:085d7366555fbec3:341",
-  "a_closed_definition_too_large_to_fold_is_evaluated_once/1#3": "fnv1a64:b6edce1dd79c5b17:453"
+  "a_closed_definition_too_large_to_fold_is_evaluated_once/1#3": "fnv1a64:09bef434b7f3c5b8:401"
  },
  "a_false_assume_guards_the_pure_assumes_after_it": {
   "a_false_assume_guards_the_pure_assumes_after_it/0#0": "fnv1a64:b7b61d914c6334f6:350",

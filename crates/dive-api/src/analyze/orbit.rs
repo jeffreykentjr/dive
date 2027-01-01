@@ -19,7 +19,7 @@ impl AnalyzeReport {
         if !self.accepted() {
             return Err("source did not pass semantic analysis".into());
         }
-        let ir = dive_ir::lower(self.analysis()).map_err(|e| format!("{e:?}"))?;
+        let ir = dive_ir::lower(self.analysis()).map_err(|e| e.to_string())?;
         let mut refusals = BTreeSet::new();
         let mut domains = BTreeSet::new();
         for node in ir.nodes() {

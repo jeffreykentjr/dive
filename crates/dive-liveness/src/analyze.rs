@@ -226,7 +226,7 @@ impl std::fmt::Display for AnalysisError {
             Self::Planning(e) => e.fmt(f),
             Self::Tableau(e) => e.fmt(f),
             Self::Product(e) => e.fmt(f),
-            Self::Exploration(v) => write!(f, "liveness exploration stopped: {:?}", v.verdict),
+            Self::Exploration(v) => write!(f, "liveness exploration stopped: {}", v.verdict),
             Self::Atom {
                 property,
                 source,

@@ -109,7 +109,7 @@ impl Program {
             .ok_or_else(|| miss("configuration rejected"))?;
         let analysis = src.analysis();
         let transitions = Transitions::new(analysis, cfg)?;
-        let ir = Arc::new(dive_ir::lower(analysis).map_err(|e| miss(format!("lowering: {e:?}")))?);
+        let ir = Arc::new(dive_ir::lower(analysis).map_err(|e| miss(format!("lowering: {e}")))?);
         if let Some(reason) = core_engine::edit_input_refusal(&ir, cfg) {
             return Err(miss(reason));
         }
@@ -127,7 +127,7 @@ impl Program {
             Opts::default(),
             false,
         )
-        .map_err(|r| miss(format!("current binding: {:?}", r.verdict)))?;
+        .map_err(|r| miss(format!("current binding: {}", r.verdict)))?;
         let p = &prepared.plan;
         if !Arc::ptr_eq(&ir, &prepared.model.ir)
             || prepared.start.has_diagnostics()
@@ -228,7 +228,7 @@ impl Program {
             || !out.warnings.is_empty()
         {
             return Err(miss(format!(
-                "requires completed safety holds; producer returned {:?}",
+                "requires completed safety holds; producer returned {}",
                 out.verdict
             )));
         }

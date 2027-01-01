@@ -2747,13 +2747,10 @@ impl Core {
     }
 
     fn unchanged_named_warning(&self, name: &str, e: ExprId) {
-        self.warn(
-            2143,
-            &format!(
-                "The variable {name} was changed while it is specified as UNCHANGED at\n{}",
-                self.loc(e)
-            ),
-        );
+        self.warn(&format!(
+            "The variable {name} was changed while it is specified as UNCHANGED at\n{}",
+            self.loc(e)
+        ));
     }
 }
 

@@ -73,7 +73,7 @@ fn lower(analysis: &dive_sema::Analysis) -> Result<Arc<Ir>, ExportError> {
         )));
     }
     Ok(Arc::new(
-        dive_ir::lower(analysis).map_err(|error| rejected(format!("{error:?}")))?,
+        dive_ir::lower(analysis).map_err(|error| rejected(error.to_string()))?,
     ))
 }
 
@@ -310,7 +310,7 @@ fn satisfies(model: &Model, propositions: &[Named], row: &StateVals) -> Result<(
     for proposition in propositions {
         if !model
             .eval_boolean(&proposition.pred, &state)
-            .map_err(|error| failed(format!("{error:?}")))?
+            .map_err(|error| failed(error.to_string()))?
         {
             return Err(ExportError::Violated {
                 message: format!("false predicate {}", proposition.name),
@@ -325,7 +325,7 @@ fn admitted(model: &Model, row: &StateVals) -> Result<bool, ExportError> {
     for constraint in &model.constraints {
         if !model
             .eval_boolean(&constraint.pred, &state)
-            .map_err(|error| failed(format!("{error:?}")))?
+            .map_err(|error| failed(error.to_string()))?
         {
             return Ok(false);
         }
@@ -445,7 +445,7 @@ fn initial(
                 Flow::Stop
             }
         })
-        .map_err(|error| failed(format!("Init generation: {error:?}")))?;
+        .map_err(|error| failed(format!("Init generation: {error}")))?;
     failure?;
     if coverage.initial == 0 || candidate.rows.is_empty() {
         return Err(failed("empty finite initial question"));
@@ -497,7 +497,7 @@ fn exact_cover(
                         Flow::Stop
                     }
                 })
-                .map_err(|error| failed(format!("{}: {error:?}", action.label())))?;
+                .map_err(|error| failed(format!("{}: {error}", action.label())))?;
             failure.map_err(|error| error.prefixed(&format!("{}: ", action.label())))?;
             ordinal += outcome.emitted;
         }
