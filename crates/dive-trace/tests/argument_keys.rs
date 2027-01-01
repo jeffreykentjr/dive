@@ -1,5 +1,6 @@
 //! Every place where the replay compares an argument with a key of a function,
-//! with arguments of another kind (#2929, #2933).
+//! with arguments of another kind (#2929, #2933), and functions of several
+//! arguments under `ENABLED` (#2936, #2941).
 //!
 //! TLA+ does not say whether `1 = "a"` (D-062). A claim that holds whether or
 //! not it does must not lose its counterexample to TLC's comparison, and no
@@ -167,6 +168,59 @@ fn an_action_at_a_key_that_certainly_differs_is_enabled() -> TestResult {
             matches!(refuted, Validation::Invalid(_)),
             "{action}: {refuted:?}"
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn names_that_share_a_bound_are_tested_one_by_one() -> TestResult {
+    let step = r"/\ x' = 1 - x";
+    let updated = r"[[i, j \in 1..2 |-> x' = (i * j) % 3] EXCEPT ![1, 2] = x' = 2]";
+    for tlc in [false, true] {
+        for (action, enabled) in [
+            (format!(r"[j, k \in {{0}} |-> k = 0][0, 0] {step}"), true),
+            (format!(r"[j, k \in {{0}} |-> k = 1][0, 0] {step}"), false),
+            (format!(r"[j, k \in 0..1 |-> k = j + 1][0, 1] {step}"), true),
+            (
+                format!(r"[j, k \in 0..1 |-> k = j + 1][1, 0] {step}"),
+                false,
+            ),
+            (
+                format!(r"[i \in {{5}}, j, k \in 0..1 |-> k = i - 4][5, 0, 1] {step}"),
+                true,
+            ),
+            (format!(r"{updated}[1, 1] /\ x' \in 0..1"), true),
+            (format!(r"{updated}[1, 2] /\ x' \in 0..1"), false),
+        ] {
+            let (yes, no) = if enabled { ("~", "") } else { ("", "~") };
+            let context = format!("{action}, tlc {tlc}");
+            // TLC stops at an updated function whose values are actions.
+            if tlc && action.contains("EXCEPT") {
+                for not in [yes, no] {
+                    let read = violates(&format!("{not}ENABLED ({action})"), tlc)?;
+                    assert_ne!(read, Validation::Valid, "{context}");
+                }
+                continue;
+            }
+            let read = violates(&format!("{yes}ENABLED ({action})"), tlc)?;
+            assert_eq!(read, Validation::Valid, "{context}");
+            let read = violates(&format!("{no}ENABLED ({action})"), tlc)?;
+            assert!(
+                matches!(read, Validation::Invalid(_)),
+                "{context}: {read:?}"
+            );
+        }
+        // An argument outside the bound, or one too many.
+        for action in [
+            r"[j, k \in {0} |-> k = 0][0, 1]",
+            r"[j, k \in {0} |-> k = 0][<<0, 0, 0>>]",
+            r"[j, k \in {0} |-> k = 0][0]",
+        ] {
+            for not in ["", "~"] {
+                let read = violates(&format!("{not}ENABLED ({action} {step})"), tlc)?;
+                assert_ne!(read, Validation::Valid, "{action}, tlc {tlc}");
+            }
+        }
     }
     Ok(())
 }

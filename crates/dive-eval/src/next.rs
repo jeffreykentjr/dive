@@ -2631,7 +2631,8 @@ impl Core {
             )))
         };
         let mut env = f.body_env();
-        if f.bounds.len() == 1 {
+        // One bound can bind several names: `[j, k \in S |-> e]`.
+        if f.arity() == 1 {
             let b = &f.bounds[0];
             if !self.member(arg, &b.domain)? {
                 return refuse("to an argument outside its domain");
@@ -2654,6 +2655,9 @@ impl Core {
         }) else {
             return refuse("to an argument that is not a tuple");
         };
+        if elems.len() > f.arity() {
+            return refuse("to too many arguments");
+        }
         let mut k = 0;
         for b in &f.bounds {
             let n = if b.tuple { 1 } else { b.slots.len() };

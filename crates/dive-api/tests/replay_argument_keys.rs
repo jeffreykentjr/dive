@@ -79,3 +79,35 @@ fn a_violation_at_a_key_of_another_kind_is_confirmed() {
         }
     }
 }
+
+/// Two names that share a bound, applied to a pair under `ENABLED` (#2936,
+/// #2941). TLC reports the first violation with exit 12 and stops with exit 76
+/// at the updated function, whose values are actions.
+#[test]
+fn an_action_of_two_arguments_with_one_bound_is_confirmed() {
+    for (tag, action, tlc) in [
+        ("b0", r"[j, k \in {0} |-> k = 0][0, 0] /\ x' = 1 - x", 12),
+        (
+            "b1",
+            r"[j, k \in 0..1 |-> k = j + 1][0, 1] /\ x' = 1 - x",
+            12,
+        ),
+        (
+            "b2",
+            r"[[i, j \in 1..2 |-> x' = (i * j) % 3] EXCEPT ![1, 2] = x' = 2][1, 1] /\ x' \in 0..2",
+            76,
+        ),
+    ] {
+        for (compat, expected) in [(false, 12), (true, tlc)] {
+            let claim = format!("~ENABLED ({action})");
+            let (exit, json) = run(&format!("{tag}{compat}"), &claim, compat);
+            assert_eq!(exit, expected, "{claim}, {compat}: {json}");
+            if expected == 12 {
+                let word = &json["counterexample"];
+                assert_eq!(word["validation"], "valid", "{claim}, {compat}: {json}");
+            }
+        }
+        let (exit, json) = run(&format!("{tag}e"), &format!("ENABLED ({action})"), false);
+        assert_eq!(exit, 0, "ENABLED ({action}): {json}");
+    }
+}
