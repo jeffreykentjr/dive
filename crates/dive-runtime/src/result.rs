@@ -536,6 +536,9 @@ pub struct CheckResult {
     pub predecessor: PredecessorUsage,
     /// The verdict.
     pub verdict: Verdict,
+    /// The innermost expression whose evaluation failed, for an evaluation
+    /// error, as `line 7, col 6 to line 7, col 12 of module M`.
+    pub error_position: Option<String>,
     /// Which of the checks that share the verdict's property name failed,
     /// from 1 in the order checked; `None` when its name is its own.
     pub occurrence: Option<usize>,

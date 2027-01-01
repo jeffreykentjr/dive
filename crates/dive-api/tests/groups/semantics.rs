@@ -60,6 +60,8 @@ mod enumeration_cap;
 mod eq3_cases;
 #[path = "../error_class_across_workers.rs"]
 mod error_class_across_workers;
+#[path = "../error_positions.rs"]
+mod error_positions;
 #[path = "../error_texts.rs"]
 mod error_texts;
 #[path = "../exact_integer_report.rs"]

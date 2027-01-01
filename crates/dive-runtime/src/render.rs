@@ -85,7 +85,13 @@ fn headline(v: &Verdict) -> String {
 #[must_use]
 pub fn render_human(r: &CheckResult, ctx: Ctx) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "{}", headline(&r.verdict));
+    let headline = headline(&r.verdict);
+    let _ = writeln!(out, "{headline}");
+    if let Some(position) = &r.error_position
+        && !headline.contains(position)
+    {
+        let _ = writeln!(out, "The error occurred at {position}.");
+    }
     if let Some(cx) = &r.counterexample {
         let initial_only = matches!(
             r.verdict,

@@ -425,6 +425,15 @@ fn the_first_violated_predicate_is_named() -> TestResult {
             let at = format!("{property} {config}");
             carries(&actual, kind, name, 1, &at);
             let human = actual["human"].as_str().unwrap_or_default();
+            let part = "1 \\div x";
+            // The first line of the file is the `MODULE` line.
+            let (line, column) = module
+                .lines()
+                .enumerate()
+                .find_map(|(at, text)| Some((at + 2, text.find(part)? + 1)))
+                .unwrap_or_default();
+            let end = column + part.len() - 1;
+            let place = format!("line {line}, col {column} to line {line}, col {end} of module M");
             let word = if kind == "invariant" {
                 "Invariant"
             } else {
@@ -432,7 +441,7 @@ fn the_first_violated_predicate_is_named() -> TestResult {
             };
             assert!(
                 human.contains(&format!(
-                    "The second argument of \\div is 0.\nError: {word} {name} is violated by the initial state:\nx = 1\n"
+                    "The error occurred at {place}.\nError: {word} {name} is violated by the initial state:\nx = 1\n"
                 )),
                 "{at}: {human}"
             );

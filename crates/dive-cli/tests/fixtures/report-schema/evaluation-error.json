@@ -1,6 +1,7 @@
 {
   "cause": {
     "code": 2179,
+    "location": "line 8, col 13 to line 8, col 26 of module Reports",
     "name": "TLC_MODULE_DIVISION_BY_ZERO"
   },
   "check_kind": "safety",

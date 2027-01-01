@@ -130,9 +130,13 @@ budget stop. The tests normalize only fixture paths, elapsed times and the
 host's memory metric. See the
 [fixture guide](../../crates/dive-cli/tests/fixtures/report-schema/README.md).
 
-For an evaluation error, `message` says where it came up and what failed, and
+For an evaluation error, also one that has the verdict `assertion-failure`, `message` says where it came up and what failed, and
 `cause` gives TLC's `code` and `name` for the error itself, for example 2179 and
-`TLC_MODULE_DIVISION_BY_ZERO`. `tlc` gives the class that decides the exit code,
+`TLC_MODULE_DIVISION_BY_ZERO`, and its `location`, the innermost expression that
+failed, as in `line 7, col 6 to line 7, col 12 of module M`. The text report
+prints the location after the message. It is null when dive does not know it, and
+for a temporal formula that is a tautology, where no expression fails.
+`tlc` gives the class that decides the exit code,
 which can be that of the check around it, such as 2111 for an invariant. The
 message has TLC's text, except that an error inside a library operator names the
 operator where TLC names its Java method.

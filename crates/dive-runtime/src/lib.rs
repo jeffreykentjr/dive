@@ -151,6 +151,7 @@ pub fn bare(verdict: Verdict, opts: &CheckOptions, ir: &Ir) -> CheckResult {
         seen: None,
         predecessor: crate::PredecessorUsage::default(),
         verdict,
+        error_position: None,
         occurrence: None,
         binding_model_error: false,
         stats: None,
@@ -175,6 +176,26 @@ pub fn bare(verdict: Verdict, opts: &CheckOptions, ir: &Ir) -> CheckResult {
         },
         elapsed: std::time::Duration::ZERO,
     }
+}
+
+/// Records where in `ir` the evaluation error of `r` came up.
+#[doc(hidden)]
+pub fn locate_error(r: &mut CheckResult, ir: &Ir) {
+    r.error_position = match &r.verdict {
+        Verdict::EvaluationError { cause, .. } => position(cause, ir),
+        _ => None,
+    };
+}
+
+/// Where in `ir` the innermost expression that raised `error` is.
+#[doc(hidden)]
+#[must_use]
+pub fn position(error: &dive_eval::EvalError, ir: &Ir) -> Option<String> {
+    error
+        .innermost()
+        .and_then(|node| ir.nodes().get(node.index()))
+        .filter(|node| node.origin.file.is_some())
+        .map(|node| ir.location(&node.origin))
 }
 
 /// Appends binding output and warnings to `r`.

@@ -41,6 +41,10 @@ fn a_startup_tautology_is_reported_before_a_false_assume() {
                 assert_eq!(json["verdict"], "evaluation-error", "{at}");
                 assert_eq!(json["tlc"]["code"], 2253, "{at}");
                 assert_eq!(json["tlc"]["name"], "TLC_LIVE_FORMULA_TAUTOLOGY", "{at}");
+                // The formula is at fault, not an expression in it.
+                assert_eq!(json["cause"]["code"], 2253, "{at}");
+                assert_eq!(json["cause"]["name"], "TLC_LIVE_FORMULA_TAUTOLOGY", "{at}");
+                assert!(json["cause"]["location"].is_null(), "{at}");
                 assert!(json["counterexample"].is_null(), "{at}");
                 assert_eq!(report.exit_code_for(ExitConvention::Tlc), 77, "{at}");
             }

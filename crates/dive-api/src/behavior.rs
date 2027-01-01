@@ -116,14 +116,19 @@ pub(crate) fn lasso(
     view_closing: Option<&StateVals>,
     ctx: Ctx,
 ) -> String {
-    let mut out = finite(result, states, steps, ctx);
     if steps
         .get(back_to..)
         .is_some_and(|lap| !lap.is_empty() && lap.iter().all(|step| *step == Step::Stuttering))
     {
-        out.push_str(&stuttering(states.len()));
-        return out;
+        // The states that the last ones only repeat say nothing more.
+        let moves = steps
+            .iter()
+            .rposition(|step| *step != Step::Stuttering)
+            .map_or(0, |step| step + 1);
+        let states = states.get(..=moves).unwrap_or(states);
+        return finite(result, states, steps, ctx) + &stuttering(states.len());
     }
+    let mut out = finite(result, states, steps, ctx);
     let closing = steps.last().unwrap_or(&Step::Unknown).label();
     let target = back_to + 1;
     if let Some(state) = view_closing {
@@ -158,5 +163,43 @@ pub(crate) fn trace_state(label: &str, state: &[Option<dive_value::Value>]) -> T
         text: None,
         partial: None,
         draws: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, reason = "test setup")]
+mod tests {
+    use super::*;
+
+    /// A word whose last states only repeat ends with one line for them all.
+    #[test]
+    fn repeated_states_at_the_end_are_one_stuttering_line() {
+        let analysis = dive_sema::analyze_source(
+            "M.tla",
+            "---- MODULE M ----\nVARIABLE x\nInit == x = 0\n====\n",
+            &dive_sema::Options::default(),
+        );
+        let ir = dive_ir::lower(&analysis).expect("IR");
+        let result = dive_runtime::bare(
+            dive_runtime::Verdict::Success,
+            &dive_runtime::CheckOptions::tlc(0, 0),
+            &ir,
+        );
+        let state = |x| -> StateVals { vec![Some(dive_value::Value::Bool(x))].into() };
+        let ctx = dive_runtime::CheckOptions::tlc(0, 0).eval.ctx;
+        let word = [state(false), state(true), state(true)];
+        let steps = [Step::Unknown, Step::Stuttering, Step::Stuttering];
+        let text = lasso(&result, &word, &steps, 2, None, ctx);
+        assert_eq!(text.matches("Stuttering").count(), 1, "{text}");
+        assert!(
+            text.ends_with("x = TRUE\n\nState 3: Stuttering\n"),
+            "{text}"
+        );
+        let still = [Step::Stuttering, Step::Stuttering, Step::Stuttering];
+        let text = lasso(&result, &word[1..], &still[1..], 1, None, ctx);
+        assert!(
+            text.ends_with("x = TRUE\n\nState 2: Stuttering\n"),
+            "{text}"
+        );
     }
 }

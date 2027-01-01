@@ -90,6 +90,7 @@ pub(crate) fn result(verdict: Verdict, opts: &CheckOptions, ir: &Ir) -> CheckRes
         frontier: dive_runtime::FrontierUsage::default(),
         predecessor: dive_runtime::PredecessorUsage::default(),
         verdict,
+        error_position: None,
         occurrence: None,
         binding_model_error: false,
         stats: None,
