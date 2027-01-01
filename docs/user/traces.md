@@ -622,7 +622,8 @@ Init reads registers, the validator builds a single candidate in source order
 from conjunctions, definitions and `INSTANCE` expansion, variable equalities on
 constants or already set variables, and Boolean filters, then compares it with
 the first state. Disjunctions, quantified or membership assignments and
-unresolved reads refuse. A register read after Init refuses, including in
+unresolved reads refuse. An Init that reads no register is checked on the first
+state, whatever an `ASSUME` wrote. A register read after Init refuses, including in
 initial invariants and constraints, because other states may have changed the
 registers. `TLCSet` of an integer register is evaluated there and writes
 nothing; a named register refuses. Validation never reads or writes the caller's registers.

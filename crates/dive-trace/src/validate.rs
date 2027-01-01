@@ -1038,54 +1038,9 @@ impl<'a> Run<'a> {
                                 Err(error) => Err(error),
                             }
                         };
-                        let member = match operation {
-                            Ok(Some(member)) => member,
-                            Ok(None) => {
-                                self.init_incomplete = !self
-                                    .host
-                                    .choices
-                                    .as_ref()
-                                    .is_some_and(|choices| choices.drew());
-                                let error = EvalError::unsupported(crate::initial::UNSUPPORTED);
-                                return Err(self.evaluation_refusal(&error, Some(0), Check::Init));
-                            }
-                            Err(error) => {
-                                if error.class() == ErrorClass::Eval {
-                                    // TLC's Init construction cannot enumerate
-                                    // an infinite set; membership in Init is
-                                    // then decided on the given state by the
-                                    // predicate path (D-040).
-                                    if error.is_not_enumerable()
-                                        && !self.host.register_used.load(Ordering::Relaxed)
-                                    {
-                                        self.init_incomplete = true;
-                                    }
-                                    return Err(Stop::Unsupported(format!(
-                                        "the validator cannot evaluate Init: {error}"
-                                    )));
-                                }
-                                return Err(self.evaluation_refusal(&error, Some(0), Check::Init));
-                            }
-                        };
-                        if !member {
-                            return Err(invalid(
-                                0,
-                                Check::Init,
-                                "the first state is outside the independent Init relation",
-                            ));
-                        }
-                        self.passed += 1;
+                        self.initial_member(operation, &trace.states[0])?;
                     } else {
-                        self.host.predicate_init.store(true, Ordering::Relaxed);
-                        let initial = St::initial(trace.states[0].clone());
-                        for init in &m.init {
-                            self.require(&init.pred, &initial, 0, Check::Init, || {
-                                format!(
-                                    "the initial predicate {} is false in the first state",
-                                    m.location(&init.pred)
-                                )
-                            })?;
-                        }
+                        self.initial_predicate(&trace.states[0])?;
                     }
                     self.host.startup.store(false, Ordering::Relaxed);
                     self.host.predicate_init.store(false, Ordering::Relaxed);
@@ -1995,6 +1950,86 @@ impl<'a> Run<'a> {
         let result = self.next_step(next, step, k, what);
         self.seal(false);
         result
+    }
+
+    /// Whether a register was used before `Init`, by an `ASSUME` or a constant
+    /// definition, and `Init` itself reads none. The host refuses a read that
+    /// a constant's binding hides.
+    fn init_ignores_registers(&self) -> bool {
+        let m = self.model;
+        self.host.register_used.load(Ordering::Relaxed)
+            && !m.init.iter().any(|init| {
+                m.ir.node(init.pred.expr)
+                    .effects
+                    .intersects(dive_ir::Effects::LIVE_TLCGET)
+            })
+    }
+
+    /// Judges the first state by `operation`, the construction of `Init`, or
+    /// by the predicates where the construction gives no answer and registers
+    /// are of no matter.
+    fn initial_member(
+        &mut self,
+        operation: Result<Option<bool>, EvalError>,
+        state: &State,
+    ) -> Result<(), Stop> {
+        let undecided = match &operation {
+            Ok(member) => member.is_none(),
+            Err(error) => error.is_not_enumerable(),
+        };
+        if undecided && self.init_ignores_registers() {
+            return self.initial_predicate(state);
+        }
+        match operation {
+            Ok(Some(true)) => {
+                self.passed += 1;
+                Ok(())
+            }
+            Ok(Some(false)) => Err(invalid(
+                0,
+                Check::Init,
+                "the first state is outside the independent Init relation",
+            )),
+            Ok(None) => {
+                self.init_incomplete = !self
+                    .host
+                    .choices
+                    .as_ref()
+                    .is_some_and(|choices| choices.drew());
+                let error = EvalError::unsupported(crate::initial::UNSUPPORTED);
+                Err(self.evaluation_refusal(&error, Some(0), Check::Init))
+            }
+            Err(error) if error.class() == ErrorClass::Eval => {
+                // TLC's Init construction cannot enumerate an infinite set;
+                // membership in Init is then decided on the given state by
+                // the predicate path (D-040).
+                if error.is_not_enumerable() && !self.host.register_used.load(Ordering::Relaxed) {
+                    self.init_incomplete = true;
+                }
+                Err(Stop::Unsupported(format!(
+                    "the validator cannot evaluate Init: {error}"
+                )))
+            }
+            Err(error) => Err(self.evaluation_refusal(&error, Some(0), Check::Init)),
+        }
+    }
+
+    /// Checks each initial predicate on `state`, with registers as after
+    /// start-up: a read is refused and a write has no effect.
+    fn initial_predicate(&mut self, state: &State) -> Result<(), Stop> {
+        let m = self.model;
+        self.host.startup.store(false, Ordering::Relaxed);
+        self.host.predicate_init.store(true, Ordering::Relaxed);
+        let initial = St::initial(state.clone());
+        for init in &m.init {
+            self.require(&init.pred, &initial, 0, Check::Init, || {
+                format!(
+                    "the initial predicate {} is false in the first state",
+                    m.location(&init.pred)
+                )
+            })?;
+        }
+        Ok(())
     }
 
     fn next_step(&mut self, next: &Pred, step: &St, k: usize, what: &str) -> Result<(), Stop> {

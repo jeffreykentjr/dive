@@ -222,6 +222,55 @@ fn a_string_key_is_never_taken_for_a_register() {
     }
 }
 
+/// The usual way to start a register, an `ASSUME`, with several initial
+/// states. Pinned TLC ends each with exit 12, 13 or 11.
+#[test]
+fn a_register_that_an_assume_starts_leaves_the_verdict_as_it_is() {
+    let cfg = "CONSTANTS P = {p1, p2} N = 1\nINIT Init\nNEXT Next\nINVARIANT Inv\nPROPERTY Prop\n";
+    for (ending, verdict) in ENDINGS {
+        let (inv, step, bound) = ending;
+        let text = |assume: &str, start: &str, effect: &str| {
+            format!(
+                "---- MODULE M ----\nEXTENDS Naturals, TLC\nCONSTANTS P, N\nVARIABLES x, p\n{assume}\n\
+                 Read == TLCGet(1)\nSym == Permutations(P)\n\
+                 Init == x \\in 0..N /\\ p \\in P /\\ {start}\n\
+                 Next == {bound} /\\ {effect:12} /\\ x' = x + 1 /\\ p' = p\n\
+                 Inv == {inv}\nProp == [][{step}]_<<x, p>>\n====\n"
+            )
+        };
+        for symmetry in ["", "SYMMETRY Sym\n"] {
+            let cfg = format!("{cfg}{symmetry}");
+            for tlc in [false, true] {
+                // `TLCSet` keeps the default profile from the reduction (D-016).
+                let seen = |report: &Value| {
+                    let mut seen = result(report);
+                    if !symmetry.is_empty() && !tlc {
+                        seen["statistics"] = Value::Null;
+                        seen["states"] = Value::Null;
+                    }
+                    seen
+                };
+                let plain = seen(&run(&text("", NONE, NONE), &cfg, 1, tlc));
+                assert_eq!(plain["verdict"], verdict, "{plain}");
+                for assume in ["ASSUME TLCSet(1, 0)", "ASSUME PrintT(0)"] {
+                    for effect in ["PrintT(x)", "TLCSet(1, x)"] {
+                        for start in [NONE, effect] {
+                            let text = text(assume, start, effect);
+                            for workers in [1, 4] {
+                                let at = format!("{text}{cfg}{workers} {tlc}");
+                                let report = run(&text, &cfg, workers, tlc);
+                                assert_eq!(seen(&report), plain, "{at}{report:#}");
+                                let confirmed = &report["counterexample"]["validation"];
+                                assert_eq!(confirmed, "valid", "{at}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// A run that reads a register it can have written keeps its refusal, also
 /// where the index is not a constant.
 #[test]
@@ -247,6 +296,42 @@ fn a_register_read_after_start_up_keeps_the_refusal() {
             assert_eq!(report["verdict"], "unsupported", "{text}{report:#}");
             assert_eq!(report["exit_code"], 3, "{report:#}");
             assert!(report["counterexample"].is_null(), "{report:#}");
+        }
+    }
+}
+
+/// The register that `Init` sets from `x` holds the value of the initial
+/// state generated last. A violation of a run that reads it is refused.
+/// Pinned TLC ends each model with exit 12.
+#[test]
+fn a_read_of_a_register_that_several_initial_states_set_keeps_the_refusal() {
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTRAINT Con\n";
+    for init in [
+        "x \\in {0, 1} /\\ TLCSet(1, x)",
+        "x = 0 \\/ (x = 1 /\\ TLCSet(1, 99))",
+        "\\E y \\in {0, 1} : x = y /\\ TLCSet(1, y)",
+    ] {
+        for (read, next, inv, con) in [
+            (NONE, "TLCGet(1) \\in Nat", NONE, NONE),
+            (NONE, "(TLCGet(1) # 1 \\/ x < 9)", NONE, NONE),
+            (NONE, "ENABLED (TLCGet(1) \\in Nat /\\ x' = 7)", NONE, NONE),
+            (NONE, NONE, "TLCGet(1) \\in Nat", NONE),
+            (NONE, NONE, NONE, "TLCGet(1) \\in Nat"),
+            ("TLCGet(1) \\in Nat", NONE, NONE, NONE),
+        ] {
+            let text = format!(
+                "---- MODULE M ----\nEXTENDS Naturals, TLC\nVARIABLE x\nASSUME TLCSet(1, 42)\n\
+                 Init == ({init}) /\\ {read}\nNext == {next} /\\ x' = x + 1\n\
+                 Inv == {inv} /\\ x < 3\nCon == {con} /\\ x < 9\n====\n"
+            );
+            for tlc in [false, true] {
+                for workers in [1, 4] {
+                    let report = run(&text, cfg, workers, tlc);
+                    let at = format!("{text}{workers} {tlc}{report:#}");
+                    assert_eq!(report["verdict"], "unsupported", "{at}");
+                    assert!(report["counterexample"].is_null(), "{at}");
+                }
+            }
         }
     }
 }
