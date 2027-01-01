@@ -233,7 +233,11 @@ fn unsupported_planning_never_executes_effects_or_guesses_a_scope() {
     );
     assert_eq!(
         error.message(),
-        "TLC expected a boolean value, but did not find one.\n1"
+        "Expected TRUE or FALSE, but found another value. 1"
+    );
+    assert_eq!(
+        error.tlc_text(),
+        "TLC expected a boolean value, but did not find one. 1"
     );
     assert!(model.take_output().is_empty(), "planning printed for Bad");
     assert!(

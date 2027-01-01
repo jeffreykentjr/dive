@@ -69,7 +69,7 @@ fn actual_ordinary_compat_statuses_and_schema_match_the_selected_backend()
             if status == 3 {
                 assert!(
                     json["message"].as_str().is_some_and(|m| m
-                        .contains("TLC expected a boolean value, but did not find one.")
+                        .contains("Expected TRUE or FALSE, but found another value.")
                         && m.contains(" of module Ordinary")),
                     "{json}"
                 );

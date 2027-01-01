@@ -319,7 +319,7 @@ fn malformed_archive_identity_no_replace_and_storage_failures_never_certify() {
         .to_json();
     assert_eq!(failed["verdict"], "resource-limit", "{failed}");
     assert_eq!(
-        failed["seen_storage"]["first_failure"]["phase"], "Insertion",
+        failed["seen_storage"]["first_failure"]["phase"], "insertion",
         "{failed}"
     );
     assert!(failed["counterexample"].is_null());

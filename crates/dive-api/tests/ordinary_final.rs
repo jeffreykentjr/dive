@@ -353,7 +353,7 @@ fn ordinary_temporal_planning_errors_never_turn_into_holds() -> TestResult {
     refused::assert_refused(
         &value,
         report.exit_code(),
-        "TLC expected a boolean value, but did not find one.",
+        "Expected TRUE or FALSE, but found another value.",
     );
     assert_eq!(value["schema_version"], 5);
     assert!(value["statistics"].is_null());

@@ -990,7 +990,7 @@ fn a_numeric_temporal_operand_is_an_error_and_a_named_refusal_under_compat() {
         }
         assert_eq!(
             report["message"],
-            "DIVE-L0023 at line 5, col 10 to line 5, col 10 of module BadTemporal: TLC_EXPECTED_VALUE (2215): TLC expected a boolean value, but did not find one.\n1"
+            "DIVE-L0023 at line 5, col 10 to line 5, col 10 of module BadTemporal: TLC_EXPECTED_VALUE (2215): Expected TRUE or FALSE, but found another value. 1"
         );
         assert!(report["statistics"].is_null());
         assert!(report["counterexample"].is_null());

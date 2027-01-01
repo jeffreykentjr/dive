@@ -2814,15 +2814,8 @@ impl Core {
             witnesses.as_deref(),
             true,
             &mut |core, env| {
-                let b = match core.eval_bool(env, st, body, |c, _| {
-                    EvalError::coded(
-                        Ec::ExpectedValue,
-                        format!(
-                            "TLC expected a boolean value, but did not find one. {}",
-                            c.loc(e)
-                        ),
-                    )
-                }) {
+                let b = match core.eval_bool(env, st, body, |c, _| EvalError::not_boolean(c.loc(e)))
+                {
                     Err(error) if kleene && crate::eq3::is_open(&error) => {
                         open.note(error);
                         return Ok(true);
@@ -2894,15 +2887,7 @@ impl Core {
                 }
             }
             self.bind_one(env, &slots, b.tuple, x, e)?;
-            self.eval_bool(env, st, body, |c, _| {
-                EvalError::coded(
-                    Ec::ExpectedValue,
-                    format!(
-                        "TLC expected a boolean value, but did not find one. {}",
-                        c.loc(e)
-                    ),
-                )
-            })
+            self.eval_bool(env, st, body, |c, _| EvalError::not_boolean(c.loc(e)))
         };
         if crate::eq3::reading_active() && crate::eq3::identified_inside(&set) {
             // The canonical order of the elements depends on which

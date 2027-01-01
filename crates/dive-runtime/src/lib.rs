@@ -46,9 +46,9 @@ use dive_model::{BindError, ErrorKind, Message};
 pub use options::CheckOptions;
 pub use render::{format_trace_state, render_behavior, render_human};
 pub use result::{
-    CheckResult, Collision, Counterexample, DiagnosticWitness, ErrorSite, PartialState,
-    PredecessorUsage, Stats, SymmetryUse, TlcClass, TraceState, Verdict, ViolatedInitially,
-    Workers, tlc_exit_status,
+    CheckResult, Collision, Counterexample, DiagnosticWitness, ErrorSite, InitialPropertyError,
+    PartialState, PredecessorUsage, Stats, SymmetryUse, TlcClass, TraceState, Verdict,
+    ViolatedInitially, Workers, tlc_exit_status,
 };
 pub use usage::{FrontierUsage, SeenFailure, SeenOptions, SeenPhase, SeenReplay, SeenUsage};
 
@@ -152,6 +152,7 @@ pub fn bare(verdict: Verdict, opts: &CheckOptions, ir: &Ir) -> CheckResult {
         predecessor: crate::PredecessorUsage::default(),
         verdict,
         error_position: None,
+        initial_property_error: None,
         occurrence: None,
         binding_model_error: false,
         stats: None,

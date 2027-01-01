@@ -503,8 +503,26 @@ pub struct PredecessorUsage {
     pub failures: Vec<String>,
     /// Search event reached before storage prevented certification.
     pub deciding_event_before_failure: Option<String>,
+    /// The property that event found violated.
+    pub deciding_property_before_failure: Option<String>,
     /// Explicit cleanup completed. False for an unstarted or failed close.
     pub cleanup_completed: bool,
+}
+
+/// A temporal property or a fairness condition without a value on an initial
+/// state, beside a result that is about something else.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InitialPropertyError {
+    /// The property, or `None` for a fairness condition.
+    pub property: Option<String>,
+    /// Where the fairness condition is, or `None` for a property.
+    pub fairness: Option<String>,
+    /// TLC's code of the error.
+    pub code: u32,
+    /// The innermost expression that failed.
+    pub location: String,
+    /// The note for the reader, with the message and the state.
+    pub note: String,
 }
 
 /// Whether a safety check applied the configured `SYMMETRY` (D-016).
@@ -539,6 +557,9 @@ pub struct CheckResult {
     /// The innermost expression whose evaluation failed, for an evaluation
     /// error, as `line 7, col 6 to line 7, col 12 of module M`.
     pub error_position: Option<String>,
+    /// A temporal property without a value on an initial state, when the
+    /// verdict is about something else.
+    pub initial_property_error: Option<InitialPropertyError>,
     /// Which of the checks that share the verdict's property name failed,
     /// from 1 in the order checked; `None` when its name is its own.
     pub occurrence: Option<usize>,

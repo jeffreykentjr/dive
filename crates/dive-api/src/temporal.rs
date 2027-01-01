@@ -112,17 +112,20 @@ pub struct Report {
     periodic: Option<Checks>,
     memory_samples: Option<dive_runtime::budget::MemorySamples>,
     configuration: Option<Configuration>,
-    notes: Vec<String>,
+    initial_property_error: Option<dive_runtime::InitialPropertyError>,
 }
 impl Report {
-    pub(crate) fn with_notes(mut self, notes: impl IntoIterator<Item = String>) -> Self {
-        self.notes.extend(notes);
+    pub(crate) fn with_initial_property_error(
+        mut self,
+        error: Option<dive_runtime::InitialPropertyError>,
+    ) -> Self {
+        self.initial_property_error = error;
         self
     }
 
-    /// Notes on what the report does not cover.
-    pub(crate) fn notes(&self) -> &[String] {
-        &self.notes
+    /// Another property without a value on an initial state.
+    pub(crate) fn initial_property_error(&self) -> Option<&dive_runtime::InitialPropertyError> {
+        self.initial_property_error.as_ref()
     }
 
     /// Whether the run reached a verdict: a temporal result, or a safety
@@ -1198,7 +1201,7 @@ pub(crate) fn core_report(
             periodic: periodic.then_some(checks),
             configuration: Some(file_configuration()),
             memory_samples: options.budget.memory_samples(),
-            notes: Vec::new(),
+            initial_property_error: None,
         }),
         Err(mut failure) => {
             failure.elapsed = started.elapsed();

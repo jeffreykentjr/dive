@@ -1058,14 +1058,10 @@ impl Gen<'_, '_, '_> {
 
     /// `TLC_EXPECTED_EXPRESSION_IN_COMPUTING` for a non-boolean.
     fn expected_bool(&self, v: &Ev, at: ExprId) -> EvalError {
-        EvalError::coded(
-            Ec::ExpectedExpressionInComputing,
-            format!(
-                "In computing {}, TLC expected a boolean expression,\nbut instead found {}.\n{}",
-                self.what(),
-                self.core.ev_string(v),
-                self.core.loc(at)
-            ),
+        EvalError::not_boolean_in(
+            self.what(),
+            Some(&self.core.ev_string(v)),
+            &self.core.loc(at),
         )
     }
 
@@ -1326,11 +1322,10 @@ impl Gen<'_, '_, '_> {
             }
             _ => match self.eval(env, e)? {
                 Ev::V(Value::Bool(b)) => Ok(b),
-                other if self.init => Err(EvalError::general(format!(
-                    "In computing initial states, TLC expected a boolean expression,\nbut instead found {}.\n{}",
-                    self.core.ev_string(&other),
-                    self.core.loc(e)
-                ))),
+                other if self.init => Err(EvalError::not_boolean_in_init(
+                    &self.core.ev_string(&other),
+                    &self.core.loc(e),
+                )),
                 _ if matches!(node.expr, Expr::Num(_) | Expr::Str(_)) => {
                     Err(EvalError::general(format!(
                         "The next state relation is not a boolean expression.\n{}",
@@ -1457,11 +1452,10 @@ impl Gen<'_, '_, '_> {
         match v {
             Ev::V(Value::Bool(true)) => self.cont(acts),
             Ev::V(Value::Bool(false)) => Ok(Flow::Continue),
-            other if self.init => Err(EvalError::general(format!(
-                "In computing initial states, TLC expected a boolean expression,\nbut instead found {}.\n{}",
-                self.core.ev_string(&other),
-                self.core.loc(e)
-            ))),
+            other if self.init => Err(EvalError::not_boolean_in_init(
+                &self.core.ev_string(&other),
+                &self.core.loc(e),
+            )),
             _ if matches!(self.core.ir.expr(e), Expr::Num(_) | Expr::Str(_)) => {
                 Err(EvalError::general(format!(
                     "The next state relation is not a boolean expression.\n{}",
@@ -2155,13 +2149,10 @@ impl Gen<'_, '_, '_> {
         match v {
             Ev::V(Value::Bool(true)) => self.cont(acts),
             Ev::V(Value::Bool(false)) => Ok(Flow::Continue),
-            _ => Err(EvalError::coded(
-                Ec::ExpectedExpressionInComputing2,
-                format!(
-                    "In computing {}, TLC expected a boolean expression,\nbut didn't find one.\n{}",
-                    self.what(),
-                    self.core.loc(e)
-                ),
+            _ => Err(EvalError::not_boolean_in(
+                self.what(),
+                None,
+                &self.core.loc(e),
             )),
         }
     }
@@ -3423,13 +3414,7 @@ impl Enab {
         match v {
             Ev::V(Value::Bool(true)) => self.cont(acts, s1),
             Ev::V(Value::Bool(false)) => Ok(None),
-            _ => Err(EvalError::coded(
-                Ec::ExpectedExpressionInComputing2,
-                format!(
-                    "In computing ENABLED, TLC expected a boolean expression,\nbut didn't find one.\n{}",
-                    self.loc(e)
-                ),
-            )),
+            _ => Err(EvalError::not_boolean_in("ENABLED", None, &self.loc(e))),
         }
     }
 
@@ -3594,13 +3579,10 @@ impl Enab {
         match v {
             Ev::V(Value::Bool(true)) => self.cont(acts, s1),
             Ev::V(Value::Bool(false)) => Ok(None),
-            other => Err(EvalError::coded(
-                Ec::ExpectedExpressionInComputing,
-                format!(
-                    "In computing ENABLED, TLC expected a boolean expression,\nbut instead found {}.\n{}",
-                    self.core.ev_string(other),
-                    self.loc(e)
-                ),
+            other => Err(EvalError::not_boolean_in(
+                "ENABLED",
+                Some(&self.core.ev_string(other)),
+                &self.loc(e),
             )),
         }
     }

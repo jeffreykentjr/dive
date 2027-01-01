@@ -191,8 +191,8 @@ fn creation_failure_reports_no_initial_search_or_success() {
     let json = report.to_json();
     assert_eq!(json["verdict"], "resource-limit");
     assert_eq!(json["options"]["workers"]["used"], 0);
-    assert_eq!(json["seen_storage"]["first_failure"]["phase"], "Creation");
-    assert_eq!(json["seen_storage"]["first_failure"]["operation"], "Create");
+    assert_eq!(json["seen_storage"]["first_failure"]["phase"], "creation");
+    assert_eq!(json["seen_storage"]["first_failure"]["operation"], "create");
     assert_eq!(
         json["seen_storage"]["before_cleanup"],
         serde_json::Value::Null

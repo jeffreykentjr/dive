@@ -339,6 +339,8 @@ pub struct Usage {
     pub predecessor_failures: Vec<String>,
     /// Search event reached before predecessor storage prevented certification.
     pub predecessor_deciding_event: Option<String>,
+    /// The property that event found violated.
+    pub predecessor_deciding_property: Option<String>,
     /// Explicit predecessor cleanup finished successfully.
     pub predecessor_cleanup_completed: bool,
     /// Actual encoded frontier component facts; decoded chunks and Store excluded.
@@ -386,6 +388,8 @@ pub struct CandidateUsage {
     pub failures: Vec<String>,
     /// Search result reached before a storage failure prevented certification.
     pub deciding_event_before_failure: Option<String>,
+    /// The property that event found violated.
+    pub deciding_property_before_failure: Option<String>,
 }
 
 /// Encoded frontier accounting. This is neither RSS nor a total memory budget.
@@ -403,6 +407,8 @@ pub struct FrontierUsage {
     pub failures: Vec<String>,
     /// Search event reached before storage prevented certification.
     pub deciding_event_before_failure: Option<String>,
+    /// The property that event found violated.
+    pub deciding_property_before_failure: Option<String>,
 }
 
 #[derive(Debug, Default)]

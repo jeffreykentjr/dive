@@ -89,10 +89,7 @@ pub(super) fn call(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle
         }
         StdOp::SequencesExtSetToSeq => {
             let Some(elems) = enumerable(m, op, arg(args, 0)?)? else {
-                return Err(refuse(
-                    op,
-                    "a value that is not an enumerable set (TLC fails with a NullPointerException)",
-                ));
+                return Err(refuse(op, "an argument that is not an enumerable set"));
             };
             Ok(m.heap.tuple(&elems))
         }
@@ -178,15 +175,12 @@ fn reduce_dyadic(m: &mut Machine, op: StdOp, val: Handle) -> Result<Handle, Erro
     let (Some(d), Some(n)) = (small(den), small(num)) else {
         return Err(refuse(
             op,
-            "a numerator or denominator that is not a 32-bit integer (TLC fails with a ClassCastException)",
+            "a numerator or denominator that is not a 32-bit integer",
         ));
     };
     let g = gcd(n, d);
     if g == 0 || n == i64::from(i32::MIN) || d == i64::from(i32::MIN) {
-        return Err(refuse(
-            op,
-            "a zero or minimal numerator and denominator (TLC fails with an ArithmeticException)",
-        ));
+        return Err(refuse(op, "a zero or minimal numerator and denominator"));
     }
     if g == 1 {
         return Ok(val);
@@ -302,7 +296,7 @@ fn longest_common_prefix(m: &mut Machine, op: StdOp, s: Handle) -> Result<Handle
                 let Some(&c) = other.get(idx) else {
                     return Err(refuse(
                         op,
-                        "a string shorter than the first in the set's order (TLC fails with a StringIndexOutOfBoundsException) (M1 core)",
+                        "a string shorter than the first in the set's order (M1 core)",
                     ));
                 };
                 if p != c {
@@ -328,7 +322,7 @@ fn longest_common_prefix(m: &mut Machine, op: StdOp, s: Handle) -> Result<Handle
             let Some(&y) = other.get(idx) else {
                 return Err(refuse(
                     op,
-                    "a sequence shorter than the first in the set's order (TLC fails with an ArrayIndexOutOfBoundsException)",
+                    "a sequence shorter than the first in the set's order",
                 ));
             };
             if !compare::equals(&m.heap, x, y)? {
@@ -607,10 +601,7 @@ fn is_prefix(m: &mut Machine, op: StdOp, lhs: Handle, rhs: Handle) -> Result<Han
         return Ok(Handle::bool(whole.starts_with(&*prefix)));
     }
     let (Some(short), Some(long)) = (tuple(m, op, lhs)?, tuple(m, op, rhs)?) else {
-        return Err(refuse(
-            op,
-            "an argument that is not a sequence (TLC fails with a NullPointerException)",
-        ));
+        return Err(refuse(op, "an argument that is not a sequence"));
     };
     if short.len() > long.len() {
         return Ok(Handle::FALSE);

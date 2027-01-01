@@ -9,7 +9,7 @@ use dive_liveness::formula::AtomKind;
 use dive_liveness::plan::{AtomTest, PredicateAtom};
 use dive_model::Model;
 use dive_runtime::budget::EvaluationControl;
-use dive_runtime::{CheckResult, ErrorSite, Verdict};
+use dive_runtime::{CheckResult, ErrorSite, InitialPropertyError, Verdict};
 use dive_trace::temporal::{TemporalError, TemporalRole};
 use dive_trace::{ErrorEndpoint, ErrorPlace};
 
@@ -64,7 +64,11 @@ pub(super) fn add(
         .and_then(|word| word.states.first())
         .map(|state| state.values.iter().cloned().map(Some).collect());
     match find(model, &reported, first, control, capture, atoms) {
-        Ok(note) => result.notes.extend(note),
+        Ok(Some(error)) => {
+            result.notes.push(error.note.clone());
+            result.initial_property_error = Some(error);
+        }
+        Ok(None) => {}
         Err(verdict) => {
             result.verdict = verdict;
             result.counterexample = None;
@@ -74,7 +78,7 @@ pub(super) fn add(
 
 /// The note, when a temporal property needs a part that fails on an initial
 /// state that the search reached, or on `first`, and the report is not about
-/// that. It names the property or the fairness condition, the part, its error
+/// that. The note names the property or the fairness condition, the part, its error
 /// and the state.
 pub(super) fn find(
     model: &Model,
@@ -83,7 +87,7 @@ pub(super) fn find(
     control: &Arc<EvaluationControl>,
     (graph, values): (&NativeGraph, &mut NativeValues<'_>),
     atoms: &[&PredicateAtom],
-) -> Result<Option<String>, Verdict> {
+) -> Result<Option<InitialPropertyError>, Verdict> {
     let names = model.implied_temporal_action_names();
     let name = |i: usize| names.get(i).unwrap_or(&model.implied_temporals[i].name);
     let asks = |i: usize| {
@@ -104,7 +108,7 @@ pub(super) fn find(
     let known = reported
         .error
         .and_then(|error| Some((error.ec(), place(error)?)));
-    let look = |state: &StateVals| -> Result<Option<String>, Verdict> {
+    let look = |state: &StateVals| -> Result<Option<InitialPropertyError>, Verdict> {
         let failed = |error: &EvalError| roots_failure(control, error);
         model
             .evaluator
@@ -145,21 +149,7 @@ pub(super) fn find(
                 }
                 Ok(None) | Err(_) => continue,
             };
-            let subject = match role {
-                TemporalRole::Property(i) => format!("The temporal property {}", name(i)),
-                TemporalRole::Fairness(i) => format!(
-                    "The fairness condition at {}",
-                    model.location(&model.temporals[i].pred)
-                ),
-            };
-            let at = error.origin().map_or_else(
-                || model.location(&atom.pred),
-                |origin| model.evaluator.location(origin),
-            );
-            return Ok(Some(format!(
-                "{subject} cannot be evaluated on an initial state, at {at}: {error}\nThe state is\n{}",
-                crate::core_ending::state_text(model, state).trim_end()
-            )));
+            return Ok(Some(described(model, atom, state, &error, role)));
         }
         Ok(None)
     };
@@ -176,4 +166,41 @@ pub(super) fn find(
         }
     }
     first.map_or(Ok(None), |state| look(&state))
+}
+
+/// The error of `atom` on `state`, which `role` needs, and its note.
+fn described(
+    model: &Model,
+    atom: &PredicateAtom,
+    state: &StateVals,
+    error: &EvalError,
+    role: TemporalRole,
+) -> InitialPropertyError {
+    let (property, fairness, subject) = match role {
+        TemporalRole::Property(i) => {
+            let names = model.implied_temporal_action_names();
+            let name = names.get(i).unwrap_or(&model.implied_temporals[i].name);
+            let subject = format!("The temporal property {name}");
+            (Some(name.clone()), None, subject)
+        }
+        TemporalRole::Fairness(i) => {
+            let place = model.location(&model.temporals[i].pred);
+            let subject = format!("The fairness condition at {place}");
+            (None, Some(place), subject)
+        }
+    };
+    let location =
+        dive_runtime::position(error, &model.ir).unwrap_or_else(|| model.location(&atom.pred));
+    let note = format!(
+        "{subject} cannot be evaluated on an initial state, at {location}: {}\nThe state is\n{}",
+        error.message(),
+        crate::core_ending::state_text(model, state).trim_end()
+    );
+    InitialPropertyError {
+        property,
+        fairness,
+        code: error.ec().code(),
+        location,
+        note,
+    }
 }

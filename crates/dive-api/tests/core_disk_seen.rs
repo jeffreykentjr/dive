@@ -124,14 +124,14 @@ fn disk_creation_and_entry_failure_are_resource_stops_without_certificates() {
             req.seen_disk.as_mut().expect("policy").directory = Some(req.file.clone());
             let doc = check_file(&req).expect("creation stop").to_json();
             assert_eq!(doc["verdict"], "resource-limit");
-            assert_eq!(doc["seen_storage"]["first_failure"]["phase"], "Creation");
+            assert_eq!(doc["seen_storage"]["first_failure"]["phase"], "creation");
             assert_eq!(doc["options"]["workers"]["used"], 0);
             assert!(doc["counterexample"].is_null());
             req.seen_disk.as_mut().expect("policy").directory = None;
             req.seen_disk.as_mut().expect("policy").limits.entries = 1;
             let doc = check_file(&req).expect("entry stop").to_json();
             assert_eq!(doc["verdict"], "resource-limit");
-            assert_eq!(doc["seen_storage"]["first_failure"]["phase"], "Insertion");
+            assert_eq!(doc["seen_storage"]["first_failure"]["phase"], "insertion");
             assert_eq!(doc["statistics"]["distinct"], 1);
             assert!(doc["counterexample"].is_null());
             assert_eq!(
@@ -200,7 +200,7 @@ fn replay_entry_failure_retains_its_actual_ordinal_and_frozen_source_prefix() {
             assert_eq!(doc["verdict"], "resource-limit");
             assert_eq!(
                 doc["seen_storage"]["first_failure"]["phase"],
-                "ReplayInsertion"
+                "replay-insertion"
             );
             assert_eq!(doc["seen_storage"]["first_failure"]["successor_ordinal"], 2);
             assert_eq!(doc["seen_storage"]["first_failure"]["generated"], 2);

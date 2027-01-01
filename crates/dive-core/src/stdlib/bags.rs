@@ -95,10 +95,7 @@ pub(super) fn counts(m: &Machine, op: StdOp, vals: &[Handle]) -> Result<(), Erro
     if vals.iter().all(|&x| m.heap.is_int(x)) {
         Ok(())
     } else {
-        Err(refuse(
-            op,
-            "a bag with a count that is not an integer (TLC fails with a ClassCastException)",
-        ))
+        Err(refuse(op, "a bag with a count that is not an integer"))
     }
 }
 
@@ -177,10 +174,7 @@ pub(super) fn bag(m: &mut Machine, pairs: &mut [(Handle, Handle)]) -> Result<Han
 
 fn cup(m: &mut Machine, op: StdOp, b1: Handle, b2: Handle) -> Result<Handle, Error> {
     let (Some((k1, v1)), Some((k2, v2))) = (entries(m, op, b1)?, entries(m, op, b2)?) else {
-        return Err(refuse(
-            op,
-            "a non-function argument (TLC fails with a NullPointerException)",
-        ));
+        return Err(refuse(op, "an argument that is not a function"));
     };
     if !v1.iter().all(|&x| positive(m, x)) {
         return Err(arg_error("first", "(+)", "bag"));

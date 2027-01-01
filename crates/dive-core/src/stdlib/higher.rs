@@ -411,7 +411,7 @@ fn fold_set(
     let Some(elems) = enumerable(m, op, s)? else {
         return Err(refuse(
             op,
-            "a value that is not an enumerable set (TLC fails with a ClassCastException) (M1 core)",
+            "an argument that is not an enumerable set (M1 core)",
         ));
     };
     let mut acc = base;

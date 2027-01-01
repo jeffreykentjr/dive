@@ -2108,6 +2108,8 @@ impl CheckReport {
     ///   "collision": { "store", "scheme", "optimistic", "actual", "assumption" } | null,
     ///   "output": [ string ], "warnings": [ { "code", "message" } ],
     ///   "diagnostics": [ ... ], "notes": [ string ],
+    ///   "initial_property_error": { "property": string | null, "fairness": string | null,
+    ///                "cause": { "code", "name", "location" } },   (only beside another result)
     ///   "stopped": { "resource": "time" | "memory" | "states" | "depth", "limit", "observed", "elapsed_ms",
     ///                "unit": "ms" | "bytes" | "states" | "levels", "phase", "hint" }   (only when stopped),
     ///   "options": { "profile", "int", "choose_order", "explore_order",
@@ -2365,12 +2367,16 @@ impl CheckReport {
                         "mode": "fallible-disk", "admitted_keys": storage.admitted_keys,
                         "scope": "seen-key/offset collections only; supplied keys, state values, frontiers, predecessors, candidates, traces, graphs, OS page cache and native archives are outside these bounds",
                         "before_cleanup": storage.before_cleanup.map(facts), "after_cleanup": storage.after_cleanup.map(facts),
-                        "first_failure": storage.first_failure.as_ref().map(|failure| json!({"phase": format!("{:?}", failure.phase), "operation": format!("{:?}", failure.error.operation), "code": failure.error.code(), "message": failure.error.message, "cleanup_failure": failure.error.cleanup_failure, "generated": failure.generated, "predecessor": failure.predecessor, "successor_ordinal": failure.successor_ordinal})),
-                        "deciding_event_before_failure": storage.deciding_event_before_failure.as_ref().map(|v| format!("{v:?}")),
-                        "replay": storage.replay.as_ref().map(|r| json!({"original_error": format!("{:?}", r.original_error), "predecessor": r.predecessor, "stopped_successor_ordinal": r.stopped_successor_ordinal, "generated": r.generated, "admitted_keys": r.admitted_keys, "queued": r.queued, "unproved_print_output": r.unproved_print_output, "halted_by": r.halted_by.as_ref().map(|v| format!("{v:?}"))})),
+                        "first_failure": storage.first_failure.as_ref().map(|failure| json!({"phase": failure.phase.name(), "operation": failure.error.operation.name(), "code": failure.error.code(), "message": failure.error.message, "cleanup_failure": failure.error.cleanup_failure, "generated": failure.generated, "predecessor": failure.predecessor, "successor_ordinal": failure.successor_ordinal})),
+                        "deciding_event_before_failure": storage.deciding_event_before_failure.as_ref().map(dive_runtime::Verdict::kind),
+                        "replay": storage.replay.as_ref().map(|r| json!({"original_error": r.original_error.kind(), "predecessor": r.predecessor, "stopped_successor_ordinal": r.stopped_successor_ordinal, "generated": r.generated, "admitted_keys": r.admitted_keys, "queued": r.queued, "unproved_print_output": r.unproved_print_output, "halted_by": r.halted_by.as_ref().map(dive_runtime::Verdict::kind)})),
                         "crash_durable": false, "checkpoint_import_supported": false,
                         "checkpoint_key_reconstitution": self.core.is_some() && self.checkpoint_request.is_some(),
                     });
+                    let event = storage.deciding_event_before_failure.as_ref();
+                    if let Some(property) = event.and_then(Verdict::property) {
+                        doc["seen_storage"]["deciding_property_before_failure"] = json!(property);
+                    }
                     if let Some(gap) = storage.audited_fingerprint_gap {
                         doc["seen_storage"]["native_fingerprint_min_gap"] = json!(gap);
                     }
@@ -2396,6 +2402,10 @@ impl CheckReport {
                     "failures": r.frontier.failures,
                     "search_event_before_storage_failure": r.frontier.deciding_event_before_failure,
                 });
+                if let Some(property) = &r.frontier.deciding_property_before_failure {
+                    doc["frontier_storage"]["search_property_before_storage_failure"] =
+                        json!(property);
+                }
                 if self.opts.predecessor_memory_bytes.is_some() {
                     let p = &r.predecessor;
                     doc["predecessor_storage"] = json!({
@@ -2411,6 +2421,10 @@ impl CheckReport {
                         "deciding_event_before_failure": p.deciding_event_before_failure,
                         "excludes": ["seen-set", "frontiers", "candidate-vectors", "graphs", "reconstructed-paths", "decoded-states", "allocator-workspace", "native-archive-work"]
                     });
+                    if let Some(property) = &p.deciding_property_before_failure {
+                        doc["predecessor_storage"]["deciding_property_before_failure"] =
+                            json!(property);
+                    }
                 }
                 let ctx = self.opts.eval.ctx;
                 let v = &r.verdict;
@@ -2566,6 +2580,9 @@ impl CheckReport {
                     .map(|(c, m)| json!({"code": c, "message": m}))
                     .collect();
                 doc["notes"] = json!(r.notes);
+                if let Some(error) = &r.initial_property_error {
+                    doc["initial_property_error"] = initial_property_error_json(error);
+                }
                 doc["elapsed_ms"] = json!(u64::try_from(r.elapsed.as_millis()).unwrap_or(u64::MAX));
             }
         }
@@ -3259,6 +3276,20 @@ fn temporal_evidence_json(
     }
 }
 
+/// A property or a fairness condition without a value on an initial state,
+/// which the report's notes describe.
+fn initial_property_error_json(error: &dive_runtime::InitialPropertyError) -> Value {
+    json!({
+        "property": error.property,
+        "fairness": error.fairness,
+        "cause": {
+            "code": error.code,
+            "name": dive_runtime::eval_code_name(error.code),
+            "location": error.location,
+        },
+    })
+}
+
 fn temporal_json(doc: &mut Value, report: &crate::temporal::Report, tlc_fingerprints: bool) {
     let Some(evidence) = temporal_evidence(report) else {
         doc["verdict"] = json!("internal-error");
@@ -3285,12 +3316,12 @@ fn temporal_json(doc: &mut Value, report: &crate::temporal::Report, tlc_fingerpr
         doc["periodic"] = periodic_json(checks);
     }
     temporal_evidence_json(doc, &evidence, tlc_fingerprints);
-    let notes = report.notes().iter().map(String::as_str);
-    doc["notes"] = json!(
-        std::iter::once(TEMPORAL_NOTE)
-            .chain(notes)
-            .collect::<Vec<_>>()
-    );
+    let mut notes = vec![TEMPORAL_NOTE];
+    if let Some(error) = report.initial_property_error() {
+        notes.push(&error.note);
+        doc["initial_property_error"] = initial_property_error_json(error);
+    }
+    doc["notes"] = json!(notes);
     doc["elapsed_ms"] = json!(u64::try_from(report.elapsed().as_millis()).unwrap_or(u64::MAX));
     if let Some((_, document, back_to)) = temporal_word(report) {
         doc["property"] = json!(crate::behavior::property_names(&document.properties));
@@ -3426,8 +3457,8 @@ fn temporal_human(
         }
     }
     let _ = writeln!(out, "{TEMPORAL_NOTE}");
-    for note in report.notes() {
-        let _ = writeln!(out, "note: {note}");
+    if let Some(error) = report.initial_property_error() {
+        let _ = writeln!(out, "note: {}", error.note);
     }
     out
 }
@@ -3611,6 +3642,8 @@ mod evidence_controls {
 
 #[cfg(test)]
 mod binding_report_controls;
+#[cfg(test)]
+mod storage_report_tests;
 
 // Explanatory bound metadata only. It never supplies execution or proof facts.
 fn symmetry_liveness_json(resolution: &dive_model::SymmetryLivenessResolution) -> Value {

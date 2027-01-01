@@ -419,14 +419,10 @@ impl Model {
     pub fn eval_boolean(&self, pred: &Pred, st: &St) -> dive_eval::Result<bool> {
         match self.eval(pred, st)? {
             Value::Bool(value) => Ok(value),
-            _ => Err(dive_eval::EvalError::coded(
-                dive_eval::Ec::ExpectedValue,
-                format!(
-                    "TLC expected a boolean value, but did not find one. {}",
-                    self.evaluator.location(pred.location)
-                ),
-            )
-            .at(pred.location)),
+            _ => Err(
+                dive_eval::EvalError::not_boolean(self.evaluator.location(pred.location))
+                    .at(pred.location),
+            ),
         }
     }
 

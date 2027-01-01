@@ -6,7 +6,7 @@
 //! because an individual predicate lowers successfully.
 
 use dive_eval::{
-    ConstBinding, Ec, ErrorClass, EvalError, Scope, SlotView, St, StateRef, SubstitutedCall,
+    ConstBinding, ErrorClass, EvalError, Scope, SlotView, St, StateRef, SubstitutedCall,
 };
 use dive_ir::{
     Arg, ConstId, DefId, DefScope, Effects, Expr, ExprId, JunctionKind, Level, OpRef, Origin,
@@ -496,11 +496,7 @@ impl Lower<'_> {
                     return Err(self.refused(expr, "constant expression shape changed"));
                 };
                 Err(PlanningError::Evaluation {
-                    error: EvalError::coded(
-                        Ec::ExpectedValue,
-                        format!("TLC expected a boolean value, but did not find one.\n{text}"),
-                    )
-                    .at(expr),
+                    error: EvalError::not_boolean(text).at(expr),
                     source: Box::new(Source::new(self.model, expr)),
                 })
             }

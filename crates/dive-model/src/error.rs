@@ -324,10 +324,18 @@ impl BindError {
     #[must_use]
     pub fn tlc(ec: Ec, params: &[&str]) -> Self {
         let params: Vec<String> = params.iter().map(|s| (*s).to_owned()).collect();
+        let text = ec.render(&params);
+        // The note is about TLC's own level computation.
+        let (message, tlc) = match text.split_once("\nNote that a bug can cause TLC") {
+            Some((message, _)) if ec == Ec::TlcInvariantViolatedLevel => {
+                (message.to_owned(), Some(text))
+            }
+            _ => (text, None),
+        };
         Self {
             kind: ErrorKind::Tlc(ec),
-            message: ec.render(&params),
-            tlc: None,
+            message,
+            tlc,
         }
     }
 

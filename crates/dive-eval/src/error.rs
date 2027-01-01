@@ -384,6 +384,55 @@ impl EvalError {
         error
     }
 
+    /// `TLC_EXPECTED_VALUE`: the value at `place` is not a Boolean.
+    ///
+    /// ```
+    /// use dive_eval::EvalError;
+    /// let error = EvalError::not_boolean("line 3, col 8 to line 3, col 10 of module M");
+    /// assert!(error.message().starts_with("Expected TRUE or FALSE, but found another value."));
+    /// ```
+    #[must_use]
+    pub fn not_boolean(place: impl std::fmt::Display) -> Self {
+        Self::coded(
+            Ec::ExpectedValue,
+            format!("Expected TRUE or FALSE, but found another value. {place}"),
+        )
+        .with_tlc_text(format!(
+            "TLC expected a boolean value, but did not find one. {place}"
+        ))
+    }
+
+    /// The expression at `place`, met while computing `what`, is not a
+    /// Boolean. TLC prints its value in some cases (`found`).
+    pub(crate) fn not_boolean_in(what: &str, found: Option<&str>, place: &str) -> Self {
+        let (ec, is, tlc) = match found {
+            Some(value) => (
+                Ec::ExpectedExpressionInComputing,
+                format!("but instead it is {value}."),
+                format!("but instead found {value}."),
+            ),
+            None => (
+                Ec::ExpectedExpressionInComputing2,
+                "but it is not.".to_owned(),
+                "but didn't find one.".to_owned(),
+            ),
+        };
+        Self::coded(
+            ec,
+            format!("In computing {what}, an expression should be TRUE or FALSE,\n{is}\n{place}"),
+        )
+        .with_tlc_text(format!(
+            "In computing {what}, TLC expected a boolean expression,\n{tlc}\n{place}"
+        ))
+    }
+
+    /// [`Self::not_boolean_in`] for `Init`, which TLC raises as `GENERAL`.
+    pub(crate) fn not_boolean_in_init(found: &str, place: &str) -> Self {
+        let mut error = Self::not_boolean_in("initial states", Some(found), place);
+        error.0.ec = Ec::General;
+        error
+    }
+
     /// An evaluation error raised by a module as an `EvalException`: a Java
     /// override passes it through unwrapped.
     #[must_use]
@@ -675,7 +724,8 @@ impl EvalError {
 
     /// The message: the text for an evaluation error, the feature for a
     /// refusal. It is TLC's text, except where that names a Java method, a Java
-    /// class or a nested `-tool` message ([`Self::tlc_text`]).
+    /// class, a nested `-tool` message or what TLC expected
+    /// ([`Self::tlc_text`]).
     #[must_use]
     pub fn message(&self) -> &str {
         &self.0.message

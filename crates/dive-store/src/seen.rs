@@ -114,6 +114,25 @@ pub enum Operation {
     Cleanup,
 }
 
+impl Operation {
+    /// The operation's name in the JSON report.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Admission => "admission",
+            Self::Create => "create",
+            Self::Read => "read",
+            Self::Seek => "seek",
+            Self::Write => "write",
+            Self::Allocate => "allocate",
+            Self::Rehash => "rehash",
+            Self::Corruption => "corruption",
+            Self::Summary => "summary",
+            Self::Cleanup => "cleanup",
+        }
+    }
+}
+
 /// A storage failure retained by the poisoned store. Checksums detect accidental
 /// corruption; neither these files nor this error are an authenticity certificate.
 #[derive(Clone, Debug, PartialEq, Eq)]

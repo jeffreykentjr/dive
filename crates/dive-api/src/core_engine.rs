@@ -91,6 +91,7 @@ pub(crate) fn result(verdict: Verdict, opts: &CheckOptions, ir: &Ir) -> CheckRes
         predecessor: dive_runtime::PredecessorUsage::default(),
         verdict,
         error_position: None,
+        initial_property_error: None,
         occurrence: None,
         binding_model_error: false,
         stats: None,
@@ -2221,6 +2222,7 @@ fn ended_result(
         storage: out.metrics.storage.predecessor,
         failures: out.metrics.storage.predecessor_failures.clone(),
         deciding_event_before_failure: out.metrics.storage.predecessor_deciding_event.clone(),
+        deciding_property_before_failure: out.metrics.storage.predecessor_deciding_property.clone(),
         cleanup_completed: out.metrics.storage.predecessor_cleanup_completed,
     };
     let frontier = &out.metrics.storage.frontier;
@@ -2234,6 +2236,7 @@ fn ended_result(
         spilled_bytes: frontier.spilled_bytes,
         failures: frontier.failures.clone(),
         deciding_event_before_failure: frontier.deciding_event_before_failure.clone(),
+        deciding_property_before_failure: frontier.deciding_property_before_failure.clone(),
     };
     // Under --compat=tlc only: the default profile reports Core's general
     // class as a plain evaluation error (D-061).
@@ -3264,6 +3267,9 @@ pub(crate) fn metrics_json(
         "thunks": {"forced": m.thunks.0, "cached": m.thunks.1},
         "memo": memo,
     });
+    if let Some(property) = &m.storage.candidates.deciding_property_before_failure {
+        report["candidate_storage"]["search_property_before_storage_failure"] = json!(property);
+    }
     if let Some(shape) = m.action_index_shape {
         report["action_schedule"] = json!({"slots": m.action_slots,
             "candidates": m.action_candidates, "shape": shape});

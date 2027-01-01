@@ -13,13 +13,16 @@ use dive_ir::StdOp;
 
 /// Texts that belong to TLC's `-tool` output, to TLC's Java code or to a Rust
 /// `Debug` value.
-const FOREIGN: [&str; 16] = [
+const FOREIGN: [&str; 19] = [
     "@!@!@",
     "Java method",
     "%1",
     "java.",
     "tlc2.",
     "TLC threw",
+    "TLC expected",
+    "can cause TLC",
+    "Exception)",
     "ExprId(",
     "DefId(",
     "EvalError(",
@@ -168,10 +171,11 @@ fn library_operators_report_wrong_arguments_in_terms_of_the_specification() {
 }
 
 /// Expressions over `n = 1` that fail to evaluate.
-const FAILING: [&str; 13] = [
+const FAILING: [&str; 14] = [
     "(n \\div 0) = 0",
     "(n + \"1\") = 0",
     "n < \"1\"",
+    "n",
     "Head(<<>>) = n",
     "<<n>>[2] = n",
     "[a |-> n].b = n",
@@ -317,4 +321,35 @@ fn an_operand_of_the_wrong_kind_is_named_with_its_position() {
         document["cause"]["name"],
         "TLC_MODULE_VALUE_JAVA_METHOD_OVERRIDE"
     );
+}
+
+#[test]
+fn a_value_that_is_not_boolean_and_an_invariant_with_a_prime_are_plain() {
+    let specs = Specs::new("boolean");
+    let module = "---- MODULE M ----\nEXTENDS Integers\nVARIABLE n\nInit == n = 0\n\
+                  Next == n < 2 /\\ n' = n + 1\nInv == n\nStep(f(_)) == f(n') = n\n\
+                  Primed == Step(LAMBDA a : a)\n====\n";
+    for (invariant, message) in [
+        (
+            "Inv",
+            "Expected TRUE or FALSE, but found another value. \
+             line 6, col 8 to line 6, col 8 of module M",
+        ),
+        (
+            "Primed",
+            "The invariant Primed is not a state predicate \
+             (one with no primes or temporal operators).",
+        ),
+    ] {
+        let cfg = format!("INIT Init\nNEXT Next\nINVARIANT {invariant}\n");
+        let report = check_file(&CheckRequest {
+            file: specs.write(module, &cfg),
+            ..CheckRequest::default()
+        })
+        .unwrap_or_else(|e| panic!("{e}"));
+        let text = report.render_human();
+        assert!(text.contains(message), "{text}");
+        assert_plain(&text, module);
+        assert_plain(&report.to_json().to_string(), module);
+    }
 }

@@ -156,8 +156,12 @@ and the files are not crash-durable and cannot be reused after a restart.
 `seen_storage` reports, separately, the keys admitted, the physical entries
 and the expected disk lengths before cleanup; what cleanup did; and the first
 typed failure, its phase and its generated, predecessor and ordinal position.
-If an audit or cleanup fails later, `deciding_event_before_failure` keeps the
-event that decided the run. A key written to disk does not mean the matching
+`phase` and `operation` have lowercase names such as `insertion` and `write`.
+If an audit or cleanup fails later, `deciding_event_before_failure` names the
+verdict the run had reached, such as `invariant-violation`, and
+`deciding_property_before_failure` the violated property. `frontier_storage` and
+`candidate_storage` call them `search_event_before_storage_failure` and
+`search_property_before_storage_failure`. A key written to disk does not mean the matching
 predecessor or frontier row was written. After a failure, partial writes and
 staging files can exceed the expected byte counts, so that field does not
 measure disk usage.
