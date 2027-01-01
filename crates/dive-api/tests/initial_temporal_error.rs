@@ -525,11 +525,22 @@ fn a_kept_ending_names_the_error_of_the_property() -> TestResult {
             for part in [
                 "The temporal property Live ",
                 at,
-                "TLC_MODULE_DIVISION_BY_ZERO",
+                r": The second argument of \div is 0.",
                 state,
             ] {
                 assert!(note.contains(part), "{name}: {note}");
             }
+            assert!(!note.contains("TLC_"), "{name}: {note}");
+            let error = &json["initial_property_error"];
+            assert_eq!(error["property"], "Live", "{name}: {json}");
+            assert!(error["fairness"].is_null(), "{name}: {json}");
+            assert_eq!(error["cause"]["code"], 2179, "{name}: {json}");
+            assert_eq!(
+                error["cause"]["name"], "TLC_MODULE_DIVISION_BY_ZERO",
+                "{name}: {json}"
+            );
+            let location = error["cause"]["location"].as_str().unwrap_or_default();
+            assert!(note.contains(&format!("at {location}: ")), "{name}: {json}");
         }
     }
     Ok(())
@@ -628,6 +639,14 @@ fn every_other_ending_notes_a_property_without_a_value() -> TestResult {
                 assert!(note.starts_with(subject), "{note}\n{at}");
                 assert!(note.ends_with("The state is\nn = 0"), "{note}\n{at}");
                 assert!(note.contains("index 7 of tuple"), "{note}\n{at}");
+                assert!(!note.contains("GENERAL"), "{note}\n{at}");
+                let error = &actual["initial_property_error"];
+                let named = error["property"].as_str().or(error["fairness"].as_str());
+                assert!(
+                    named.is_some_and(|name| subject.contains(name)),
+                    "{note}\n{at}"
+                );
+                assert_eq!(error["cause"]["name"], "GENERAL", "{at}");
             }
         }
     }
@@ -687,6 +706,7 @@ fn a_property_with_a_value_has_no_note() -> TestResult {
                 assert_eq!(actual["exit_code"], exit, "{at}");
             }
             assert!(undefined_notes(&actual).is_empty(), "{at}");
+            assert!(actual["initial_property_error"].is_null(), "{at}");
         }
     }
     Ok(())

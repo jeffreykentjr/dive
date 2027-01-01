@@ -4,7 +4,7 @@
 //! independent validator confirms it.
 
 use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
-use dive_api::{SimulateRequest, simulate_file};
+use dive_api::{ExitConvention, SimulateReport, SimulateRequest, simulate_file};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -22,7 +22,7 @@ fn source(body: &str) -> String {
     format!("---- MODULE M ----\nEXTENDS Integers\nVARIABLE n\n{body}\n====\n")
 }
 
-fn simulate(body: &str, config: &str, workers: usize, compat: bool) -> Result<(u8, Value)> {
+fn report(body: &str, config: &str, workers: usize, compat: bool) -> Result<SimulateReport> {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let directory = std::env::temp_dir().join(format!(
         "dive-sim-check-errors-{}-{}",
@@ -41,7 +41,11 @@ fn simulate(body: &str, config: &str, workers: usize, compat: bool) -> Result<(u
     request.depth = Some(10);
     request.workers = Some(workers);
     request.compat_tlc = compat;
-    let report = simulate_file(&request)?;
+    Ok(simulate_file(&request)?)
+}
+
+fn simulate(body: &str, config: &str, workers: usize, compat: bool) -> Result<(u8, Value)> {
+    let report = report(body, config, workers, compat)?;
     Ok((report.exit_code(), report.to_json()))
 }
 
@@ -150,17 +154,42 @@ fn an_initial_error_is_confirmed_by_reading_it_again() -> Result {
     Ok(())
 }
 
-/// The exit codes of `--compat=tlc` are TLC's.
+/// An evaluation error exits with 13 by default, and with TLC's code under
+/// `--exit-codes tlc`, in both profiles. `--compat=tlc` selects TLC's codes.
 #[test]
-fn compat_ends_with_the_exit_of_tlc() -> Result {
-    for (claim, check, exit) in [
-        ("INVARIANT", "P == n < 2 \\/ n + \"1\" = 2", 76),
-        ("PROPERTY", "P == [][n < 2 \\/ n + \"1\" = 2]_n", 13),
+fn each_exit_convention_has_its_code_for_an_evaluation_error() -> Result {
+    for (body, claim, tlc) in [
+        (
+            format!("{STEPS}P == n < 2 \\/ n + \"1\" = 2"),
+            "INVARIANT P",
+            76,
+        ),
+        (
+            format!("{STEPS}P == [][n < 2 \\/ n + \"1\" = 2]_n"),
+            "PROPERTY P",
+            13,
+        ),
+        (
+            format!("{STEPS}P == n < 2 \\/ n + \"1\" = 2"),
+            "CONSTRAINT P",
+            255,
+        ),
+        (
+            "Init == n = 0 /\\ n + \"1\" = 2\nNext == n' = n\n".to_owned(),
+            "",
+            255,
+        ),
     ] {
-        let config = format!("{NAMED}{claim} P\n");
-        let (actual, report) = simulate(&format!("{STEPS}{check}"), &config, 1, true)?;
-        assert_eq!(report["result"], "evaluation-error", "{report}");
-        assert_eq!(actual, exit, "{report}");
+        for compat in [false, true] {
+            let report = report(&body, &format!("{NAMED}{claim}\n"), 1, compat)?;
+            let document = report.to_json();
+            assert_eq!(document["result"], "evaluation-error", "{document}");
+            let native = report.exit_code_for(ExitConvention::Native);
+            assert_eq!(native, 13, "{document}");
+            assert_eq!(report.exit_code_for(ExitConvention::Tlc), tlc, "{document}");
+            let selected = if compat { tlc } else { native };
+            assert_eq!(report.exit_code(), selected, "{document}");
+        }
     }
     Ok(())
 }

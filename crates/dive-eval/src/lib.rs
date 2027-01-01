@@ -839,11 +839,7 @@ impl Evaluator {
             Ok(Ev::V(Value::Bool(true))) => AssumptionOutcome::AllTrue,
             Ok(Ev::V(Value::Bool(false))) => Self::assumption_false(a, loc),
             Ok(_) => {
-                let error = EvalError::coded(
-                    Ec::ExpectedValue,
-                    format!("TLC expected a boolean value, but did not find one. {loc}"),
-                )
-                .at(def.body);
+                let error = EvalError::not_boolean(&loc).at(def.body);
                 let message = format!("Evaluating assumption {loc} failed.\n{}", error.message());
                 AssumptionOutcome::Error {
                     def: a,

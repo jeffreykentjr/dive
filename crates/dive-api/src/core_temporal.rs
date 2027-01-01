@@ -826,7 +826,7 @@ fn check_configured_inner(
                 started,
                 Some(proved),
             )
-            .map(|report| report.with_notes(note)),
+            .map(|report| report.with_initial_property_error(note)),
             options,
             ir,
         );
@@ -940,7 +940,7 @@ fn check_configured_inner(
                 started,
                 None,
             )
-            .map(|report| report.with_notes(note)),
+            .map(|report| report.with_initial_property_error(note)),
             options,
             ir,
         );

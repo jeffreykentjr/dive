@@ -138,6 +138,9 @@ fn reported(source: &str, config: &str, length: usize) -> Value {
         let word = &json["counterexample"];
         assert_eq!(word["length"], length, "{context}");
         assert_eq!(word["validation"], "valid", "{context}");
+        let place = json["cause"]["location"].as_str().unwrap_or_default();
+        assert!(place.ends_with(" of module M"), "{context}");
+        assert!(json["cause"]["code"].is_u64(), "{context}");
         trace = word["trace"].clone();
     }
     assert_eq!(validate(source, config, &trace), Validation::Valid);

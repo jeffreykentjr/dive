@@ -139,6 +139,41 @@ pub enum Verdict {
     },
 }
 
+impl Verdict {
+    /// The kebab-case name of how the search ended, in the JSON report.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Success => "success",
+            Self::InvariantViolated { .. } => "invariant-violation",
+            Self::Deadlock => "deadlock",
+            Self::NoNextAction => "no-next-action",
+            Self::PropertyViolatedInitially { .. } => "property-violation",
+            Self::ActionPropertyViolated { .. } => "action-property-violation",
+            Self::Failed => "evaluation-error",
+            Self::Unsupported { .. } => "unsupported",
+            Self::Budget | Self::TraceBudget => "stopped",
+            Self::Admission { .. } => "resource-limit",
+            Self::GraphStop => "graph-stop",
+            Self::PrefixStop { .. } => "prefix-stop",
+            Self::CheckpointPaused { .. } => "checkpoint-paused",
+            Self::CheckpointError { .. } => "checkpoint-error",
+            Self::Internal { .. } => "internal-error",
+        }
+    }
+
+    /// The violated property, where there is one.
+    #[must_use]
+    pub fn property(&self) -> Option<&str> {
+        match self {
+            Self::InvariantViolated { property, .. }
+            | Self::PropertyViolatedInitially { property }
+            | Self::ActionPropertyViolated { property } => Some(property),
+            _ => None,
+        }
+    }
+}
+
 /// How the search ended, in words.
 impl std::fmt::Display for Verdict {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -2206,7 +2241,11 @@ fn explore_inner<'p>(
             .clone();
         if !ex.metrics.storage.candidates.failures.is_empty() {
             ex.metrics.storage.candidates.deciding_event_before_failure =
-                Some(format!("{verdict:?}"));
+                Some(verdict.name().to_owned());
+            ex.metrics
+                .storage
+                .candidates
+                .deciding_property_before_failure = verdict.property().map(str::to_owned);
             verdict = Verdict::Internal {
                 message: ex.metrics.storage.candidates.failures.join("; "),
             };
@@ -2255,7 +2294,8 @@ fn explore_inner<'p>(
             .push(error.to_string()),
     }
     if !ex.metrics.storage.predecessor_failures.is_empty() {
-        ex.metrics.storage.predecessor_deciding_event = Some(format!("{verdict:?}"));
+        ex.metrics.storage.predecessor_deciding_event = Some(verdict.name().to_owned());
+        ex.metrics.storage.predecessor_deciding_property = verdict.property().map(str::to_owned);
         verdict = Verdict::Internal {
             message: ex.metrics.storage.predecessor_failures.join("; "),
         };
@@ -2274,7 +2314,9 @@ fn explore_inner<'p>(
         ex.metrics.storage.frontier = frontier.usage.clone();
         if !ex.metrics.storage.frontier.failures.is_empty() {
             ex.metrics.storage.frontier.deciding_event_before_failure =
-                Some(format!("{verdict:?}"));
+                Some(verdict.name().to_owned());
+            ex.metrics.storage.frontier.deciding_property_before_failure =
+                verdict.property().map(str::to_owned);
             verdict = Verdict::Internal {
                 message: ex.metrics.storage.frontier.failures.join("; "),
             };
@@ -3318,14 +3360,14 @@ mod tests {
             "{failures:?}"
         );
         if initial_violation {
-            assert!(
-                out.metrics
-                    .storage
-                    .frontier
-                    .deciding_event_before_failure
-                    .as_ref()
-                    .unwrap()
-                    .contains("InvariantViolated")
+            let usage = &out.metrics.storage.frontier;
+            assert_eq!(
+                usage.deciding_event_before_failure.as_deref(),
+                Some("invariant-violation")
+            );
+            assert_eq!(
+                usage.deciding_property_before_failure.as_deref(),
+                Some("Inv")
             );
         }
         fs::remove_dir_all(directory).unwrap();

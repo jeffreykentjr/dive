@@ -1,6 +1,6 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"Error texts name the specification's terms, without tool-mode markers or Java names (#2957)","slice":"K2","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"Error texts say what is wrong with a value without naming what TLC expected (#2957)","slice":"K2","entries":[
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-literals","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
-{"answers":[{"reason":"Evaluating assumption line 4, col 8 to line 4, col 17 of module M failed.\nTLC expected a boolean value, but did not find one. line 4, col 8 to line 4, col 17 of module M","verdict":"assumption-failure"}],"exit":10,"id":"assume-values"},
+{"answers":[{"reason":"Evaluating assumption line 4, col 8 to line 4, col 17 of module M failed.\nExpected TRUE or FALSE, but found another value. line 4, col 8 to line 4, col 17 of module M","verdict":"assumption-failure"}],"exit":10,"id":"assume-values"},
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-core","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"reason":"Assumption line 5, col 15 to line 5, col 23 of module M is false.","verdict":"assumption-failure"}],"exit":10,"id":"assume-false"},
 {"answers":[{"reason":"Assumption line 5, col 8 to line 5, col 33 of module M is false.","verdict":"assumption-failure"}],"exit":10,"id":"assume-false-unnamed"},

@@ -115,7 +115,9 @@ never checks it ([D-036](../tlc-differences.md#d-036-simulation-checks-implied-i
 
 An evaluation error in `Next`, or in a constraint on a sampled successor,
 ends the run with the trace up to the state that the step leaves, as in TLC's
-simulator. The exit code is 13, or TLC's 255 with `--compat=tlc`. Independent
+simulator. The exit code is 13. With `--exit-codes tlc` or `--compat=tlc` it is
+TLC's: 255 here, 76 for an invariant or an `[]P` part and 13 for a `[][A]_v`
+part. Independent
 validation generates the last state's successors again and confirms that one
 of them, or a constraint on it, has no value. dive refuses the run when it
 cannot confirm the error, or when the step drew random values. When a step
@@ -123,13 +125,15 @@ violates an invariant or a step property and a constraint has no value there,
 the violation is reported.
 
 An error in an invariant, or in an `[]P` or `[][A]_v` part of a `PROPERTY`,
-ends the run with the same exit code. The message names the check and the
+ends the run in the same way. The message names the check and the
 state, as in `invariant Inv has no value in state 3: expected an integer`. The
 trace ends in that state and claims the error, and validation evaluates the
 check there again. An error in `Init`, in a constraint on an initial state or in
 an initial predicate is confirmed by evaluating it a second time. dive refuses
 an error that it cannot confirm, and one that a liveness property or a fairness
-condition meets.
+condition meets. It also refuses an error in a check that reads
+`TLCGet("level")`. With `--constructive-init` it refuses an error in `Init` for
+which TLC has no error class.
 
 `SYMMETRY` and `VIEW` do not affect simulation, which never merges equal or
 equivalent states: the traces, counts and verdicts are the ones you get

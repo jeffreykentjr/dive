@@ -136,14 +136,14 @@ fn an_operand_without_a_boolean_value_is_named() {
         let report = core_final::run(source, cfg, &options);
         let json = report.to_json();
         if options.profile == dive_eval::Profile::Tlc {
-            refused::assert_refused(&json, report.exit_code(), "expected a boolean value");
+            refused::assert_refused(&json, report.exit_code(), "Expected TRUE or FALSE");
         } else {
             assert_eq!(json["verdict"], "evaluation-error", "{json}");
             assert_eq!(json["tlc"]["exit_status"], 255, "{json}");
             assert!(json["counterexample"].is_null(), "{json}");
         }
         let message = json["message"].as_str().unwrap_or_default();
-        assert!(message.contains("expected a boolean value"), "{message}");
+        assert!(message.contains("Expected TRUE or FALSE"), "{message}");
         assert!(message.contains("of module Case"), "{message}");
     }
 }

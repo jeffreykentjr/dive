@@ -26,6 +26,8 @@ pub struct FrontierUsage {
     pub spilled_bytes: u64,
     /// Deciding search event before filesystem failure invalidated certification.
     pub deciding_event_before_failure: Option<String>,
+    /// The property that event found violated.
+    pub deciding_property_before_failure: Option<String>,
     /// Filesystem failures, separately from any deciding safety event.
     pub failures: Vec<String>,
 }
@@ -77,6 +79,22 @@ pub enum SeenPhase {
     Summary,
     /// Explicit audit/removal after search and witness reconstruction.
     Cleanup,
+}
+
+impl SeenPhase {
+    /// The phase's name in the JSON report.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Creation => "creation",
+            Self::Insertion => "insertion",
+            Self::AdmissionMembership => "admission-membership",
+            Self::ReplayMembership => "replay-membership",
+            Self::ReplayInsertion => "replay-insertion",
+            Self::Summary => "summary",
+            Self::Cleanup => "cleanup",
+        }
+    }
 }
 
 /// First positioned disk failure, never absence or a duplicate-state result.

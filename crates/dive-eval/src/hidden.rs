@@ -2939,12 +2939,10 @@ impl Session {
         match v {
             Abs::Known(Value::Bool(true)) => self.econt(acts, s0, s1),
             Abs::Known(Value::Bool(false)) => Ok(false),
-            Abs::Known(_) => Err(Fail::Eval(EvalError::coded(
-                crate::error::Ec::ExpectedExpressionInComputing,
-                format!(
-                    "In computing ENABLED, TLC expected a boolean expression.\n{}",
-                    self.core.loc(e)
-                ),
+            Abs::Known(v) => Err(Fail::Eval(EvalError::not_boolean_in(
+                "ENABLED",
+                Some(&self.core.ppr(v)),
+                &self.core.loc(e),
             ))),
             _ => Err(Fail::Undecided {
                 expr: e,

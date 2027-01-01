@@ -17,7 +17,7 @@
 use std::sync::Arc;
 
 use dive_eval::next::{Flow, Successor};
-use dive_eval::{Ec, EvalError, St};
+use dive_eval::{EvalError, St};
 use dive_explore::{Failure, Replayed, Site};
 use dive_model::{Model, Named};
 use dive_runtime::budget::{Budget, EvaluationControl, HoldPoint, Phase};
@@ -247,14 +247,9 @@ fn reproduce(
             match model.eval(&c.pred, &st) {
                 Err(e) => Ok(e),
                 // `Tool.isValid`: TLC's `TLC_EXPECTED_VALUE` at the check.
-                Ok(v) if !matches!(v, Value::Bool(_)) => Ok(EvalError::coded(
-                    Ec::ExpectedValue,
-                    format!(
-                        "TLC expected a boolean value, but did not find one. {}",
-                        ev.location(c.pred.location)
-                    ),
-                )
-                .at(c.pred.location)),
+                Ok(v) if !matches!(v, Value::Bool(_)) => {
+                    Ok(EvalError::not_boolean(ev.location(c.pred.location)).at(c.pred.location))
+                }
                 Ok(_) => Err(format!("independent validation answers {} there", c.name)),
             }
         }

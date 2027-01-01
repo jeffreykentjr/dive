@@ -765,10 +765,7 @@ impl Core {
         let mut out = Vec::with_capacity(f.len());
         for (d, x) in f.iter() {
             let Some(n) = x.as_int() else {
-                return Err(refuse_case(
-                    op,
-                    "a bag with a count that is not an integer (TLC fails with a ClassCastException)",
-                ));
+                return Err(refuse_case(op, "a bag with a count that is not an integer"));
             };
             out.push((d, n));
         }
@@ -777,10 +774,7 @@ impl Core {
 
     fn bag_cup(&self, op: StdOp, b1: &Value, b2: &Value) -> Result<Value> {
         let (Value::Fcn(f1), Value::Fcn(f2)) = (b1, b2) else {
-            return Err(refuse_case(
-                op,
-                "a non-function argument (TLC fails with a NullPointerException)",
-            ));
+            return Err(refuse_case(op, "an argument that is not a function"));
         };
         if !f1.iter().all(|(_, x)| positive_int(x)) {
             return Err(self.arg_error("first", "(+)", "bag", b1));
@@ -1166,7 +1160,7 @@ impl Core {
                 let Some(y) = other.get(idx) else {
                     return Err(refuse_case(
                         op,
-                        "a sequence shorter than the first in the set's order (TLC fails with an ArrayIndexOutOfBoundsException)",
+                        "a sequence shorter than the first in the set's order",
                     ));
                 };
                 if !self.equals(&prefix[idx], y)? {
@@ -1494,14 +1488,14 @@ impl Core {
         let (Some(d), Some(n)) = (small_int(&d), small_int(&n)) else {
             return Err(refuse_case(
                 op,
-                "a numerator or denominator that is not a 32-bit integer (TLC fails with a ClassCastException)",
+                "a numerator or denominator that is not a 32-bit integer",
             ));
         };
         let g = gcd(n, d);
         if g == 0 || n == i64::from(i32::MIN) || d == i64::from(i32::MIN) {
             return Err(refuse_case(
                 op,
-                "a zero or minimal numerator and denominator (TLC fails with an ArithmeticException)",
+                "a zero or minimal numerator and denominator",
             ));
         }
         if g == 1 {

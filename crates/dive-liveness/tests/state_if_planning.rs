@@ -69,11 +69,7 @@ fn complete_pinned_conditional_selection_preserves_error_phase_and_fallback() {
                 row["fields"]["error_code"],
                 "{name}"
             );
-            assert_eq!(
-                error.message().replace('\n', " "),
-                row["fields"]["message"],
-                "{name}"
-            );
+            assert_eq!(error.tlc_text(), row["fields"]["message"], "{name}");
             let actual = error
                 .origin()
                 .expect("original inner error expression retained");
