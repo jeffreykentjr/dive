@@ -77,6 +77,10 @@ there and in `R` could be one variable or two. With `--compat=tlc` an action
 of this kind is refused, except one that sets a Boolean state predicate or a
 scalar and has a witness in the finite layout.
 
+The property can lie under an instance of an instance, as `J!I!Spec` or a
+definition of `J` built from `I!Init` and `I!Next`. A variable of the inner
+module is then read through every instance around it.
+
 The scalar form `WF_x(G /\ x' = 1)` can read other variables in the
 source guard `G`. A step may change those variables too. A direct
 assignment can witness enabledness even for a target outside the finite

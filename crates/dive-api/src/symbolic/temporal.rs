@@ -16,14 +16,17 @@ use dive_symbolic::temporal as out;
 use super::unknowns::Merged;
 use super::{ExportError, unsupported};
 
+/// The instances an expression is evaluated under, the outermost first.
+type Around = Vec<ExprId>;
+
 /// Where an expression of an atom is evaluated.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 enum Place {
     /// Outside every instance.
     Root,
-    /// Under the one instance the scope names.
-    Instance(ExprId),
-    /// Under several, nested or not. The expression has no single form.
+    /// Under these instances, nested, the outermost first.
+    Instance(Around),
+    /// Under others each time. The expression has no single form.
     Several,
 }
 
@@ -33,7 +36,7 @@ type Places = HashMap<ExprId, Place>;
 /// Records where `scope` evaluates `expr`.
 fn under(ev: &Evaluator, scope: &Scope, expr: ExprId, found: &mut Places) {
     let place = if scope.has_substitutions() {
-        ev.scope_instance(scope)
+        ev.scope_instances(scope)
             .map_or(Place::Several, Place::Instance)
     } else {
         Place::Root
@@ -380,7 +383,7 @@ fn source_plans(m: &dive_model::Model, merged: &Merged, ir: &mut Ir) -> Result<M
                     .ok_or_else(|| super::internal("temporal atom places"))?,
                 // Never interpret the behavior's atoms under an instance of
                 // the property instead.
-                fallback: (!assumed).then_some(role.pred.location),
+                fallback: (!assumed).then(|| vec![role.pred.location]),
             };
             if tlc {
                 refuse_joined(atom, merged)?;
@@ -401,13 +404,13 @@ fn source_plans(m: &dive_model::Model, merged: &Merged, ir: &mut Ir) -> Result<M
 struct Found {
     places: Places,
     /// The instance of one whose place names none.
-    fallback: Option<ExprId>,
+    fallback: Option<Around>,
 }
 
 impl Found {
-    /// Whether `expr` is evaluated under `instance` and no other.
-    fn names(&self, expr: ExprId, instance: ExprId) -> bool {
-        self.places.get(&expr) == Some(&Place::Instance(instance))
+    /// Whether `expr` is evaluated under `around` and no other instance.
+    fn names(&self, expr: ExprId, around: &Around) -> bool {
+        matches!(self.places.get(&expr), Some(Place::Instance(found)) if found == around)
     }
 }
 
@@ -416,23 +419,23 @@ struct Writer<'a> {
     m: &'a dive_model::Model,
     ir: &'a mut Ir,
     /// Each part under each substitution, and whether its place names that.
-    written: HashMap<(ExprId, ExprId, bool), ExprId>,
-    /// Each instance substitution with variables of its own.
-    own: HashMap<ExprId, (ExprId, Vec<out::Own>)>,
+    written: HashMap<(Around, ExprId, bool), ExprId>,
+    /// The innermost of these instances with variables of its own.
+    own: HashMap<Around, (Around, Vec<out::Own>)>,
     /// The declarations that each instance binds to the root's own.
     renamed: BTreeSet<DeclId>,
 }
 
 impl Writer<'_> {
-    /// The instance that `expr` reads a binding of. `None` when it reads none.
-    fn instance(&self, expr: ExprId, found: &Found) -> Result<Option<ExprId>, ExportError> {
+    /// The instances that `expr` reads a binding of, with those around them.
+    /// `None` when it reads none.
+    fn instance(&self, expr: ExprId, found: &Found) -> Result<Option<Around>, ExportError> {
         // An expression past the model's own is written already.
         if expr.index() >= self.m.ir.nodes().len() || !reads_enclosing_instance(self.m, expr) {
             return Ok(None);
         }
-        match (found.places.get(&expr), found.fallback) {
-            (Some(Place::Instance(instance)), _) => Ok(Some(*instance)),
-            (_, Some(instance)) => Ok(Some(instance)),
+        match (found.places.get(&expr), &found.fallback) {
+            (Some(Place::Instance(around)), _) | (_, Some(around)) => Ok(Some(around.clone())),
             // A module that the root and an instance both extend reads its
             // constants here as the root's own.
             (Some(Place::Root), None) => Ok(None),
@@ -442,56 +445,66 @@ impl Writer<'_> {
 
     fn write(&mut self, expr: ExprId, found: &Found) -> Result<ExprId, ExportError> {
         match self.instance(expr, found)? {
-            Some(instance) => self.wrap(instance, expr, found.names(expr, instance)),
+            Some(around) => self.wrap(&around, expr, found.names(expr, &around)),
             None => Ok(expr),
         }
     }
 
-    /// `expr` under the substitution `around`. One whose place does not name
-    /// that instance, as `named` says, must be reached from it directly.
-    fn wrap(&mut self, around: ExprId, expr: ExprId, named: bool) -> Result<ExprId, ExportError> {
-        if let Some(&written) = self.written.get(&(around, expr, named)) {
+    /// `expr` under the substitutions `around`. One whose place does not name
+    /// those instances, as `named` says, must be reached from them directly.
+    fn wrap(&mut self, around: &Around, expr: ExprId, named: bool) -> Result<ExprId, ExportError> {
+        let key = (around.clone(), expr, named);
+        if let Some(&written) = self.written.get(&key) {
             return Ok(written);
         }
-        let wrapped = if named {
-            self.ir.under_substitution(around, expr)
-        } else {
-            self.ir.with_substitution(around, expr)
-        };
-        let (next, wrapped) = wrapped.ok_or_else(|| unsupported(SUBSTITUTION))?;
-        *self.ir = next;
-        self.written.insert((around, expr, named), wrapped);
+        let mut wrapped = expr;
+        for &instance in around.iter().rev() {
+            let (next, inner) = if named {
+                self.ir.under_substitution(instance, wrapped)
+            } else {
+                self.ir.with_substitution(instance, wrapped)
+            }
+            .ok_or_else(|| unsupported(SUBSTITUTION))?;
+            *self.ir = next;
+            wrapped = inner;
+        }
+        self.written.insert(key, wrapped);
         Ok(wrapped)
     }
 
-    /// The instance's own state for the substitution `around`.
-    fn own(&mut self, around: ExprId) -> Result<(ExprId, Vec<out::Own>), ExportError> {
-        if let Some(own) = self.own.get(&around) {
+    /// `around` with the innermost instance's own state, whose values are read
+    /// under the instances around it.
+    fn own(&mut self, around: &Around) -> Result<(Around, Vec<out::Own>), ExportError> {
+        if let Some(own) = self.own.get(around) {
             return Ok(own.clone());
         }
-        let own = self
-            .ir
-            .with_own_state(around)
+        let mut wrappers = around.clone();
+        let own = wrappers
+            .pop()
+            .and_then(|innermost| self.ir.with_own_state(innermost))
             .ok_or_else(|| unsupported(SUBSTITUTION))?;
         *self.ir = own.ir;
         let state = own
             .state
             .into_iter()
-            .map(|v| out::Own {
-                var: v.var,
-                name: v.name,
-                value: v.value,
+            .map(|v| {
+                Ok(out::Own {
+                    var: v.var,
+                    name: v.name,
+                    value: self.wrap(&wrappers, v.value, true)?,
+                })
             })
-            .collect();
-        let own = (own.wrapper, state);
-        self.own.insert(around, own.clone());
+            .collect::<Result<_, ExportError>>()?;
+        wrappers.push(own.wrapper);
+        let own = (wrappers, state);
+        self.own.insert(around.clone(), own.clone());
         Ok(own)
     }
 
-    /// Whether the instance `around` binds a variable to anything but the
-    /// variable that its module shares with the root.
-    fn renames(&self, around: ExprId) -> bool {
-        let Expr::Subst { bindings, .. } = self.m.ir.expr(around) else {
+    /// Whether the innermost instance of `around` binds a variable to anything
+    /// but the variable that its module shares with the root.
+    fn renames(&self, around: &Around) -> bool {
+        let Some(Expr::Subst { bindings, .. }) = around.last().map(|e| self.m.ir.expr(*e)) else {
             return false;
         };
         bindings.iter().any(|binding| {
@@ -499,7 +512,7 @@ impl Writer<'_> {
         })
     }
 
-    /// Prepares an atom found under one instance. A question about
+    /// Prepares an atom found under one instance, itself nested or not. A question about
     /// enabledness that writing the instance out would change is asked of the
     /// instance's own state, if that keeps its unknowns apart. A step is read
     /// on its successor, since the action may assign no variable of the model.
@@ -514,9 +527,11 @@ impl Writer<'_> {
         parts(atom, &mut |expr| {
             if let Some(instance) = self.instance(*expr, found)? {
                 // A scope with a binding evaluated on entry names none.
-                single &= *around.get_or_insert(instance) == instance
-                    && (found.names(*expr, instance)
-                        || !reads_enclosing_instance(self.m, instance));
+                single &= (found.names(*expr, &instance)
+                    || !instance
+                        .iter()
+                        .any(|e| reads_enclosing_instance(self.m, *e)))
+                    && *around.get_or_insert_with(|| instance.clone()) == instance;
             }
             Ok(())
         })?;
@@ -536,7 +551,7 @@ impl Writer<'_> {
                     && reaches(&self.m.ir, atom.expr, |node| {
                         matches!(node, Expr::StepBox { .. } | Expr::Cdot(..))
                     });
-                if self.renames(around) && !walked {
+                if self.renames(&around) && !walked {
                     atom.test = out::Test::Mapped(sub);
                 }
                 return Ok(());
@@ -546,12 +561,12 @@ impl Writer<'_> {
         if !atom.merged || merged.unowned.contains(&action) {
             return refuse_joined(atom, merged);
         }
-        let (wrapper, state) = self.own(around)?;
+        let (wrapper, state) = self.own(&around)?;
         atom.own = state;
         atom.merged = false;
         parts(atom, &mut |expr| {
             if self.instance(*expr, found)?.is_some() {
-                *expr = self.wrap(wrapper, *expr, found.names(*expr, around))?;
+                *expr = self.wrap(&wrapper, *expr, found.names(*expr, &around))?;
             }
             Ok(())
         })
