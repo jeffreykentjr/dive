@@ -235,6 +235,9 @@ pub struct Trace {
     /// and the configured properties false on it, in configuration order.
     /// `None` for a finite sampled trace.
     pub temporal: Option<(TemporalEnding, Vec<String>)>,
+    /// Beside such a violation, the temporal properties that could not be
+    /// evaluated somewhere on the trace.
+    pub unevaluated: Vec<Unevaluated>,
     /// The trace stopped at a state none of whose successors satisfies the
     /// constraints, with deadlock checking off: TLC's simulator ends a trace
     /// there too. Such a trace can be shorter than the depth.
@@ -243,6 +246,34 @@ pub struct Trace {
     /// in a constraint: `states` ends at the state the step left, as TLC's
     /// simulator prints it.
     pub step_error: bool,
+}
+
+/// A temporal property with a part that has no value on a trace with a
+/// temporal violation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unevaluated {
+    /// The configured property.
+    pub property: String,
+    /// TLC's code of the specification's error and its position; `None` for a
+    /// part that dive does not evaluate.
+    pub cause: Option<(u32, String)>,
+    /// The note for the reader.
+    pub note: String,
+    /// What the counterexample says about the property.
+    pub answer: Answer,
+}
+
+/// What a counterexample says about a property that has no value somewhere on
+/// the trace it was found in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// It violates the property: the part is not needed, or has no value only
+    /// in another state or step.
+    Violated,
+    /// It does not violate the property, or ends before that is decided.
+    NotViolated,
+    /// The part has no value on the counterexample itself.
+    Open,
 }
 
 /// How a temporal counterexample word continues after its last state.

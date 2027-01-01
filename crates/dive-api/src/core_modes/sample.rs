@@ -688,6 +688,7 @@ fn trace_values(
         witnesses,
         draws,
         temporal: None,
+        unevaluated: Vec::new(),
         terminal: false,
         step_error: false,
     })
@@ -703,6 +704,7 @@ fn word_trace(id: u64, generated: u64, word: Word) -> Trace {
         witnesses: Vec::new(),
         draws: Vec::new(),
         temporal: Some((word.ending, word.properties)),
+        unevaluated: word.unevaluated,
         terminal: false,
         step_error: false,
     }
@@ -866,6 +868,7 @@ fn enumerate_init(
                     witnesses: Vec::new(),
                     draws: Vec::new(),
                     temporal: None,
+                    unevaluated: Vec::new(),
                     terminal: false,
                     step_error: false,
                 }),

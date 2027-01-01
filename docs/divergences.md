@@ -2320,6 +2320,13 @@ read as `[]<>(A \/ B)` from the left in both profiles, as in TLC, so an error of
 `B` in a state where `A` is true is not reported
 (`crates/dive-api/tests/temporal_violation_whatever_part.rs`).
 
+`dive simulate` searches a trace for a violation of each property in turn, so an
+error in one does not end the search for another. A violation is the result (exit
+13) with a note on the error, where TLC's simulator reports the one it meets
+first. A trace with an error and no violation ends the run with a refusal by
+name, and so does an error in a fairness condition. `--compat=tlc` ends at the
+first error (`crates/dive-api/tests/simulate_beside_error.rs`).
+
 `--compat=tlc` reports a later `Next` error only when no other error can come
 first: the erroring state is the only state outside Init, and every temporal
 formula, fairness included, evaluates to a Boolean on it and on every initial

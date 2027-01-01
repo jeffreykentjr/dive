@@ -3285,6 +3285,19 @@ fn temporal_evidence_json(
     }
 }
 
+/// A property without an answer beside a violated one, with TLC's code and the
+/// position of its error when it is one of the specification.
+pub(crate) fn unevaluated_json(property: &str, cause: Option<&(u32, String)>) -> Value {
+    json!({
+        "property": property,
+        "cause": cause.map(|(code, location)| json!({
+            "code": code,
+            "name": dive_runtime::eval_code_name(*code),
+            "location": location,
+        })),
+    })
+}
+
 /// A property or a fairness condition without a value on an initial state,
 /// which the report's notes describe.
 fn initial_property_error_json(error: &dive_runtime::InitialPropertyError) -> Value {
@@ -3335,16 +3348,7 @@ fn temporal_json(doc: &mut Value, report: &crate::temporal::Report, tlc_fingerpr
         doc["unevaluated_properties"] = report
             .unevaluated()
             .iter()
-            .map(|open| {
-                json!({
-                    "property": open.property,
-                    "cause": open.cause.as_ref().map(|(code, location)| json!({
-                        "code": code,
-                        "name": dive_runtime::eval_code_name(*code),
-                        "location": location,
-                    })),
-                })
-            })
+            .map(|open| unevaluated_json(&open.property, open.cause.as_ref()))
             .collect();
     }
     notes.extend(report.missing_part());

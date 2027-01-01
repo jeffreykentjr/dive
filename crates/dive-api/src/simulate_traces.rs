@@ -103,6 +103,14 @@ impl<'a> SimStates<'a> {
             header = header
                 .with_properties(properties.clone())
                 .with_concrete_closure();
+            // The trace claims nothing about these.
+            header.unevaluated = self
+                .trace
+                .unevaluated
+                .iter()
+                .filter(|open| open.answer == dive_sim::Answer::Open)
+                .map(|open| open.property.clone())
+                .collect();
         }
         Ok(header)
     }
