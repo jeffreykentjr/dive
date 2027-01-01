@@ -229,3 +229,46 @@ fn fairness_of_a_nested_instance_agrees_with_tlc() -> Checked {
     agree("expression", ROOT, false, &refused)?;
     agree("free", &free(ROOT), false, &refused)
 }
+
+/// The root extends a module that one of its instances also instantiates, so
+/// the module's variable and constant are the root's own in one place and
+/// bound in the other.
+#[test]
+fn a_module_both_extended_and_instantiated_agrees_with_tlc() -> Checked {
+    let folder = Folder::new("both")?;
+    let base = "---- MODULE Base ----\nEXTENDS Naturals\nCONSTANT K\nVARIABLE a\n\
+                Start == a \\in 0..K\nTurn == a' = 1 - a\nCap == [](a < K)\n\
+                Whole == Start /\\ [][Turn]_a\n====\n";
+    let layer = "---- MODULE Layer ----\nEXTENDS Naturals\nVARIABLE p\n\
+                 L == INSTANCE Base WITH a <- p, K <- 2\nPassed == L!Whole\n====\n";
+    std::fs::write(folder.0.join("Base.tla"), base)?;
+    std::fs::write(folder.0.join("Layer.tla"), layer)?;
+    std::fs::write(
+        folder.0.join("Root.cfg"),
+        "CONSTANT K = 1\nSPECIFICATION Spec\nPROPERTY Prop\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    let root = "---- MODULE Root ----\nEXTENDS Base\nM == INSTANCE Layer WITH p <- BOUND\n\
+                Spec == Whole\nProp == PROPERTY\n====\n";
+    for (bound, property, expected) in [
+        ("1 - a", "M!L!Whole", 0),
+        ("1 - a", "M!Passed", 0),
+        ("a + 1", "M!Passed", 13),
+        ("1 - a", "M!L!Cap", 0),
+        ("a + 1", "M!L!Cap", 12),
+        ("1 - a", "Cap", 12),
+        ("1 - a", "Whole /\\ M!Passed", 0),
+        ("1 - a", "Cap /\\ M!L!Cap", 12),
+    ] {
+        let root = root.replace("BOUND", bound).replace("PROPERTY", property);
+        for strategy in strategies() {
+            for compat in [false, true] {
+                let (code, row) = folder.check(&root, strategy.clone(), compat)?;
+                assert!(
+                    code == expected && row.get("witness_strategy") != Some(&Json::from("core")),
+                    "{bound}: {property} tlc: {compat} {strategy:?}: {code} {row:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}

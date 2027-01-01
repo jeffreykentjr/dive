@@ -418,10 +418,16 @@ struct Refined {
 fn refined(m: &dive_model::Model, specification: Option<&str>) -> Result<Refined, ExportError> {
     let mut ir = (*m.ir).clone();
     let mut around = |pred: &mut dive_model::Pred, what: &str| {
-        if pred.location != pred.expr {
+        let named = m.evaluator.scope_instances(&pred.scope);
+        let inside = pred.scope.has_substitutions();
+        if inside && named.is_none() && pred.location == pred.expr {
+            // Read outside its instance, a name could be the root's own.
+            if reaches_substitution(m, &ir, pred.expr) {
+                return Err(unsupported("unsupported captured role"));
+            }
+        } else if inside || pred.location != pred.expr {
             // Without instances the scope names, `location` must reach the
             // expression directly.
-            let named = m.evaluator.scope_instances(&pred.scope);
             let direct = named.is_none();
             for instance in named.unwrap_or(vec![pred.location]).into_iter().rev() {
                 let (next, expr) = if direct {

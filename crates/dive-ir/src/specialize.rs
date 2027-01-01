@@ -1425,6 +1425,50 @@ impl Ir {
         out
     }
 
+    /// Writes what evaluating `pending` reads of the root module's own
+    /// declarations as the variable or constant each one is, if it enters no
+    /// instance. A module can be extended by the root and also instantiated,
+    /// so that its declarations are read both ways. The definitions in `fixed`
+    /// are not read. Says whether it wrote any.
+    fn name_the_root(&mut self, mut pending: Vec<ExprId>, fixed: &BTreeSet<DefId>) -> bool {
+        let mut seen = BTreeSet::new();
+        let mut entered = BTreeSet::new();
+        let mut found = Vec::new();
+        while let Some(e) = pending.pop() {
+            if !seen.insert(e) {
+                continue;
+            }
+            let node = &self.exprs[e.index()].expr;
+            if let Expr::SubstRef { decl, primed } = *node {
+                let decl = &self.decls[decl.index()];
+                let own = match (decl.var, decl.constant) {
+                    (Some(var), _) => Some(Expr::Var { var, primed }),
+                    // A constant is the same in either state.
+                    (None, Some(constant)) if decl.arity == 0 => Some(Expr::Const(constant)),
+                    _ => None,
+                };
+                found.extend(own.map(|own| (e, own)));
+            }
+            if matches!(node, Expr::Subst { .. }) {
+                return false;
+            }
+            let mut used = Vec::new();
+            referenced(node, &mut used);
+            node.for_each_child(|child| pending.push(child));
+            for def in used {
+                let used = &self.defs[def.index()];
+                if used.std.is_none() && !fixed.contains(&def) && entered.insert(def) {
+                    pending.push(used.body);
+                }
+            }
+        }
+        let wrote = !found.is_empty();
+        for (e, own) in found {
+            self.exprs[e.index()].expr = own;
+        }
+        wrote
+    }
+
     /// A copy in which evaluating each of `roots` from the root module's
     /// context reads no instance substitution of a plain variable or
     /// constant, with the root each one now is, in order. Existing nodes and
@@ -1435,7 +1479,9 @@ impl Ir {
     /// next-state relation, finds the same written-out roots. The definitions in `fixed`,
     /// which the consumer replaces by their values, are read as they are.
     /// So is a Java override. A copy that cannot read any
-    /// substitution loses its instance marker ([`Def::source`]).
+    /// substitution loses its instance marker ([`Def::source`]). Once no
+    /// substitution is left, a reference to a variable or constant of the root
+    /// module that some instance also binds names the root's own, in place.
     ///
     /// `unknowns` says what an `ENABLED` asks of an action passed to it.
     ///
@@ -1546,7 +1592,12 @@ impl Ir {
             }
         }
         let mut out = s.out;
-        if out.exprs.len() != self.exprs.len() || out.defs.len() != self.defs.len() {
+        let written = bodies
+            .iter()
+            .filter_map(|def| out.defs.get(def.index()).map(|d| d.body));
+        let read = roots.iter().copied().chain(written).collect();
+        let named = out.name_the_root(read, fixed);
+        if named || out.exprs.len() != self.exprs.len() || out.defs.len() != self.defs.len() {
             crate::analysis::compute_effects(&mut out);
             crate::analysis::compute_hashes(&mut out);
         }
