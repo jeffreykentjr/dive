@@ -322,8 +322,9 @@ note gives the position of the part and its error.
 
 dive returns `unsupported` (exit 3) with diagnostic `DIVE-L0033` instead when
 no property needs the value of the part in any of these states and it finds no
-such violation, as in `(n = 9) => <>P` where `n` starts at 0, when `VIEW` or `SYMMETRY` reduces the
-graph, when the part is not a Boolean, and under `--compat=tlc`.
+such violation, as in `(n = 9) => <>P` where `n` starts at 0, when the
+part is not a Boolean, and under `--compat=tlc`. A `VIEW` or `SYMMETRY` changes none of this: dive
+checks such a property on the full state space.
 The diagnostic names the temporal property and its predicate's source span.
 The evaluator's message can identify a narrower failing expression.
 `execution.stage` is `atoms`; `capture_completed` distinguishes an exhausted
