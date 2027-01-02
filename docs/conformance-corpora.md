@@ -102,13 +102,14 @@ runs, and `crates/dive-api/tests/initial_temporal_error.rs` covers them. Run the
 
 ## Two faults, one in a temporal property
 
-`temporal-fault-order` holds five models in which a temporal property divides
-by zero and the model has a second fault
+`temporal-fault-order` holds models in which a temporal property or a fairness
+condition has no value in some state and the model has a second fault
 ([D-076](divergences.md#d-076-two-faults-one-in-a-temporal-property)). Pinned
-TLC reports the division by zero in each, with exit 255. The second fault is a
+TLC reports the evaluation error in each, with exit 255. The second fault is a
 deadlock in `FaultDeadlock`, an invariant that fails two steps later in
 `FaultInvariant`, an invariant that fails on an initial state in
-`FaultInitialInvariant`, a second temporal property in `FaultProperty`, and a
+`FaultInitialInvariant`, a second temporal property in `FaultProperty`, an
+action property beside the fairness condition of `FaultFairness`, and a
 false `ASSUME` in `FaultAssumption`, which symbolic checking refuses.
 Run the corpus with `--corpus temporal-fault-order --tier all` in both
 profiles, with `--impl dive:core`, `--impl dive:symbolic`,

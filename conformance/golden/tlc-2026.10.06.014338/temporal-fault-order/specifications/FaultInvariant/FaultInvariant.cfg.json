@@ -89,11 +89,11 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:70346e979653104ed9794654b4bcf17a10e17fc6d278ad216d16b448e1301b79",
+    "corpus_commit": "sha256:ded759093c647b74ebb086eadeb717a6e11d05f992c325ab1d1bbc2abc2681e4",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
-      "-Xmx512m",
+      "-Xmx3g",
       "-Xss8m",
       "-Duser.home=$DIVE_CACHE_DIR/home",
       "-Djava.io.tmpdir=$TMP",
@@ -122,7 +122,7 @@
     "trace_command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
-      "-Xmx512m",
+      "-Xmx3g",
       "-Xss8m",
       "-Duser.home=$DIVE_CACHE_DIR/home",
       "-Djava.io.tmpdir=$TMP",
@@ -151,10 +151,10 @@
       "json",
       "$TMP/trace.json"
     ],
-    "timeout_seconds": 60,
-    "reason": "D-076: two faults in one model, one of them a temporal property with no value in a state",
+    "timeout_seconds": 300,
+    "reason": "add a fairness condition with no value beside a violation",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-27T00:54:19Z",
-    "elapsed_ms": 404
+    "generated_at": "2027-01-02T08:31:24Z",
+    "elapsed_ms": 425
   }
 }
