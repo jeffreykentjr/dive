@@ -558,7 +558,8 @@ when `D` is a finite domain of small integers and any self-lookup in `e` is exac
 `g[n - 1]`. It builds entries in ascending order and reports a diagnostic when
 a demanded predecessor is missing or an entry is undefined. The unchanged
 LuPastry+ routing-table definition uses this form. `--compat=tlc`
-reports TLC's error instead. [Compatibility details](../tlc-differences.md#d-046-finite-function-equations-with-strict-predecessors).
+reports TLC's error instead, or refuses by name where TLC evaluates the
+expression lazily, as in the LuPastry+ models. [Compatibility details](../tlc-differences.md#d-046-finite-function-equations-with-strict-predecessors).
 
 ### Expressions without a domain
 
