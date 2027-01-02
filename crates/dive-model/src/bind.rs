@@ -113,6 +113,9 @@ pub(crate) struct Binder<'a> {
     pub(crate) implied_temporal_action_names: Vec<String>,
     /// The formulas the split of a specification or property is inside.
     pub(crate) formulas: Vec<dive_ir::ExprId>,
+    /// How many formulas the splits of the specification and the properties
+    /// have looked into.
+    pub(crate) split_formulas: usize,
     /// The instances around the property being split, as in `I!J!`.
     pub(crate) instances: String,
     pub(crate) configured_properties: Vec<Named>,
@@ -185,6 +188,7 @@ impl<'a> Binder<'a> {
             implied_temporals: Vec::new(),
             implied_temporal_action_names: Vec::new(),
             formulas: Vec::new(),
+            split_formulas: 0,
             instances: String::new(),
             configured_properties: Vec::new(),
             constraints: Vec::new(),

@@ -18,7 +18,8 @@
 //! - an operator's parameters are not bound when TLC looks into its body,
 //!   so a parameter there has level 0 unless the context binds it.
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use dive_eval::{Scope, SlotView};
@@ -48,7 +49,14 @@ struct SubstLevel {
     scope: Scope,
     outer: Substs,
     next: Substs,
+    /// The levels of the definitions read with this as the innermost
+    /// substitution.
+    known: Known,
 }
+
+/// The levels of definitions read under one list of substitutions. Under
+/// another list a definition can have another level, so each has its own.
+type Known = RefCell<HashMap<DefId, u8>>;
 
 /// The substitutions in the level context, innermost first.
 type Substs = Option<Rc<SubstLevel>>;
@@ -57,8 +65,15 @@ type Substs = Option<Rc<SubstLevel>>;
 pub(crate) struct LevelCx<'a> {
     pub(crate) t: &'a Tables,
     /// Definitions bound to `ValOne` in TLC's context (recursion guard,
-    /// `LET` definitions).
-    marks: HashSet<DefId>,
+    /// `LET` definitions), by how many are bound with it.
+    marks: HashMap<DefId, usize>,
+    /// The levels of the definitions read outside every substitution that do
+    /// not depend on the marks: a chain of definitions that each use the one
+    /// before twice has 2^n uses (#2972).
+    known: Known,
+    /// The earliest mark that the level being computed depends on; 0 when it
+    /// was cut off for its depth.
+    met: usize,
     substs: Substs,
     depth: u32,
     error: Option<dive_eval::EvalError>,
@@ -68,7 +83,9 @@ impl<'a> LevelCx<'a> {
     pub(crate) fn new(t: &'a Tables) -> Self {
         Self {
             t,
-            marks: HashSet::new(),
+            marks: HashMap::new(),
+            known: Known::default(),
+            met: usize::MAX,
             substs: None,
             depth: 0,
             error: None,
@@ -103,6 +120,7 @@ impl<'a> LevelCx<'a> {
         // overflow its stack. Treat the rest as level 0, conservatively the
         // bound TLC computes for what it cannot look into.
         if self.depth > 2_000 {
+            self.met = 0;
             return 0;
         }
         self.depth += 1;
@@ -192,7 +210,7 @@ impl<'a> LevelCx<'a> {
                         }
                     };
                     l = l.max(self.level(ir.def(d).body, &s));
-                    if self.marks.insert(d) {
+                    if self.mark(d) {
                         marked.push(d);
                     }
                 }
@@ -216,6 +234,7 @@ impl<'a> LevelCx<'a> {
                         scope: scope.clone(),
                         outer: outer.clone(),
                         next,
+                        known: Known::default(),
                     }));
                 }
                 let l = self.level(*body, scope);
@@ -290,7 +309,7 @@ impl<'a> LevelCx<'a> {
         // A `LET` definition: TLC finds its node, marked inside the `LET`
         // and otherwise looked into like any definition.
         if let Some((_, SlotKind::LetValue(d))) = info {
-            if self.marks.contains(&d) {
+            if self.marked(d) {
                 return 0;
             }
             return self.def_body_level(d, scope);
@@ -318,11 +337,52 @@ impl<'a> LevelCx<'a> {
         }
     }
 
+    /// Marks `d`; `false` when it was marked.
+    fn mark(&mut self, d: DefId) -> bool {
+        let position = self.marks.len() + 1;
+        match self.marks.entry(d) {
+            std::collections::hash_map::Entry::Occupied(_) => false,
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(position);
+                true
+            }
+        }
+    }
+
+    /// Whether `d` is marked. The answer depends on that mark.
+    fn marked(&mut self, d: DefId) -> bool {
+        let mark = self.marks.get(&d);
+        self.met = self.met.min(mark.copied().unwrap_or(usize::MAX));
+        mark.is_some()
+    }
+
     /// `c.cons(opNode, ValOne)` and the level of the body.
     fn def_body_level(&mut self, d: DefId, scope: &Scope) -> u8 {
-        if !self.marks.insert(d) {
+        if let Some(&level) = self.known().borrow().get(&d) {
+            return level;
+        }
+        if self.marked(d) {
             return 0;
         }
+        let own = self.marks.len() + 1;
+        let met = std::mem::replace(&mut self.met, usize::MAX);
+        let level = self.unmarked_body_level(d, scope);
+        // A body at the top level sees no variable of `scope`. Its own mark is
+        // there wherever it is read.
+        if self.met >= own && self.error.is_none() && self.t.ir.def(d).scope == DefScope::TopLevel {
+            self.known().borrow_mut().insert(d, level);
+        }
+        self.met = self.met.min(met);
+        level
+    }
+
+    /// The levels known under the current substitutions.
+    fn known(&self) -> &Known {
+        self.substs.as_ref().map_or(&self.known, |s| &s.known)
+    }
+
+    fn unmarked_body_level(&mut self, d: DefId, scope: &Scope) -> u8 {
+        self.mark(d);
         let s = match self.t.ev().scope_unbound(scope, d) {
             Ok(s) => s,
             Err(e) => {
@@ -549,6 +609,44 @@ mod tests {
              NotConst Some(1)\nConst Some(1)\nInit Some(1)\nNext Some(2)\n",
         ];
         assert_eq!(actual, expected);
+    }
+
+    /// A definition is read outside an instance and inside it, where its
+    /// constant stands for something else, in one computation (#2972).
+    #[test]
+    fn a_definition_has_a_level_for_each_substitution() {
+        let text = |name: &str, body: &str| {
+            let module = format!("---- MODULE {name} ----\n{body}\n====");
+            (format!("{name}.tla"), module)
+        };
+        let files = [
+            text(
+                "M",
+                "EXTENDS N\nVARIABLE x\nOv == x = 0\n\
+                 T == INSTANCE N WITH C <- <>(x = 9)\nA == INSTANCE K WITH B <- x = 1\n\
+                 Z == INSTANCE K WITH B <- []<>(x = 1)\n\
+                 RECURSIVE R(_)\nR(n) == IF n THEN R(FALSE) ELSE D\n\
+                 Q1 == D \\/ T!D\nQ2 == T!D \\/ D\nQ3 == D \\/ A!F\nQ4 == A!F \\/ D\n\
+                 Q5 == A!F \\/ T!D\nQ6 == D \\/ D\nQ7 == R(TRUE) \\/ R(TRUE)\n\
+                 Q8 == R(TRUE) \\/ T!D\nQ9 == A!F \\/ Z!F\nQA == Z!F \\/ D\nInit == x = 0\nNext == x' = x",
+            ),
+            text("N", "CONSTANT C\nE == C\nD == E \\/ E"),
+            text(
+                "K",
+                "CONSTANT B\nJ == INSTANCE N WITH C <- B\nF == J!D \\/ J!D",
+            ),
+        ];
+        let path = write_specs("substitutions", &files);
+        let of = |constant: &str| {
+            let cfg = format!("CONSTANT C {constant}\nINIT Init\nNEXT Next\n");
+            let all = levels(&path, &cfg);
+            let questions = all.lines().filter(|line| line.starts_with('Q'));
+            questions
+                .filter_map(|line| line.chars().rfind(char::is_ascii_digit))
+                .collect::<String>()
+        };
+        assert_eq!(of("= TRUE"), "3311300333");
+        assert_eq!(of("<- Ov"), "3311311333");
     }
 
     /// #1734: a chain of 30 instances over a shared extended constant binds

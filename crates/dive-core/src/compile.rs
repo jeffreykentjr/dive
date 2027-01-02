@@ -73,10 +73,10 @@ mod contexts;
 /// The largest plan the compiler builds (inlining blow-up guard).
 const MAX_NODES: usize = 4_000_000;
 
-/// How many nodes are compiled between two looks at the run's limits. A plan
-/// of fewer nodes is compiled whatever the limits are, so that what it refuses
-/// is reported.
-const NODES_PER_LOOK: usize = 1 << 17;
+/// How many expressions and nodes are compiled between two looks at the run's
+/// limits. A plan of fewer is compiled whatever the limits are, so that what
+/// it refuses is reported.
+const STEPS_PER_LOOK: u32 = 1 << 14;
 const MAX_GUARD_DEPTH: usize = 32;
 
 /// The most loop iterations one constant fold may spend. A larger
@@ -1176,6 +1176,7 @@ fn compile_once(
         primed_funs: std::collections::HashSet::new(),
         next_funs: std::collections::HashSet::new(),
         late_actions: std::collections::HashSet::new(),
+        steps: 0,
         assigning: std::collections::HashSet::new(),
         open_funs: std::collections::HashSet::new(),
         reentered_funs: std::collections::HashSet::new(),
@@ -1453,6 +1454,8 @@ struct Compiler<'a> {
     /// The lazy operands compiled functions use as actions: the function, and
     /// the operand's index among a call's arguments.
     late_actions: std::collections::HashSet<(u32, u32)>,
+    /// The steps compiled ([`Compiler::step`]).
+    steps: u32,
     /// The completed functions whose action can assign a variable
     /// (`Compiler::assigns`).
     assigning: std::collections::HashSet<u32>,
@@ -3460,15 +3463,12 @@ impl Compiler<'_> {
         self.m.heap.store().note_prints();
     }
 
-    /// Refuses a plan of [`MAX_NODES`], and looks at the run's limits once
-    /// every [`NODES_PER_LOOK`] nodes.
-    fn within_limits(&self) -> Result<(), Error> {
-        if self.code.nodes.len() >= MAX_NODES {
-            return Err(Error::unsupported(
-                "a plan larger than the M0 core's inlining limit",
-            ));
-        }
-        if (self.code.nodes.len() + 1).is_multiple_of(NODES_PER_LOOK)
+    /// Counts a step of the compilation, and looks at the run's limits once
+    /// every [`STEPS_PER_LOOK`]. A chain of definitions that each use the one
+    /// before twice has 2^n steps.
+    fn step(&mut self) -> Result<(), Error> {
+        self.steps = self.steps.wrapping_add(1);
+        if self.steps.is_multiple_of(STEPS_PER_LOOK)
             && let Some(control) = &self.h.startup_control
             && !control.proceed()
         {
@@ -3478,7 +3478,12 @@ impl Compiler<'_> {
     }
 
     fn push(&mut self, n: Node) -> Result<P, Error> {
-        self.within_limits()?;
+        if self.code.nodes.len() >= MAX_NODES {
+            return Err(Error::unsupported(
+                "a plan larger than the M0 core's inlining limit",
+            ));
+        }
+        self.step()?;
         let info = self.info_of(&n);
         if !self.m.heap.store().lazy_sets() && self.builds_lazy_set(&n) {
             self.m.heap.store().note_lazy_sets();
@@ -3611,6 +3616,25 @@ impl Compiler<'_> {
         }
     }
 
+    /// Whether the node `id` is an operation on constants alone, which reads
+    /// no slot of the frame. A plan of many small actions has as many slots,
+    /// and clearing them for each fold takes the square of that (#2972).
+    fn of_constants(&self, id: P) -> bool {
+        let constant = |p: &P| matches!(self.code.nodes.get(*p as usize), Some(Node::Const(_)));
+        match self.code.nodes.get(id as usize) {
+            Some(
+                Node::Arith(_, a, b)
+                | Node::Cmp(_, a, b)
+                | Node::Range(a, b)
+                | Node::Eq(a, b)
+                | Node::Neq(a, b),
+            ) => constant(a) && constant(b),
+            Some(Node::Neg(a) | Node::Not(a)) => constant(a),
+            Some(Node::SetEnum(items) | Node::Tuple(items)) => items.iter().all(constant),
+            _ => false,
+        }
+    }
+
     /// Folds a closed node to a constant, within [`FOLD_FUEL`] and what is
     /// left of [`FOLD_BUDGET`]. A fold that fails or runs out of fuel leaves
     /// the node alone: its error, if any, surfaces where TLC raises it.
@@ -3623,7 +3647,12 @@ impl Compiler<'_> {
         let fuel = FOLD_FUEL.min(left);
         let started = std::time::Instant::now();
         self.m.set_fuel(fuel);
-        let old = self.m.enter(self.next_slot + 1);
+        let slots = if self.of_constants(id) {
+            0
+        } else {
+            self.next_slot + 1
+        };
+        let old = self.m.enter(slots);
         let r = self.m.eval(&self.code, id);
         self.m.leave(old);
         let spent = fuel - self.m.fuel;
@@ -3916,12 +3945,12 @@ impl Compiler<'_> {
             let action = self.g(a, env)?;
             if let Some(sub) = sub {
                 let (same, free, plain) = self.changed_test(sub, env)?;
-                Ok(self.gpush(GNode::StepAngle {
+                self.gpush(GNode::StepAngle {
                     action,
                     same,
                     free,
                     plain,
-                }))
+                })
             } else {
                 Ok(action)
             }
@@ -4356,14 +4385,15 @@ impl Compiler<'_> {
         self.push(Node::Const(h))
     }
 
-    fn gpush(&mut self, g: GNode) -> G {
-        #[allow(clippy::cast_possible_truncation, reason = "bounded by MAX_NODES")]
-        let id = self.code.gnodes.len() as G;
+    fn gpush(&mut self, g: GNode) -> Result<G, Error> {
+        self.step()?;
+        let id = G::try_from(self.code.gnodes.len())
+            .map_err(|_| Error::unsupported("a plan of more than 2^32 action nodes"))?;
         if let Some(map) = &mut self.code.source_map {
             map.generators.push(self.debug_current);
         }
         self.code.gnodes.push(g);
-        id
+        Ok(id)
     }
 
     fn string(&mut self, s: &str) -> Result<Handle, Error> {
@@ -4743,7 +4773,7 @@ impl Compiler<'_> {
             let p = self.p(r.expr, env, Mode::Plain)?;
             items.push((g, p));
         }
-        let g = self.gpush(GNode::Conj(items.into()));
+        let g = self.gpush(GNode::Conj(items.into()))?;
         Ok(Action {
             name: first.name.clone(),
             g,
@@ -5101,6 +5131,7 @@ impl Compiler<'_> {
         env: usize,
         out: &mut Vec<(ExprId, usize)>,
     ) -> Result<(), Error> {
+        self.step()?;
         if let Some(d) = self.replacement(e) {
             let body = self.ir.def(d).body;
             let inner = self.new_env(d, None);
@@ -5172,6 +5203,7 @@ impl Compiler<'_> {
     }
 
     fn p(&mut self, e: ExprId, env: usize, mode: Mode) -> Result<P, Error> {
+        self.step()?;
         let Some(levels) = &mut self.levels else {
             return self.expand(env, |c| c.p_mapped(e, env, mode));
         };
@@ -6268,7 +6300,7 @@ impl Compiler<'_> {
                     self.late_actions.insert((fun, arg));
                     // The operand can have several successors.
                     self.branch();
-                    return Ok(self.gpush(GNode::LateAction { arg, value }));
+                    return self.gpush(GNode::LateAction { arg, value });
                 }
                 self.guard(value)
             }
@@ -7258,10 +7290,10 @@ impl Compiler<'_> {
         if reset.is_empty() {
             Ok(g)
         } else {
-            Ok(self.gpush(GNode::Scope {
+            self.gpush(GNode::Scope {
                 reset: reset.into(),
                 body: g,
-            }))
+            })
         }
     }
 
@@ -7858,7 +7890,7 @@ impl Compiler<'_> {
         }
         // It can have several successors.
         self.branch();
-        Ok(self.gpush(GNode::Call(call)))
+        self.gpush(GNode::Call(call))
     }
 
     /// Whether the action `g` of `fun` can assign a variable. A call of a
@@ -8714,7 +8746,7 @@ impl Compiler<'_> {
     fn guard(&mut self, p: P) -> Result<G, Error> {
         let name = format!("{} guard", self.role_name);
         let p = self.site(name, p)?.unwrap_or(p);
-        Ok(self.gpush(GNode::Guard(p)))
+        self.gpush(GNode::Guard(p))
     }
 
     fn guard_expr(&mut self, e: ExprId, env: usize) -> Result<G, Error> {
@@ -8756,7 +8788,7 @@ impl Compiler<'_> {
             Expr::Cdot(a, b) => {
                 self.branch();
                 let (first, then, _) = self.composition_parts(*a, *b, env)?;
-                Ok(self.composition_gen(first, then))
+                self.composition_gen(first, then)
             }
             Expr::Builtin {
                 op: BuiltinOp::Cdot,
@@ -8764,7 +8796,7 @@ impl Compiler<'_> {
             } if args.len() == 2 => {
                 self.branch();
                 let (first, then, _) = self.composition_parts(args[0], args[1], env)?;
-                Ok(self.composition_gen(first, then))
+                self.composition_gen(first, then)
             }
             Expr::Junction { kind, items, .. } => match kind {
                 JunctionKind::And => {
@@ -8774,7 +8806,7 @@ impl Compiler<'_> {
                         let p = self.twin(i, env)?;
                         out.push((g, p));
                     }
-                    Ok(self.gpush(GNode::Conj(out.into())))
+                    self.gpush(GNode::Conj(out.into()))
                 }
                 JunctionKind::Or => {
                     let mut out = Vec::with_capacity(items.len());
@@ -8784,7 +8816,7 @@ impl Compiler<'_> {
                     // TLC evaluates the conjuncts after a disjunction once
                     // per disjunct.
                     self.branch();
-                    Ok(self.gpush(GNode::Disj(out.into())))
+                    self.gpush(GNode::Disj(out.into()))
                 }
             },
             Expr::Quant {
@@ -8809,7 +8841,7 @@ impl Compiler<'_> {
                 if exists {
                     self.eligible_subset(&mut binds, bp)?;
                 }
-                Ok(self.gpush(if exists {
+                self.gpush(if exists {
                     GNode::Exists {
                         binds,
                         body: bg,
@@ -8821,17 +8853,17 @@ impl Compiler<'_> {
                         body: bg,
                         body_p: bp,
                     }
-                }))
+                })
             }
             Expr::If { cond, then, other } => {
                 let c = self.p(*cond, env, Mode::Plain)?;
                 let t = self.g(*then, env)?;
                 let o = self.g(*other, env)?;
-                Ok(self.gpush(GNode::If {
+                self.gpush(GNode::If {
                     cond: c,
                     then: t,
                     other: o,
-                }))
+                })
             }
             Expr::Case { arms, other } => {
                 let mut out = Vec::with_capacity(arms.len());
@@ -8844,15 +8876,15 @@ impl Compiler<'_> {
                     Some(o) => Some(self.g(*o, env)?),
                     None => None,
                 };
-                Ok(self.gpush(GNode::Case {
+                self.gpush(GNode::Case {
                     arms: out.into(),
                     other: o,
-                }))
+                })
             }
             Expr::Implies(a, b) => {
                 let l = self.p(*a, env, Mode::Plain)?;
                 let r = self.g(*b, env)?;
-                Ok(self.gpush(GNode::Implies { lhs: l, rhs: r }))
+                self.gpush(GNode::Implies { lhs: l, rhs: r })
             }
             Expr::Builtin {
                 op: BuiltinOp::Eq,
@@ -8873,7 +8905,7 @@ impl Compiler<'_> {
                     } else {
                         rhs
                     };
-                    return Ok(self.gpush(GNode::Assign { var, rhs }));
+                    return self.gpush(GNode::Assign { var, rhs });
                 }
                 if let Some(arg) = self.late_target(args[0], env)? {
                     let rhs = self.p(args[1], env, Mode::Plain)?;
@@ -8898,9 +8930,9 @@ impl Compiler<'_> {
                     self.twin -= 1;
                     self.branch();
                     if let Some(raw) = raw? {
-                        return Ok(self.gpush(GNode::AssignInRaw { var, set, raw }));
+                        return self.gpush(GNode::AssignInRaw { var, set, raw });
                     }
-                    return Ok(self.gpush(GNode::AssignIn { var, set }));
+                    return self.gpush(GNode::AssignIn { var, set });
                 }
                 if let Some(arg) = self.late_target(args[0], env)? {
                     let set = self.p(args[1], env, Mode::Plain)?;
@@ -8919,7 +8951,7 @@ impl Compiler<'_> {
                     let base = self.p(args[1], env, Mode::Plain)?;
                     let set = self.push(Node::Powerset(base))?;
                     self.branch();
-                    return Ok(self.gpush(GNode::AssignIn { var, set }));
+                    return self.gpush(GNode::AssignIn { var, set });
                 }
                 if let Some(arg) = self.late_target(args[0], env)? {
                     let base = self.p(args[1], env, Mode::Plain)?;
@@ -8937,7 +8969,7 @@ impl Compiler<'_> {
                 }
                 let mut items = Vec::new();
                 self.unchanged_items(args[0], env, &mut items)?;
-                Ok(self.gpush(GNode::Unchanged(items.into())))
+                self.gpush(GNode::Unchanged(items.into()))
             }
             Expr::Unchanged(a) => {
                 if self.init_mode {
@@ -8945,7 +8977,7 @@ impl Compiler<'_> {
                 }
                 let mut items = Vec::new();
                 self.unchanged_items(*a, env, &mut items)?;
-                Ok(self.gpush(GNode::Unchanged(items.into())))
+                self.gpush(GNode::Unchanged(items.into()))
             }
             Expr::StepBox { action, sub } => {
                 if self.init_mode {
@@ -8956,10 +8988,10 @@ impl Compiler<'_> {
                 self.unchanged_items(*sub, env, &mut items)?;
                 // `[A]_v` is `A \/ UNCHANGED v`.
                 self.branch();
-                Ok(self.gpush(GNode::StepBox {
+                self.gpush(GNode::StepBox {
                     action: a,
                     vars: items.into(),
-                }))
+                })
             }
             Expr::StepAngle { action, sub } => {
                 if self.init_mode {
@@ -8968,12 +9000,12 @@ impl Compiler<'_> {
                 let (action, sub) = (*action, *sub);
                 let a = self.g(action, env)?;
                 let (same, free, plain) = self.changed_test(sub, env)?;
-                Ok(self.gpush(GNode::StepAngle {
+                self.gpush(GNode::StepAngle {
                     action: a,
                     same,
                     free,
                     plain,
-                }))
+                })
             }
             Expr::FcnApply { fcn, arg } => {
                 let (fcn, arg) = (*fcn, *arg);
@@ -9015,11 +9047,11 @@ impl Compiler<'_> {
                 })();
                 self.unbind_bounds(saved);
                 let (a, b) = r?;
-                Ok(self.gpush(GNode::FcnAction {
+                self.gpush(GNode::FcnAction {
                     binds: binds.into(),
                     arg: a,
                     body: b,
-                }))
+                })
             }
             Expr::RecordSelect { .. } => match self.held_action(e, env)? {
                 Some(g) => Ok(g),
@@ -9032,10 +9064,10 @@ impl Compiler<'_> {
                 if reset.is_empty() {
                     Ok(g)
                 } else {
-                    Ok(self.gpush(GNode::Scope {
+                    self.gpush(GNode::Scope {
                         reset: reset.into(),
                         body: g,
-                    }))
+                    })
                 }
             }
             Expr::Selected(a) | Expr::Label { body: a, .. } => self.g(*a, env),
@@ -9046,10 +9078,10 @@ impl Compiler<'_> {
                 if reset.is_empty() {
                     Ok(g)
                 } else {
-                    Ok(self.gpush(GNode::Scope {
+                    self.gpush(GNode::Scope {
                         reset: reset.into(),
                         body: g,
-                    }))
+                    })
                 }
             }
             // A substituted name used as an action is enumerated by name
@@ -9202,14 +9234,16 @@ impl Compiler<'_> {
     ) -> Result<G, Error> {
         #[allow(clippy::cast_possible_truncation, reason = "at most 64 variables")]
         let vars = self.ir.vars().len() as u16;
-        let arms: Vec<G> = (0..vars).map(|var| self.gpush(assign(var))).collect();
+        let arms = (0..vars)
+            .map(|var| self.gpush(assign(var)))
+            .collect::<Result<Vec<G>, Error>>()?;
         let other = self.guard_expr(e, env)?;
         self.branch();
-        Ok(self.gpush(GNode::LateTarget {
+        self.gpush(GNode::LateTarget {
             arg,
             arms: arms.into(),
             other,
-        }))
+        })
     }
 
     /// The variable an assignment's left side names (TLC's `getPrimedVar`,

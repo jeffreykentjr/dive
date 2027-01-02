@@ -55,7 +55,7 @@ impl Compiler<'_> {
             Some(GNode::StepAngle { action, .. }) => *action,
             _ => g,
         };
-        let Some((prefix, reads)) = self.leading_source(action, 0) else {
+        let Some((prefix, reads)) = self.leading_source(action, 0)? else {
             return Ok(None);
         };
         let predicate = self.push(Node::Enabled {
@@ -66,14 +66,19 @@ impl Compiler<'_> {
         Ok(Some((predicate, reads)))
     }
 
-    fn leading_source(&mut self, g: G, depth: usize) -> Option<(G, u64)> {
+    fn leading_source(&mut self, g: G, depth: usize) -> Result<Option<(G, u64)>, super::Error> {
         if depth >= super::MAX_GUARD_DEPTH {
-            return None;
+            return Ok(None);
         }
-        match self.code.gnodes.get(g as usize)?.clone() {
+        let Some(node) = self.code.gnodes.get(g as usize).cloned() else {
+            return Ok(None);
+        };
+        Ok(match node {
             GNode::Scope { body, reset } => {
-                let (body, reads) = self.leading_source(body, depth + 1)?;
-                Some((self.gpush(GNode::Scope { body, reset }), reads))
+                let Some((body, reads)) = self.leading_source(body, depth + 1)? else {
+                    return Ok(None);
+                };
+                Some((self.gpush(GNode::Scope { body, reset })?, reads))
             }
             GNode::Conj(items) => {
                 let mut reads = 0;
@@ -91,12 +96,12 @@ impl Compiler<'_> {
                     count += 1;
                 }
                 if count == 0 || count == items.len() {
-                    return None;
+                    return Ok(None);
                 }
-                Some((self.gpush(GNode::Conj(items[..count].into())), reads))
+                Some((self.gpush(GNode::Conj(items[..count].into()))?, reads))
             }
             _ => None,
-        }
+        })
     }
 
     /// A generator may have different instructions from its boolean form.

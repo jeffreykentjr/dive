@@ -30,6 +30,13 @@ enum Found {
 /// The most times a specification or property is split inside one formula.
 const MAX_SELF_SPLITS: usize = 64;
 
+/// The most formulas the splits of a specification and its properties look
+/// into. A chain of conjunctions that each use the one before twice has 2^n.
+const MAX_SPLIT_FORMULAS: usize = 1 << 22;
+
+/// The run's limits are looked at once in this many of them.
+const FORMULAS_PER_LOOK: usize = 1 << 8;
+
 impl Binder<'_> {
     /// `SpecProcessor.processConfig`.
     #[allow(clippy::too_many_lines, reason = "TLC's sequence, step by step")]
@@ -544,6 +551,18 @@ impl Binder<'_> {
                 "a specification or property that uses itself without end",
             )
             .into());
+        }
+        if self.split_formulas >= MAX_SPLIT_FORMULAS {
+            return Err(BindError::unsupported(
+                "a specification or property of more than 2^22 parts, counting each use of a definition",
+            )
+            .into());
+        }
+        self.split_formulas += 1;
+        if self.split_formulas.is_multiple_of(FORMULAS_PER_LOOK)
+            && let Err(error) = self.ev().poll_host_control()
+        {
+            return Err(self.eval_error(error, |e| BindError::evaluation(&e, e.to_string())));
         }
         self.formulas.push(e);
         Ok(())

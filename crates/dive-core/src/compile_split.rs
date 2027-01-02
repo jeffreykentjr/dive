@@ -221,7 +221,7 @@ impl Compiler<'_> {
                 self.guard(body)?;
             } else {
                 shift_children(&mut node, offset);
-                self.gpush(node);
+                self.gpush(node)?;
             }
         }
         Ok(Action {
