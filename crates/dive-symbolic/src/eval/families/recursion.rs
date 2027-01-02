@@ -17,13 +17,15 @@
 //! A function used as a value, compared or assigned, is built at every
 //! member of its domain.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 
-use dive_ir::{Bound, BuiltinOp, DefId, DefScope, Effects, Expr, ExprId, Ir, Slot};
+use dive_ir::{Bound, BuiltinOp, DefId, DefScope, Effects, Expr, ExprId, OpRef, Slot, StdOp};
 
 use crate::bdd::Bdd;
-use crate::branches::legal_codes;
+use crate::branches::{legal_codes, legal_steps};
 use crate::error::Error;
+use crate::eval::comprehension::Checkpoint;
 use crate::eval::{self, core, records};
 use crate::model::{Assigned, CallKey, Cx, Env, FunctionCall, Lazy, Unrolling};
 use crate::ops;
@@ -387,23 +389,128 @@ fn unrolled(
     let value = if cx.manager.is_true(present) {
         eval::eval(cx, *body, env, assigned)
     } else if nowhere(cx, present)? {
-        // TLC reads no body here: any value of the body's kind will do.
-        if holds_or_not(cx.ir, *body)? {
-            core::boolean(cx, false)
-        } else {
-            Ok(Atom::default().into())
-        }
+        shown(cx, *body)?.value(cx, false)
     } else {
         ops::narrowed(cx, present, |cx| eval::eval(cx, *body, env, assigned))
     };
     core::named_recursion(cx, env, value)
 }
 
-/// Whether `body`, or an arm it chooses, is a Boolean by its form.
-fn holds_or_not(ir: &Ir, body: ExprId) -> Result<bool, Error> {
+/// Reads a call of the `RECURSIVE` operator `def` with `reading`, unless it is
+/// in a context no legal state satisfies, nor a legal step inside `e'`. TLC
+/// reads no body there, so any value of the body's kind will do. An argument
+/// may have no value there, or fail to give one, as `Tail(<<>>)`, and then no
+/// comparison with it would end the recursion.
+///
+/// Where every arm is a Boolean by its form, or every arm a scalar, the call
+/// has such a value at once. Else the call is read all the same: a lookup that
+/// returns a record or `FALSE` has arms of two kinds, and only the reading
+/// tells which of them its use expects. When that is refused, its value is one
+/// of a kind that an arm shows, and else one with no scalar alternatives. Only
+/// the outermost of the nested calls is given a value after a refusal, so that
+/// none descends twice.
+///
+/// # Errors
+///
+/// A stop, and those of `reading` in any other context.
+pub(crate) fn called(
+    cx: &mut Cx<'_>,
+    def: DefId,
+    reading: impl FnOnce(&mut Cx<'_>) -> Result<Value, Error>,
+) -> Result<Value, Error> {
+    let definition = cx.ir.def(def);
+    if !definition.recursive || !unread(cx)? {
+        return reading(cx);
+    }
+    let shown = shown(cx, definition.body)?;
+    if shown.alike() {
+        return shown.value(cx, false);
+    }
+    if cx.model.reading_unread {
+        return reading(cx);
+    }
+    let before = Checkpoint::new(cx);
+    cx.model.reading_unread = true;
+    let value = reading(cx);
+    cx.model.reading_unread = false;
+    if !matches!(value, Err(Error::Refusal(_))) {
+        return value;
+    }
+    before.rewind(cx);
+    shown.value(cx, true)
+}
+
+/// Whether no legal state satisfies the context, nor a legal step inside `e'`.
+fn unread(cx: &mut Cx<'_>) -> Result<bool, Error> {
+    let Some(context) = cx.context.clone() else {
+        return Ok(false);
+    };
+    let legal = legal_codes(cx)?;
+    let mut live = cx.manager.and(&context, &legal)?;
+    if cx.model.priming && !cx.manager.is_false(&live) {
+        let steps = legal_steps(cx)?;
+        live = cx.manager.and(&live, &steps)?;
+    }
+    Ok(cx.manager.is_false(&live))
+}
+
+/// What an arm of a body shows of its kind by its form.
+#[derive(Clone, Copy)]
+enum Kind {
+    Boolean,
+    Scalar,
+    /// `{}` or `<<>>`.
+    Empty(ExprId),
+    /// An expression that builds a set.
+    Set,
+    Hidden,
+}
+
+/// The kinds of the arms of a body.
+struct Shown(Vec<Kind>);
+
+impl Shown {
+    /// Whether all arms are Booleans, or all are scalars.
+    fn alike(&self) -> bool {
+        let Self(kinds) = self;
+        !kinds.is_empty()
+            && (kinds.iter().all(|kind| matches!(kind, Kind::Boolean))
+                || kinds.iter().all(|kind| matches!(kind, Kind::Scalar)))
+    }
+
+    /// A value of one of the kinds, for where TLC reads none. A set with
+    /// members has members of some kind too, so that an arm that builds one
+    /// gives the empty set only with `sets`.
+    fn value(&self, cx: &mut Cx<'_>, sets: bool) -> Result<Value, Error> {
+        let Self(kinds) = self;
+        let (env, assigned) = (Env::default(), Assigned::default());
+        if kinds.iter().any(|kind| matches!(kind, Kind::Boolean)) {
+            return core::boolean(cx, false);
+        }
+        if kinds.iter().any(|kind| matches!(kind, Kind::Scalar)) {
+            return Ok(Atom::default().into());
+        }
+        let empty = kinds.iter().find_map(|kind| match kind {
+            Kind::Empty(expr) => Some(*expr),
+            _ => None,
+        });
+        if let Some(expr) = empty {
+            return eval::eval(cx, expr, &env, &assigned);
+        }
+        if sets && kinds.iter().any(|kind| matches!(kind, Kind::Set)) {
+            return core::set_enum(cx, &[], &env, &assigned);
+        }
+        Ok(Atom::default().into())
+    }
+}
+
+/// The kinds of the arms of `body`, and of the operators that an arm calls.
+fn shown(cx: &Cx<'_>, body: ExprId) -> Result<Shown, Error> {
     let mut left = vec![body];
+    let mut kinds = Vec::new();
+    let mut entered = HashSet::<DefId>::new();
     while let Some(expr) = left.pop() {
-        match &eval::node(ir, expr)?.expr {
+        match &eval::node(cx.ir, expr)?.expr {
             Expr::Bool(_)
             | Expr::Junction { .. }
             | Expr::Not(_)
@@ -418,16 +525,83 @@ fn holds_or_not(ir: &Ir, body: ExprId) -> Result<bool, Error> {
                     | BuiltinOp::NotIn
                     | BuiltinOp::Subseteq,
                 ..
-            } => return Ok(true),
+            }
+            | Expr::Apply {
+                callee:
+                    OpRef::Std(
+                        StdOp::NaturalsLt
+                        | StdOp::NaturalsLeq
+                        | StdOp::NaturalsGt
+                        | StdOp::NaturalsGeq
+                        | StdOp::IntegersLt
+                        | StdOp::IntegersLeq
+                        | StdOp::IntegersGt
+                        | StdOp::IntegersGeq,
+                    ),
+                ..
+            } => kinds.push(Kind::Boolean),
+            Expr::Num(_)
+            | Expr::Str(_)
+            | Expr::Apply {
+                callee:
+                    OpRef::Std(
+                        StdOp::NaturalsPlus
+                        | StdOp::NaturalsMinus
+                        | StdOp::NaturalsTimes
+                        | StdOp::NaturalsDiv
+                        | StdOp::NaturalsMod
+                        | StdOp::IntegersPlus
+                        | StdOp::IntegersMinus
+                        | StdOp::IntegersNeg
+                        | StdOp::IntegersTimes
+                        | StdOp::IntegersDiv
+                        | StdOp::IntegersMod
+                        | StdOp::SequencesLen
+                        | StdOp::FiniteSetsCardinality,
+                    ),
+                ..
+            } => kinds.push(Kind::Scalar),
+            Expr::SetEnum(items) | Expr::Tuple(items) if items.is_empty() => {
+                kinds.push(Kind::Empty(expr));
+            }
+            Expr::SetEnum(_)
+            | Expr::SetFilter { .. }
+            | Expr::SetMap { .. }
+            | Expr::Builtin {
+                op:
+                    BuiltinOp::Cup
+                    | BuiltinOp::Cap
+                    | BuiltinOp::SetMinus
+                    | BuiltinOp::BigUnion
+                    | BuiltinOp::PowerSet,
+                ..
+            }
+            | Expr::Apply {
+                callee: OpRef::Std(StdOp::NaturalsDotDot | StdOp::IntegersDotDot),
+                ..
+            } => kinds.push(Kind::Set),
+            // A configured value replaces the definition.
+            Expr::Apply {
+                callee: OpRef::Def(def),
+                ..
+            }
+            | Expr::Def(def)
+                if !cx.model.overrides.contains_key(def) =>
+            {
+                // The arms of an operator entered before are counted.
+                if entered.insert(*def) {
+                    left.push(cx.ir.def(*def).body);
+                }
+            }
             Expr::If { then, other, .. } => left.extend([*then, *other]),
             Expr::Case { arms, other } => {
                 left.extend(arms.iter().map(|arm| arm.value).chain(*other));
             }
             Expr::Let { body, .. } | Expr::Label { body, .. } => left.push(*body),
-            _ => {}
+            _ => kinds.push(Kind::Hidden),
         }
     }
-    Ok(false)
+    Ok(Shown(kinds))
 }
 
 /// Whether `condition` holds in no legal state of the context.

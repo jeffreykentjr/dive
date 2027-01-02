@@ -43,7 +43,7 @@ use dive_ir::{
 use num_bigint::BigInt;
 
 use crate::bdd::Bdd;
-use crate::branches::legal_codes;
+use crate::branches::{legal_codes, legal_steps, reads_next};
 use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
@@ -639,9 +639,11 @@ pub fn apply(
             .collect::<Result<Vec<_>, _>>()?;
         return super::numeric::numeric(cx, StdOp::BitsAnd, &values);
     }
-    let (body, frame) = call_frame(cx, bound, args, env, assigned, through)?;
-    let value = eval::eval(cx, body, &frame, assigned);
-    named_recursion(cx, &frame, value)
+    recursion::called(cx, bound.def, |cx| {
+        let (body, frame) = call_frame(cx, bound, args, env, assigned, through)?;
+        let value = eval::eval(cx, body, &frame, assigned);
+        named_recursion(cx, &frame, value)
+    })
 }
 
 /// `result` of reading the body of `frame`'s operator, with a nesting refusal
@@ -2560,27 +2562,47 @@ pub fn equiv(
     Ok(Value::Bool(cx.manager.equiv(&left, &right)?))
 }
 
-/// Inside a `RECURSIVE` operator, the value `condition` has wherever the
-/// evaluation context holds, if it has one. The branch it rules out is not
-/// read, so a recursion over a finite set ends once the context leaves no
-/// member.
+/// Inside a `RECURSIVE` operator, the value `condition` has in every state or
+/// step a search can reach where the evaluation context holds, if it has one. The
+/// branch it rules out is not read, so a recursion over a finite set ends once
+/// the context leaves no member, and one over a sequence where only a padding
+/// code would go on.
 ///
 /// # Errors
 ///
 /// A stop.
 pub(crate) fn decided(cx: &mut Cx<'_>, env: &Env, condition: &Bdd) -> Result<Option<bool>, Error> {
-    let Some(context) = cx.context.clone().filter(|_| env.unrolling.is_some()) else {
+    if env.unrolling.is_none() {
         return Ok(None);
-    };
+    }
     // No search reaches a padding code, and no member stands for one.
-    let legal = legal_codes(cx)?;
-    let context = cx.manager.and(&context, &legal)?;
-    let holds = cx.manager.and(&context, condition)?;
+    if let Some(context) = cx.context.clone() {
+        let legal = legal_codes(cx)?;
+        let context = cx.manager.and(&context, &legal)?;
+        let value = settled(cx, &context, condition)?;
+        if value.is_some() || !reads_next(cx, &[&context, condition])? {
+            return Ok(value);
+        }
+    } else if !reads_next(cx, &[condition])? {
+        return Ok(None);
+    }
+    // Nor does one reach a padding code of the successor.
+    let legal = legal_steps(cx)?;
+    let context = match cx.context.clone() {
+        Some(context) => cx.manager.and(&context, &legal)?,
+        None => legal,
+    };
+    settled(cx, &context, condition)
+}
+
+/// The value `condition` has wherever `context` holds, if it has one.
+fn settled(cx: &mut Cx<'_>, context: &Bdd, condition: &Bdd) -> Result<Option<bool>, Error> {
+    let holds = cx.manager.and(context, condition)?;
     if cx.manager.is_false(&holds) {
         return Ok(Some(false));
     }
     let not = cx.manager.not(condition)?;
-    let fails = cx.manager.and(&context, &not)?;
+    let fails = cx.manager.and(context, &not)?;
     Ok(cx.manager.is_false(&fails).then_some(true))
 }
 

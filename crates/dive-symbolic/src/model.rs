@@ -643,6 +643,17 @@ pub(crate) enum Reading {
     ByMode,
 }
 
+/// The codes of a layout that stand for a value.
+#[derive(Clone, Debug)]
+pub(crate) struct Legal {
+    /// The fields these are the codes of.
+    pub fields: Vec<(Vec<Bit>, usize)>,
+    /// The states in which every field takes such a code.
+    pub states: Bdd,
+    /// The steps between two of them, once read.
+    pub steps: Option<Bdd>,
+}
+
 /// One bound model: the fields of the Python engine's `SourceModel`.
 #[derive(Clone, Debug)]
 #[allow(
@@ -659,6 +670,9 @@ pub struct Model {
     pub groups: Vec<i64>,
     /// Every layout field.
     pub layout: OrderedMap<Path, Leaf>,
+    /// The legal codes of the layout, once read
+    /// ([`crate::branches::legal_codes`]).
+    pub(crate) legal: Option<Legal>,
     /// The value of each declared constant
     /// ([`dialect::constant`](crate::dialect::constant)). `None` is a
     /// constant an orbit proof leaves unassigned.
@@ -719,6 +733,9 @@ pub struct Model {
     /// Whether the reading in progress is repeated another way when it meets
     /// a partial operator ([`crate::eval::comprehension::Checkpoint`]).
     pub(crate) repeatable: bool,
+    /// Whether a recursive call that no state reads is being read for its kind
+    /// ([`crate::eval::families::recursion`]).
+    pub(crate) reading_unread: bool,
     /// How many reads of the current state have been made, directly or by a
     /// stale binding ([`Env::is_stale`]): a binding whose reading moved it
     /// holds a current-state value.
@@ -886,6 +903,7 @@ impl Model {
             width: 0,
             groups: Vec::new(),
             layout: OrderedMap::new(),
+            legal: None,
             constants: Vec::new(),
             overrides: OrderedMap::new(),
             constant_defs: HashMap::new(),
@@ -906,6 +924,7 @@ impl Model {
             primes_bindings,
             reading_ahead: false,
             repeatable: false,
+            reading_unread: false,
             stale_reads: 0,
             updates: 0,
             choose_guard: None,
