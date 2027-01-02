@@ -401,9 +401,15 @@ the input order of equal elements.
 
 When a set is provably empty, the symbolic strategies can apply
 `SetToSeqs` to get `{<<>>}`, the set containing the one ordering
-of the empty set. `SetToBag` and `BagUnion` each give the empty function
-`<<>>`. These operations may be refused if the set can have a member.
+of the empty set, and `BagUnion` to get the empty function `<<>>`. These
+operations may be refused if the set can have a member.
 The expression producing the set must still be defined.
+
+`SetToBag(S)` is the function `[x \in S |-> 1]` for any finite set `S`, also
+one that depends on the state, and `EmptyBag` is the empty function. A
+variable can hold bags, as in `net = [n \in Node |-> EmptyBag]`, and a step
+can add and remove elements. The other operators of `Bags` are refused by
+name.
 
 Supported state values are integers, strings, model values, records and
 tuples over them, subsets and functions with a fixed finite domain. A record

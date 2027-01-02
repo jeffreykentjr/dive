@@ -1282,6 +1282,23 @@ pub fn fcn_cons(
     with_domain(cx, out, &conditional)
 }
 
+/// `[x \in S |-> 1]`, which is `SetToBag(S)`, for the members of `S`.
+pub(super) fn ones(cx: &mut Cx<'_>, set: &Members) -> Result<Value, Error> {
+    let one: Value = Atom::from_iter([(Key::Int(1), cx.manager.constant(true))]).into();
+    let mut out = OrderedMap::new();
+    let mut conditional = OrderedMap::new();
+    for (key, guard) in super::records::without_spares(cx, set)?.items.iter() {
+        if cx.manager.is_false(guard) {
+            continue;
+        }
+        if !cx.manager.is_true(guard) && !always_bound(cx, key, guard)? {
+            conditional.insert(key.clone(), guard.clone());
+        }
+        out.insert(key.clone(), one.clone());
+    }
+    with_domain(cx, out, &conditional)
+}
+
 /// The function with the entries `out`, each there where `conditional` says,
 /// and always when it says nothing.
 fn with_domain(
