@@ -75,6 +75,10 @@ pub struct Binder<'a> {
     pub multiple: bool,
     /// The domains, when the caller has already evaluated them.
     pub known_domains: Option<&'a [Value]>,
+    /// Whether the caller reads a member from the extended environment and not
+    /// from its key, so that a set of functions without keys can be bound. The
+    /// key such a member is emitted with gives its place among the others.
+    pub by_value: bool,
 }
 
 /// The hooks a model kind overrides. Every default defers to the base body.

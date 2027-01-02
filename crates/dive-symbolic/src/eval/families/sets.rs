@@ -63,6 +63,7 @@ fn union(cx: &mut Cx<'_>, operand: ExprId, env: &Env, assigned: &Assigned) -> Re
                 bounds,
                 multiple: true,
                 known_domains: None,
+                by_value: true,
             };
             dialect::bindings(cx, &binder, env, assigned, &mut |cx, _, active, scope| {
                 if cx.manager.is_false(&active) {

@@ -332,6 +332,10 @@ pub fn set_filter(
         None => domain,
     };
     let domain = core::binder_domain(cx, domain)?;
+    if let Some(functions) = super::functions::filtered(cx, (bound, &domain), pred, env, assigned)?
+    {
+        return Ok(functions);
+    }
     filtered(cx, bound, domain, pred, env, assigned)
 }
 
@@ -354,6 +358,7 @@ fn filtered(
         bounds: std::slice::from_ref(bound),
         multiple: false,
         known_domains: Some(&known),
+        by_value: false,
     };
     let mut items = OrderedMap::new();
     dialect::bindings(
@@ -593,6 +598,7 @@ pub fn set_map(
         bounds,
         multiple: true,
         known_domains: None,
+        by_value: true,
     };
     let mut items: OrderedMap<Key, Bdd> = OrderedMap::new();
     dialect::bindings(

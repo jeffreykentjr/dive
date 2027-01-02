@@ -446,6 +446,7 @@ fn layout_within(cx: &mut Cx<'_>, value: &Value, within: Option<&Bdd>) -> Result
             ))
         }
         Value::FunctionSpace(_)
+        | Value::Functions(_)
         | Value::PowerSet(_)
         | Value::RecordSpace(_)
         | Value::SparseSpace(_)

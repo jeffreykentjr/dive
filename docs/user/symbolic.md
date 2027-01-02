@@ -654,10 +654,14 @@ decided for integers and untyped model values without enumerating `Nat` or
 `Int` (`NULL \in Int` is FALSE, as in TLC), and so are `UNION {S}` of such a set,
 nested function sets such as `[S -> [T -> Nat]]` and filters such as
 `{n \in Nat : n > 0}`, whose predicate is read only for the values in its
-source set. The symbolic strategies can compare two function sets with
-`=` or `#` when their domains and ranges are finite member sets that
-are always nonempty. They compare the domains and ranges directly,
-without listing the functions.
+source set. `\E f \in [S -> T]`, `\A`, `CHOOSE` and a set map over the functions
+of `[S -> T]` list them one by one, for a `T` whose members are scalars or
+sets; `S` and `T` can depend on the state. A filter such as
+`{f \in [S -> T] : \A x \in S : Q(x, f[x])}` decides each `f[x]` first, so it
+lists only the functions that are left.
+The symbolic strategies can compare two function sets with `=` or `#` when
+their domains and ranges are finite member sets that are always nonempty. They
+compare the domains and ranges directly, without listing the functions.
 
 In `Init`, an equality for an already assigned variable tests its current
 value. For example, `r \in [a : 0..1] /\ r = [a |-> 0]` keeps just the
@@ -2031,7 +2035,7 @@ feature:
   lists its initial states and stops when they do not fit its share of
   `--max-memory`. A `T` of
   another kind is refused (`Init choice over a function set with a non-atomic
-  codomain`), as are `\E f \in [S -> T]` and, in an action,
+  codomain`), as is, in an action,
   `x' \in [S -> T]` with a `T` that is not a set of scalars;
 - a `CHOOSE x \in S : P` whose members are of more than one kind, such as
   `{1, "a"}` or `{<<1>>, <<"a">>}`, a choice that orders strings, model values

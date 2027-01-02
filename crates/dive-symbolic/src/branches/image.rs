@@ -84,6 +84,7 @@ fn images(
         bounds,
         multiple: true,
         known_domains: None,
+        by_value: true,
     };
     let mut found: Vec<(Bdd, Value)> = Vec::new();
     let mut sets = true;
