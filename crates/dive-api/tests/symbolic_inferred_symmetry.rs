@@ -198,6 +198,36 @@ fn an_effect_is_compared_where_its_guard_holds() -> Checked {
     Ok(())
 }
 
+/// Two steps with one guard lead to the same state and differ only where the
+/// guard is false. Each has its own partner, so both are counted, as in TLC.
+#[test]
+fn two_steps_with_one_effect_are_both_counted() -> Checked {
+    let module = "---- MODULE Model ----\nEXTENDS Integers, FiniteSets, TLC\n\
+                  CONSTANTS P, a, b, c\nVARIABLE f\nInit == f = [p \\in P |-> 0]\n\
+                  One == CHOOSE p \\in P : f[p] = 1\n\
+                  Other == CHOOSE p \\in P : f[p] = 1 \\/ (f[p] = 0 /\\ \\A q \\in P : f[q] # 1)\n\
+                  Alone == Cardinality({p \\in P : f[p] = 1}) = 1\n\
+                  Start == \\E p \\in P : f[p] = 0 /\\ f' = [f EXCEPT ![p] = 1]\n\
+                  Next == \\/ Start\n        \\/ Alone /\\ f' = [f EXCEPT ![One] = 2]\n        \
+                  \\/ Alone /\\ f' = [f EXCEPT ![Other] = 2]\n\
+                  TypeOK == f \\in [P -> 0..2]\nSym == Permutations(P)\n====\n";
+    let cfg = "CONSTANTS\n a = a\n b = b\n c = c\n P = {a, b, c}\nINIT Init\nNEXT Next\n\
+               INVARIANT TypeOK\nSYMMETRY Sym\nCHECK_DEADLOCK FALSE\n";
+    for (label, strategy) in [
+        ("symbolic", Strategy::Symbolic),
+        ("compiled", Strategy::compiled(1)),
+    ] {
+        let name = format!("both-{label}");
+        let (status, row) = symbolic_golden::strategy(&name, module, cfg, strategy)?;
+        assert_eq!(status, Status::Success, "{label}: {row:?}");
+        // TLC's counts: one more step than above from each of the three
+        // classes with one process at 1.
+        assert_eq!(number(&row, "distinct"), Some(10), "{label}");
+        assert_eq!(number(&row, "generated"), Some(17), "{label}");
+    }
+    Ok(())
+}
+
 /// The guard is symmetric and the effect is not, or the other way around.
 #[test]
 fn an_asymmetric_step_inside_the_layout_is_refused() -> Checked {
@@ -207,6 +237,22 @@ fn an_asymmetric_step_inside_the_layout_is_refused() -> Checked {
             "owner # none /\\ owner' = owner /\\ x' = IF owner = One THEN 1 ELSE 0",
         ),
         ("guard", "owner = One /\\ owner' = owner /\\ x' = 1 - x"),
+        // One process keeps `x`, the others change it.
+        (
+            "unchanged",
+            "\\/ owner = One /\\ owner' = owner /\\ x' = x\n        \
+             \\/ owner \\in P \\ {One} /\\ owner' = owner /\\ x' = 1 - x",
+        ),
+        // Every step has a partner with its effect, but one process takes the
+        // step to `x = 1` twice and the others once.
+        (
+            "copies",
+            "\\/ owner = One /\\ owner' = owner \
+             /\\ \\E i \\in {1, 2} : x' = (IF owner = One THEN 1 ELSE 0)\n        \
+             \\/ owner = One /\\ owner' = owner /\\ x' = (IF owner = One THEN 0 ELSE 1)\n        \
+             \\/ owner \\in P \\ {One} /\\ owner' = owner /\\ x' = (IF owner = One THEN 0 ELSE 1)\n        \
+             \\/ owner \\in P \\ {One} /\\ owner' = owner /\\ x' = (IF owner = One THEN 1 ELSE 0)",
+        ),
     ] {
         asymmetric(
             name,
