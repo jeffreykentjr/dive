@@ -584,6 +584,7 @@ Order == \A p \in {"a", "b"}, q \in {1, 2} : {p} = {q}
             bounds: &bounds,
             multiple: true,
             known_domains: None,
+            by_value: false,
         };
         let mut keys = Vec::new();
         core::bindings(

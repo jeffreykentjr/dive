@@ -50,6 +50,7 @@ use crate::eval;
 use crate::eval::comprehension::{Checkpoint, read_or_defer};
 use crate::eval::families::recursion;
 use crate::eval::families::sets::{align_sets, set_operand, subset_operand};
+use crate::eval::functions;
 use crate::eval::named_sets;
 use crate::eval::queries::keeps_source;
 use crate::input::Profile;
@@ -1011,47 +1012,15 @@ pub fn bindings(
     assigned: &Assigned,
     emit: &mut EmitBinding<'_>,
 ) -> Result<(), Error> {
-    // One group per domain walked: a name, or the names of a tuple pattern.
-    let mut groups: Vec<(&[Slot], bool)> = Vec::new();
-    let mut domains: Vec<Rc<Members>> = Vec::new();
-    for (index, bound) in binder.bounds.iter().enumerate() {
-        let Bound {
-            vars,
-            tuple,
-            domain: Some(expr),
-        } = bound
-        else {
-            return Err(Error::refusal("unbounded binder"));
-        };
-        let domain = match binder.known_domains {
-            None => dialect::member_domain(cx, *expr, env, assigned)?,
-            Some(known) => known.get(index).cloned().ok_or_else(|| {
-                Error::Bug("a binder with fewer known domains than bounds".to_owned())
-            })?,
-        };
-        let domain = binder_domain(cx, domain)?;
-        let Value::Members(members) = domain else {
-            return Err(Error::refusal("binder over a non-atomic set"));
-        };
-        if *tuple {
-            require(
-                !vars.is_empty() && vars.iter().collect::<BTreeSet<_>>().len() == vars.len(),
-                "expected distinct names in a bounded tuple pattern",
-            )?;
-            domains.push(tuples_of(cx, &members, vars.len())?);
-            groups.push((vars, true));
-        } else {
-            for slot in vars.chunks(1) {
-                groups.push((slot, false));
-                domains.push(Rc::clone(&members));
-            }
-        }
-    }
+    let groups = groups(cx, binder, env, assigned)?;
     require(
         !groups.is_empty() && (groups.len() == 1 || binder.multiple),
         "expected a single bound variable",
     )?;
-    let sizes: Vec<usize> = domains.iter().map(|domain| domain.items.len()).collect();
+    let sizes: Vec<usize> = groups
+        .iter()
+        .map(|group| group.members.items.len())
+        .collect();
     // Python's `math.prod` is exact: an empty domain makes any product 0.
     let total = if sizes.contains(&0) {
         0
@@ -1064,33 +1033,138 @@ pub fn bindings(
     if total == 0 {
         return Ok(());
     }
-    let mut positions = vec![0; domains.len()];
+    let mut positions = vec![0; groups.len()];
     loop {
-        let mut keys = Vec::with_capacity(domains.len());
-        let mut guards = Vec::with_capacity(domains.len());
-        for (domain, &position) in domains.iter().zip(&positions) {
-            let Some((key, when)) = domain.items.get_index(position) else {
-                return Err(Error::Bug("a binding outside its domain".to_owned()));
-            };
-            keys.push(key.clone());
-            guards.push(when.clone());
-        }
+        let mut keys = Vec::with_capacity(groups.len());
+        let mut guards = Vec::with_capacity(groups.len());
         let mut scope = env.clone();
-        for (&(slots, tuple), key) in groups.iter().zip(&keys) {
-            let parts = match key {
-                Key::Tuple(parts) if tuple => parts.as_slice(),
-                _ => std::slice::from_ref(key),
-            };
-            for (slot, part) in slots.iter().zip(parts) {
-                let value = ops::bound_value(cx, part)?;
-                scope.locals.insert(*slot, value);
-            }
+        for (group, &position) in groups.iter().zip(&positions) {
+            let (key, when) = group.bind(cx, position, &mut scope)?;
+            keys.push(key);
+            guards.push(when);
         }
         let guard = cx.manager.conjunction(&guards)?;
         emit(cx, &keys, guard, &scope)?;
         if !advance(&mut positions, &sizes) {
             return Ok(());
         }
+    }
+}
+
+/// A domain that a binder walks: for one name, or for the names of a tuple
+/// pattern.
+struct Group<'b> {
+    slots: &'b [Slot],
+    tuple: bool,
+    members: Rc<Members>,
+    /// The members' values, when they are functions without a key. Their keys
+    /// in `members` then only order them.
+    functions: Option<Rc<[Value]>>,
+}
+
+impl Group<'_> {
+    /// Binds the member at `position` in `scope`. Gives its key and where it
+    /// is a member.
+    fn bind(&self, cx: &mut Cx<'_>, position: usize, scope: &mut Env) -> Result<(Key, Bdd), Error> {
+        let outside = || Error::Bug("a binding outside its domain".to_owned());
+        let (key, when) = self.members.items.get_index(position).ok_or_else(outside)?;
+        let parts = match key {
+            Key::Tuple(parts) if self.tuple => parts.as_slice(),
+            _ => std::slice::from_ref(key),
+        };
+        for (slot, part) in self.slots.iter().zip(parts) {
+            let value = match &self.functions {
+                Some(values) => values.get(position).cloned().ok_or_else(outside)?,
+                None => ops::bound_value(cx, part)?,
+            };
+            scope.locals.insert(*slot, value);
+        }
+        Ok((key.clone(), when.clone()))
+    }
+}
+
+/// The domains of `binder`, each read before the next bound is checked.
+fn groups<'b>(
+    cx: &mut Cx<'_>,
+    binder: &Binder<'b>,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Vec<Group<'b>>, Error> {
+    let mut groups = Vec::new();
+    for (index, bound) in binder.bounds.iter().enumerate() {
+        let Bound {
+            vars,
+            tuple,
+            domain: Some(expr),
+        } = bound
+        else {
+            return Err(Error::refusal("unbounded binder"));
+        };
+        if *tuple {
+            require(
+                !vars.is_empty() && vars.iter().collect::<BTreeSet<_>>().len() == vars.len(),
+                "expected distinct names in a bounded tuple pattern",
+            )?;
+        }
+        let known = match binder.known_domains {
+            None => None,
+            Some(known) => Some(known.get(index).cloned().ok_or_else(|| {
+                Error::Bug("a binder with fewer known domains than bounds".to_owned())
+            })?),
+        };
+        let (members, functions) =
+            walked(cx, *expr, known, binder.by_value && !*tuple, env, assigned)?;
+        if *tuple {
+            groups.push(Group {
+                slots: vars,
+                tuple: true,
+                members: tuples_of(cx, &members, vars.len())?,
+                functions: None,
+            });
+        } else {
+            groups.extend(vars.chunks(1).map(|slot| Group {
+                slots: slot,
+                tuple: false,
+                members: Rc::clone(&members),
+                functions: functions.clone(),
+            }));
+        }
+    }
+    Ok(groups)
+}
+
+/// The members of a domain, and [`Group::functions`].
+type Walked = (Rc<Members>, Option<Rc<[Value]>>);
+
+/// The members of the domain `expr`, whose value is `known` when the caller
+/// has read it. Those of a set of functions that have no keys are given with
+/// their values when `by_value` allows it.
+fn walked(
+    cx: &mut Cx<'_>,
+    expr: ExprId,
+    known: Option<Value>,
+    by_value: bool,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Walked, Error> {
+    let domain = match known {
+        Some(domain) => domain,
+        None => dialect::member_domain(cx, expr, env, assigned)?,
+    };
+    match binder_domain(cx, domain)? {
+        Value::Members(members) => Ok((members, None)),
+        Value::Functions(listed) if by_value => {
+            let (members, values) = functions::split(&listed);
+            Ok((members, Some(values)))
+        }
+        Value::FunctionSpace(space) if by_value => match functions::listed(cx, &space)? {
+            Some(members) => {
+                let (members, values) = functions::split(&members);
+                Ok((members, Some(values)))
+            }
+            None => Err(Error::refusal("binder over a non-atomic set")),
+        },
+        _ => Err(Error::refusal("binder over a non-atomic set")),
     }
 }
 
@@ -1141,7 +1215,7 @@ pub fn fcn_set(
 
 /// Whether every state a search reaches binds `key`, which is no integer: a
 /// spare layout code can make `guard` false although no state holds it.
-fn always_bound(cx: &mut Cx<'_>, key: &Key, guard: &Bdd) -> Result<bool, Error> {
+pub(super) fn always_bound(cx: &mut Cx<'_>, key: &Key, guard: &Bdd) -> Result<bool, Error> {
     if matches!(key, Key::Int(_)) || cx.manager.is_false(guard) {
         return Ok(false);
     }
@@ -1169,6 +1243,7 @@ pub fn fcn_cons(
         bounds,
         multiple: true,
         known_domains: None,
+        by_value: false,
     };
     let mut out = OrderedMap::new();
     let mut conditional = OrderedMap::new();
@@ -1254,6 +1329,7 @@ pub fn quant(
         bounds,
         multiple: true,
         known_domains: None,
+        by_value: true,
     };
     // TLC stops at the first binding that decides the quantifier, so a
     // partial operator in a later one is not read there. Only when a reading

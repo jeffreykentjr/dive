@@ -997,7 +997,7 @@ pub fn function_tuples(cx: &mut Cx<'_>, space: &FunctionSpace) -> Result<Option<
 /// # Errors
 ///
 /// A refusal of a spare code that is a member in a valid state; a stop.
-fn without_spares(cx: &mut Cx<'_>, set: &Members) -> Result<Members, Error> {
+pub(super) fn without_spares(cx: &mut Cx<'_>, set: &Members) -> Result<Members, Error> {
     let mut items = OrderedMap::new();
     for (key, when) in set.items.iter() {
         if !key.holds_padding() {

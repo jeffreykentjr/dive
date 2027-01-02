@@ -9,7 +9,7 @@ use dive_symbolic::count::Identities;
 use dive_symbolic::ordered::OrderedMap;
 use dive_symbolic::pyjson::Json;
 use dive_symbolic::pyrepr::{self, Key};
-use dive_symbolic::value::{Enumeration, Value};
+use dive_symbolic::value::{Enumeration, ListedFunction, Value};
 
 fn name(manager: &Manager, var: Var) -> Result<&str, Error> {
     manager
@@ -73,6 +73,18 @@ fn keyed(manager: &mut Manager, items: &OrderedMap<Key, Bdd>) -> Result<Json, Er
     Ok(Json::Array(pairs))
 }
 
+/// `[[function, condition], ...]` of a set of functions.
+fn listed(manager: &mut Manager, functions: &[ListedFunction]) -> Result<Json, Error> {
+    let mut entries = Vec::with_capacity(functions.len());
+    for member in functions {
+        entries.push(Json::Array(vec![
+            value(manager, &member.value)?,
+            function(manager, &member.when)?,
+        ]));
+    }
+    Ok(Json::object([("functions", Json::Array(entries))]))
+}
+
 /// An engine value: the protocol's `{"bdd": ...}`, `{"members": ...,
 /// "enumeration": ...}`, `{"atom": ...}`, `{"function": ...}`,
 /// `{"function_space": ...}`, `{"powerset": ...}` or `{"integer_update":
@@ -97,6 +109,7 @@ pub fn value(manager: &mut Manager, value: &Value) -> Result<Json, Error> {
             ),
         ]),
         Value::Atom(atom) => Json::object([("atom", keyed(manager, &atom.0)?)]),
+        Value::Functions(functions) => listed(manager, functions)?,
         Value::SparseSpace(space) => {
             let mut entries = Vec::with_capacity(space.0.len());
             for (key, options) in &space.0 {

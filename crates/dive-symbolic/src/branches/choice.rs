@@ -28,6 +28,12 @@ pub fn initial_choices(
     if let Value::RecordSpace(space) = domain {
         return initial_records(cx, space, emit);
     }
+    if let Value::Functions(functions) = domain {
+        for function in functions.iter() {
+            emit(cx, function.when.clone(), function.value.clone())?;
+        }
+        return Ok(());
+    }
     if let Value::PowerSet(set) = domain {
         return initial_subsets(cx, &set.domain, emit);
     }
@@ -246,7 +252,7 @@ pub(super) fn next_choices(
     let subsets;
     let domain = match domain {
         // Every function or record once, as in `Init`.
-        Value::FunctionSpace(_) | Value::RecordSpace(_) => {
+        Value::FunctionSpace(_) | Value::RecordSpace(_) | Value::Functions(_) => {
             return initial_choices(cx, domain, emit);
         }
         Value::PowerSet(power) => {

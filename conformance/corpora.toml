@@ -1666,3 +1666,11 @@ id = "symbolic-invariant-conjuncts"
 path = "conformance/corpus/symbolic-invariant-conjuncts"
 license = "MIT"
 layout = "examples-manifest"
+
+# Sets of functions that a quantifier, a filter or `CHOOSE` takes members of,
+# when the functions are no sequences.
+[[corpus]]
+id = "symbolic-function-sets"
+path = "conformance/corpus/symbolic-function-sets"
+license = "MIT"
+layout = "examples-manifest"

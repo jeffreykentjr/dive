@@ -245,16 +245,16 @@ fn initial_function_set_violations_replay_at_cores_depth() -> Checked {
     Ok(())
 }
 
-/// `\\E` over a function set is a binder, not an Init choice: Core checks
-/// it, and the symbolic route still refuses it by name.
+/// `\\E` over a function set is a binder, not an Init choice: each function
+/// it binds is a witness of its own.
 #[test]
-fn a_binder_over_a_function_set_in_init_is_refused() -> Checked {
+fn a_binder_over_a_function_set_in_init_agrees_with_core() -> Checked {
     let dir = folder("binder")?;
     for init in [
         "\\E m \\in 0..1 : \\E f \\in [Node -> 0..m] : n = m /\\ c = f",
         "\\E f \\in [Node -> 0..1] : c = f /\\ n = f[0] + f[1]",
     ] {
-        refused(&dir.0, init, "binder over a non-atomic set")?;
+        agrees(&dir.0, init)?;
     }
     Ok(())
 }

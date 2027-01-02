@@ -142,6 +142,19 @@ pub struct FunctionSpace {
     pub codomain: Value,
 }
 
+/// A function in a set whose functions are listed one by one, because they
+/// have no [`Key`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListedFunction {
+    /// Its domain and its results, both in the order of `CHOOSE`. Two
+    /// functions compare as these do.
+    pub order: Key,
+    /// The function.
+    pub value: Value,
+    /// Where it is a member.
+    pub when: Bdd,
+}
+
 /// `SUBSET domain`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PowerSet {
@@ -205,6 +218,8 @@ pub enum Value {
     SparseSpace(Rc<SparseSpace>),
     /// A set of functions.
     FunctionSpace(Rc<FunctionSpace>),
+    /// Some of a set's functions, each once.
+    Functions(Rc<[ListedFunction]>),
     /// A powerset.
     PowerSet(Rc<PowerSet>),
     /// A set of records whose fields are not all scalars.
@@ -302,6 +317,7 @@ impl Value {
             (Self::Sparse(left), Self::Sparse(right)) => Rc::ptr_eq(left, right),
             (Self::Function(left), Self::Function(right)) => Rc::ptr_eq(left, right),
             (Self::FunctionSpace(left), Self::FunctionSpace(right)) => Rc::ptr_eq(left, right),
+            (Self::Functions(left), Self::Functions(right)) => Rc::ptr_eq(left, right),
             (Self::PowerSet(left), Self::PowerSet(right)) => Rc::ptr_eq(left, right),
             (Self::Sequence(left), Self::Sequence(right)) => Rc::ptr_eq(left, right),
             (Self::SeqSpace(left), Self::SeqSpace(right)) => Rc::ptr_eq(left, right),

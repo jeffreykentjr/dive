@@ -122,6 +122,7 @@ fn walk(
                 bounds,
                 multiple: true,
                 known_domains: None,
+                by_value: true,
             };
             every(cx, &binder, *body, env, assigned, guard, parts)
         }

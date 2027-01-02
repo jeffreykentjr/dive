@@ -756,8 +756,8 @@ fn interval(cx: &mut Cx<'_>, x: i128, y: i128) -> Result<Value, Error> {
 /// `Cardinality(S)`: each possible count with its condition, counts that
 /// cannot occur left out.
 fn cardinality(cx: &mut Cx<'_>, members: &Value) -> Result<Value, Error> {
-    let Value::Members(members) = crate::eval::families::sets::set_operand(cx, members.clone())?
-    else {
+    let members = eval::functions::told_apart(members).unwrap_or_else(|| members.clone());
+    let Value::Members(members) = crate::eval::families::sets::set_operand(cx, members)? else {
         return Err(Error::refusal("Cardinality requires a finite set"));
     };
     let falsity = cx.manager.constant(false);
@@ -795,8 +795,8 @@ fn cardinality(cx: &mut Cx<'_>, members: &Value) -> Result<Value, Error> {
 ///
 /// A refusal of a value that is not a finite set.
 pub fn cardinality_bound(cx: &mut Cx<'_>, members: &Value, bound: i64) -> Result<Bdd, Error> {
-    let Value::Members(members) = crate::eval::families::sets::set_operand(cx, members.clone())?
-    else {
+    let members = eval::functions::told_apart(members).unwrap_or_else(|| members.clone());
+    let Value::Members(members) = crate::eval::families::sets::set_operand(cx, members)? else {
         return Err(Error::refusal("Cardinality requires a finite set"));
     };
     let Ok(bound) = usize::try_from(bound) else {

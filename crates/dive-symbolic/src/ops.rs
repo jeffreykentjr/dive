@@ -38,7 +38,7 @@ use crate::bdd::{Bdd, Bit};
 use crate::dialect;
 use crate::error::{Error, require};
 use crate::eval::families::sets::set_operand;
-use crate::eval::{records, sparse, structural};
+use crate::eval::{functions, records, sparse, structural};
 use crate::input::Profile;
 use crate::limits::ALTERNATIVES;
 use crate::model::{Cx, Deferred};
@@ -931,6 +931,9 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
     {
         return Ok(equal);
     }
+    if let Some(equal) = functions::same(cx, left, right)? {
+        return Ok(equal);
+    }
     require(left.same_kind(right), "mixed-type equality")?;
     match (left, right) {
         (Value::Atom(a), Value::Atom(b)) => {
@@ -1263,6 +1266,7 @@ pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Er
     }
     match space {
         Value::FunctionSpace(functions) => function_member(cx, value, functions),
+        Value::Functions(members) => functions::contains(cx, value, members),
         Value::RecordSpace(records) => {
             // A record is the function on its field names.
             let Value::Function(function) = value else {

@@ -30,6 +30,7 @@ pub(super) fn exists(
         bounds,
         multiple: true,
         known_domains: None,
+        by_value: true,
     };
     let outer = cx.context.clone();
     within(cx, call, |cx| {
@@ -94,6 +95,7 @@ pub(super) fn state_quantifier(
         bounds,
         multiple: true,
         known_domains: None,
+        by_value: true,
     };
     let mut arms: Vec<(Bdd, Env)> = Vec::new();
     in_action(cx, call, |cx| {

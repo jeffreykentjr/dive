@@ -290,6 +290,7 @@ fn matching_keys(
         bounds,
         multiple: true,
         known_domains: None,
+        by_value: false,
     };
     let mut members: Vec<(_, Env)> = Vec::new();
     let mut covered = cx.manager.constant(false);

@@ -362,7 +362,7 @@ EmptyTuple == [i \in {} |-> 1] = <<>>
 #[test]
 fn every_comprehension_refusal_has_its_python_text() -> Outcome<()> {
     let defs = r"
-NonAtomic == {f \in [{2} -> {2}] : TRUE}
+NonAtomic == {f \in [{2} -> [{3} -> {2}]] : TRUE}
 TupleFilter == {<<a, b>> \in {1, 2} : TRUE}
 Compound == {[p \in {2} |-> v] : v \in {1}}
 Boolean == {v = 1 : v \in {1}}
@@ -382,7 +382,7 @@ Large == {v : v \in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10} \cup {11}}
             ("Compound", "set map of compound values"),
             ("Boolean", "set map of compound values"),
             ("TupleMap", "tuple binder arity differs from domain element"),
-            ("MapDomain", "binder over a non-atomic set"),
+            ("MapDomain", "set map of compound values"),
             ("NotBoolean", "expected a Boolean expression"),
         ] {
             assert_eq!(refusal(value(cx, name))?, reason, "{name}");

@@ -158,8 +158,11 @@ pub fn choose(
         bounds,
         multiple: false,
         known_domains: None,
+        by_value: true,
     };
     let mut candidates: Vec<(Key, Bdd)> = Vec::new();
+    // The candidates that are functions, whose key is only their place.
+    let mut functions: OrderedMap<Key, Value> = OrderedMap::new();
     dialect::bindings(
         cx,
         &binder,
@@ -183,6 +186,13 @@ pub fn choose(
             let holds = dialect::boolean(cx, &value)?;
             if !cx.manager.is_false(&member) {
                 let satisfied = cx.manager.and(&member, &holds)?;
+                if let [bound] = bounds
+                    && let [slot] = *bound.vars
+                    && let Some(function @ Value::Function(_)) = scope.locals.get(&slot)
+                    && super::functions::is_place(key)
+                {
+                    functions.insert(key.clone(), function.clone());
+                }
                 candidates.push((key.clone(), satisfied));
             }
             Ok(())
@@ -196,6 +206,19 @@ pub fn choose(
         .any(|(key, _)| matches!(key, Key::Subset(_)));
     let mut met = Met::default();
     candidates.sort_by(|(left, _), (right, _)| compare(left, right, &mut met));
+    // Functions compare argument by argument, in the order of their domain.
+    for (key, _) in candidates
+        .iter()
+        .filter(|(key, _)| functions.contains_key(key))
+    {
+        if let Key::Tuple(parts) = key
+            && let Some(Key::Tuple(domain)) = parts.first()
+        {
+            domain
+                .clone()
+                .sort_by(|left, right| compare(left, right, &mut met));
+        }
+    }
     require(!met.kinds, KINDS)?;
     require(
         cx.model.doc.profile != Profile::Tlc || !met.names,
@@ -217,6 +240,9 @@ pub fn choose(
     }
     let none = cx.manager.not(&taken)?;
     without_value(cx, none, NO_WITNESS)?;
+    if !functions.is_empty() {
+        return chosen_function(cx, &result, &functions);
+    }
     // In a dead context nothing may be chosen. That leaves no value rather
     // than the empty set, which an integer or tuple operator would refuse.
     if result.is_empty() && !of_sets {
@@ -248,4 +274,25 @@ fn without_value(cx: &mut Cx<'_>, mut none: Bdd, reason: &str) -> Result<(), Err
     // Under the evaluation context too, as every partial operator: a
     // choice in a `LET` definition that can fail is read at each use.
     crate::ops::partial(cx, &none, reason)
+}
+
+/// The function that is chosen in each state: `result` gives the place of
+/// each and where it is chosen. Where none is, as outside the evaluation
+/// context, any of them will do.
+fn chosen_function(
+    cx: &mut Cx<'_>,
+    result: &OrderedMap<Key, Bdd>,
+    functions: &OrderedMap<Key, Value>,
+) -> Result<Value, Error> {
+    let mut chosen: Option<Value> = None;
+    for (key, when) in result.iter() {
+        let Some(function) = functions.get(key) else {
+            return Err(Error::refusal(KINDS));
+        };
+        chosen = Some(match chosen {
+            None => function.clone(),
+            Some(before) => ops::select_branch(cx, when, function, &before)?,
+        });
+    }
+    chosen.ok_or_else(|| Error::refusal("CHOOSE of a function that no state takes"))
 }

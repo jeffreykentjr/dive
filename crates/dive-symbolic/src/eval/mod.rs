@@ -23,6 +23,7 @@
 //! | [`queries`] | which bindings `ENABLED` reads again, for [`core`] and [`comprehension`] |
 //! | [`structural`] | sequences of a structural layout, through [`sequences`] and [`core`] |
 //! | [`choose`] | `Quant` of kind `Choose`, through [`core`] |
+//! | `functions` | the members of a set of functions, for the binders of [`core`] |
 //!
 //! Any other tag is refused as `IR expression <tag>`, as in Python.
 
@@ -37,6 +38,7 @@ pub mod comprehension;
 pub mod core;
 pub mod domain;
 pub(crate) mod families;
+pub(crate) mod functions;
 pub mod named_sets;
 pub mod numeric;
 pub mod pair_exclusion;
