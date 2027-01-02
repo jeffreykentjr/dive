@@ -30,7 +30,7 @@ use std::any::Any;
 use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use num_bigint::{BigInt, BigUint};
 use num_traits::{FromPrimitive as _, Zero as _};
@@ -1118,23 +1118,63 @@ fn no_behavior(cx: &mut Cx<'_>, layers: &[Bdd], completed: &[Json]) -> Result<Op
 /// The supervisor can read this after stopping a worker, even if the
 /// worker has not returned from a long operation yet.
 #[derive(Clone, Debug, Default)]
-pub struct Progress(Arc<std::sync::Mutex<Vec<Json>>>);
+pub struct Progress(Arc<Mutex<Vec<Json>>>, Arc<Mutex<Option<Held>>>);
+
+/// A temporal violation found while a search that can only replace it, by one
+/// that TLC reports first or by a smaller one, still runs.
+#[derive(Clone, Debug)]
+pub struct Held {
+    /// Its row, without the completed bounds.
+    pub row: Row,
+    /// The counterexample candidate.
+    pub trace: Json,
+    /// What the candidate ends in.
+    pub ending: Ending,
+}
 
 impl Progress {
+    /// Takes the violation the current layout has, if any.
+    #[must_use]
+    pub fn take_held(&self) -> Option<Held> {
+        self.held().take()
+    }
+
+    /// Whether the current layout has one.
+    #[must_use]
+    pub fn holds(&self) -> bool {
+        self.held().is_some()
+    }
+
+    fn held(&self) -> MutexGuard<'_, Option<Held>> {
+        self.1.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Keeps the violation `row` and `trace` report. One that is not `settled`
+    /// does not replace another.
+    fn hold(&self, row: &Row, trace: &Trace, settled: bool) {
+        let mut held = self.held();
+        if settled || held.is_none() {
+            *held = Some(Held {
+                row: row.clone(),
+                trace: trace.to_json(),
+                ending: trace.ending.clone(),
+            });
+        }
+    }
+
     /// A snapshot in the same format as the row's `completed_bounds`.
     #[must_use]
     pub fn completed(&self) -> Vec<Json> {
         self.bounds().clone()
     }
 
-    fn bounds(&self) -> std::sync::MutexGuard<'_, Vec<Json>> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    fn bounds(&self) -> MutexGuard<'_, Vec<Json>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) fn clear(&self) {
         self.bounds().clear();
+        self.held().take();
     }
 
     fn replace(&self, bounds: &[Json]) {

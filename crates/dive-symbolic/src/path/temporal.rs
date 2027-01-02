@@ -200,6 +200,10 @@ impl Bounds {
             Err(error) if is_answer(&error) => self.before(cx, layers, error)?,
             Err(error) => return Err(error),
         };
+        // The caller has the violation now.
+        if let Some(progress) = &cx.limits.path_progress {
+            drop(progress.take_held());
+        }
         let index = self.waiting[high].index;
         self.waiting.truncate(high);
         self.unviolated(cx);
@@ -228,6 +232,7 @@ impl Bounds {
         let (mut low, mut high) = (0, self.waiting.len() - 1);
         while low < high {
             let middle = low.midpoint(high);
+            cx.limits.check()?;
             let bound = self.waiting[middle].clone();
             match violation(cx, &layers[..bound.layers], &bound.states)? {
                 Some(smaller) => (found, high) = (smaller, middle),
@@ -321,9 +326,6 @@ fn violation(
     let Some((trace, _)) = trace? else {
         return Ok(None);
     };
-    if let Some(found) = broken_step(cx, layers, within, &trace)? {
-        return Ok(Some(found));
-    }
     // The counts of a finite refutation are those of a breadth-first search.
     // A path row has none.
     let mut row = Row::new();
@@ -331,6 +333,18 @@ fn violation(
         .insert("ending", trace.ending.to_json());
     if matches!(trace.ending, Ending::BadPrefix { .. }) {
         row.insert("path_depth", trace.states.len().saturating_sub(1));
+    }
+    let progress = cx.limits.path_progress.clone();
+    if let Some(progress) = &progress {
+        progress.hold(&row, &trace, false);
+    }
+    let (row, trace) = match broken_step(cx, layers, within, &trace)? {
+        Some((row, Some(trace))) => (row, trace),
+        Some(other) => return Ok(Some(other)),
+        None => (row, trace),
+    };
+    if let Some(progress) = &progress {
+        progress.hold(&row, &trace, true);
     }
     Ok(Some((row, Some(trace))))
 }
@@ -352,6 +366,7 @@ fn broken_step(
     if matches!(trace.ending, Ending::BadPrefix { .. }) && trace.states.len() <= layers.len() {
         return Ok(None);
     }
+    cx.limits.check()?;
     let constraint = cx.model.constraint.clone();
     let sources = cx.manager.and(last, &constraint)?;
     let Some((ending, target)) = step_box::violation_at(cx, &sources, Some(within))? else {
