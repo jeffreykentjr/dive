@@ -6,8 +6,9 @@
 
 use crate::symbolic_golden;
 
+use dive_api::ExitConvention;
 use dive_api::symbolic::{
-    self, CheckRequest, Json, Mode, Outcome, ProofKey, Row, Status, Strategy,
+    self, CheckRequest, ExitStatus, Json, Mode, Outcome, ProofKey, Row, Status, Strategy,
 };
 use symbolic_golden::{Checked, inline, number, strategy};
 
@@ -286,19 +287,32 @@ fn a_bitset_that_does_not_fit_gives_way_to_rows() -> Checked {
 }
 
 /// The counterexample has 513 states. It fits the memory of the check and not
-/// the half that the attempt has; below that, its violation is still named.
+/// the half that the attempt has. A trace that fits is validated and reported.
+/// Where it fits neither, the check stops: there is no violation and no trace,
+/// and the property is only named as unconfirmed.
 #[test]
 fn a_violation_of_the_attempt_is_not_lost() -> Checked {
     let module = paired(999, 15, 3, 1000);
     for (megabytes, expected) in [(56, Status::Violation), (32, Status::Stopped)] {
         let (status, row) = within("wide-long", &module, Strategy::compiled(1), megabytes)?;
         assert_eq!(status, expected, "{megabytes}: {row:?}");
-        if status == Status::Stopped {
-            assert_eq!(
-                row.get("unconfirmed_violation").and_then(Json::as_str),
-                Some("invariant TypeOK"),
-                "{row:?}"
-            );
+        let text = |name: &str| row.get(name).and_then(Json::as_str);
+        let mut exit = ExitStatus::default();
+        exit.observe(&row);
+        let code = exit.code(status, ExitConvention::Tlc);
+        if status == Status::Violation {
+            assert_eq!(code, 12, "{row:?}");
+            assert_eq!(text("verdict"), Some("invariant-violation"), "{row:?}");
+            assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+            assert!(row.get("unconfirmed_violation").is_none(), "{row:?}");
+        } else {
+            assert_eq!(code, 5, "{row:?}");
+            assert_eq!(text("verdict"), Some("stopped"), "{row:?}");
+            assert!(text("reason").is_some(), "{row:?}");
+            assert_eq!(text("unconfirmed_violation"), Some("invariant TypeOK"));
+            for absent in ["trace", "trace_validated"] {
+                assert!(row.get(absent).is_none(), "{absent}: {row:?}");
+            }
         }
     }
     Ok(())
