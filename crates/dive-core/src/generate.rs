@@ -143,6 +143,37 @@ impl Sink for Nowhere {
     }
 }
 
+/// An effect in an arm that an open condition may or may not select.
+const OPEN_EFFECT: &str = "an arm of IF or CASE with an effect (Print, PrintT, TLCSet, RandomElement) under a condition that compares values whose equality TLA+ leaves open";
+
+/// Whether the test `g` ([`tests_only`]) may do more than read a register.
+fn generator_acts(code: &Code, g: G) -> bool {
+    let acts = |p: &P| code.acts(*p);
+    let of = |binds: &[Bind]| binds.iter().any(|b| code.acts(b.domain));
+    match code.gnodes.get(g as usize) {
+        Some(GNode::Guard(p) | GNode::LabelGuard(p, _)) => acts(p),
+        Some(GNode::Conj(items) | GNode::LabelArm(items, _)) => {
+            items.iter().any(|&(g, _)| generator_acts(code, g))
+        }
+        Some(GNode::Disj(items)) => items.iter().any(|&g| generator_acts(code, g)),
+        Some(GNode::Exists { binds, body, .. } | GNode::Forall { binds, body, .. }) => {
+            of(binds) || generator_acts(code, *body)
+        }
+        Some(GNode::Scope { body, .. }) => generator_acts(code, *body),
+        Some(GNode::Implies { lhs, rhs }) => acts(lhs) || generator_acts(code, *rhs),
+        Some(GNode::If { cond, then, other }) => {
+            acts(cond) || generator_acts(code, *then) || generator_acts(code, *other)
+        }
+        Some(GNode::Case { arms, other }) => {
+            arms.iter()
+                .any(|(p, g)| acts(p) || generator_acts(code, *g))
+                || other.is_some_and(|g| generator_acts(code, g))
+        }
+        Some(GNode::LateAction { value, .. }) => acts(value),
+        _ => false,
+    }
+}
+
 /// Whether generator node `g` sets no variable: guards under connectives,
 /// quantifiers and scopes. Unlike a [`Machine::plain`] node it may continue
 /// more than once.
@@ -703,6 +734,9 @@ impl Machine {
                 match c {
                     Some(true) => self.holds(code, *then, sink),
                     Some(false) => self.holds(code, *other, sink),
+                    None if generator_acts(code, *then) || generator_acts(code, *other) => {
+                        Err(Error::unsupported(OPEN_EFFECT))
+                    }
                     // An open condition decides nothing when both branches
                     // give the same answer.
                     None => {
@@ -762,6 +796,9 @@ impl Machine {
                         // one reading. Settle the entire test before an
                         // enclosing disjunction can decide past it (#2881).
                         Err(e) if self.kleene() && crate::eq3::is_open(&e) => {
+                            if generator_acts(code, g) {
+                                return Err(Error::unsupported(OPEN_EFFECT));
+                            }
                             return self.settle_case_test(e, |m| m.holds(code, g, sink));
                         }
                         Err(e) => return Err(e.beside_others()),

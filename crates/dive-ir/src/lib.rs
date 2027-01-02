@@ -1423,6 +1423,17 @@ impl Ir {
         out
     }
 
+    /// For each expression, the zero-arity `LET` definition that it reads.
+    /// Indexed by [`ExprId`]; `None` for every other expression.
+    #[must_use]
+    pub fn let_reads(&self) -> Vec<Option<DefId>> {
+        let read = |kind| match kind {
+            Some(analysis::LocalKind::Let(d)) => Some(d),
+            _ => None,
+        };
+        analysis::local_kinds(self).into_iter().map(read).collect()
+    }
+
     /// The names of the frames around `expr` that it reads or applies, with
     /// [`LocalRef::up`] counted from the frame `expr` is evaluated in, whose
     /// definition is `def`. A `LET` value defined in `expr` is left out.

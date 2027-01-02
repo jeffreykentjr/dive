@@ -328,6 +328,9 @@ impl Compiler<'_> {
         env: usize,
         out: &mut Vec<Unch>,
     ) -> Result<(), Error> {
+        if self.keeps_draw(e, env)? {
+            return self.verify_item(e, env, out);
+        }
         #[allow(clippy::cast_possible_truncation, reason = "at most 64 variables")]
         match self.ir.node(e).expr.clone() {
             Expr::Var { var, primed: false } => {

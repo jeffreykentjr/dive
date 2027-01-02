@@ -42,6 +42,11 @@ impl Spec<'_> {
 }
 
 fn run(text: &str, cfg: &str, workers: usize, tlc: bool) -> Value {
+    run_with(None, text, cfg, workers, tlc)
+}
+
+/// [`run`] with the module `Lib` beside `M`.
+fn run_with(lib: Option<&str>, text: &str, cfg: &str, workers: usize, tlc: bool) -> Value {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!(
         "dive-effects-verdict-{}-{}",
@@ -51,6 +56,9 @@ fn run(text: &str, cfg: &str, workers: usize, tlc: bool) -> Value {
     std::fs::create_dir_all(&dir).expect("directory");
     std::fs::write(dir.join("M.tla"), text).expect("module");
     std::fs::write(dir.join("M.cfg"), cfg).expect("configuration");
+    if let Some(lib) = lib {
+        std::fs::write(dir.join("Lib.tla"), lib).expect("library");
+    }
     let report = check_file(&CheckRequest {
         file: dir.join("M.tla"),
         compat_tlc: tlc,
@@ -440,6 +448,325 @@ fn the_lines_before_an_error_are_printed_once() {
             assert_eq!(report["verdict"], "evaluation-error", "{report:#}");
             let lines = [r#"<<"at", 0>>"#, r#"<<"from", 0>>"#, r#"<<"at", 1>>"#];
             assert_eq!(report["output"], json!(lines), "{report:#}");
+        }
+    }
+}
+
+/// A named effect that is used twice is still refused, also when a use is a
+/// whole conjunct: pinned TLC evaluates it at each use, and the default
+/// profile gives a name one value (D-050).
+#[test]
+fn an_effect_in_a_let_used_twice_is_refused() {
+    let (print, draw) = ("PrintT(x)", "RandomElement({TRUE, FALSE})");
+    for next in [
+        "LET p == @ IN p /\\ x < 2 /\\ p /\\ x' = x + 1",
+        "LET p == @ IN p /\\ x < 2 /\\ ~p /\\ x' = x + 1",
+        "LET p == @ IN ~p /\\ x < 2 /\\ p /\\ x' = x + 1",
+        "LET p == @ IN x' = x + 1 /\\ p /\\ p",
+        "LET p == @ IN (p \\/ ~p) /\\ x < 2 /\\ x' = x + 1",
+        "LET p == @ IN (~p \\/ p) /\\ x < 2 /\\ x' = x + 1",
+        "LET p == @ IN (p /\\ x < 2 /\\ x' = x + 1) \\/ (~p /\\ x < 2 /\\ x' = x + 2)",
+        "\\E k \\in {1, 2} : LET p == @ IN p /\\ x < 2 /\\ ~p /\\ x' = x + k",
+        "\\E k \\in {1, 2} : LET p == @ IN (p /\\ x < 3 /\\ x' = x + 1) \\/ (p /\\ x < 3 /\\ x' = x + 2)",
+        "\\E k \\in {1}, j \\in {1} : LET p == @ IN (p /\\ x < 3 /\\ x' = x + k) \\/ (p /\\ x < 3 /\\ x' = x + j)",
+        "Twice(@) /\\ x' = x + 1",
+        "LET p == @ IN (IF p THEN p ELSE TRUE) /\\ x < 2 /\\ x' = x + 1",
+        "LET p == @ IN (IF x < 1 THEN p ELSE TRUE) /\\ x < 2 /\\ p /\\ x' = x + 1",
+        "LET p == @ IN (CASE p -> p [] OTHER -> TRUE) /\\ x < 2 /\\ x' = x + 1",
+    ] {
+        for effect in [print, draw] {
+            refused("x = 0", &next.replace('@', effect));
+        }
+    }
+    refused(
+        "x = 0",
+        "LET p == PrintT(x) IN LET q == p IN q /\\ x < 2 /\\ ~p /\\ x' = x + 1",
+    );
+    // A value that reads the state `Init` builds is evaluated at each use.
+    for init in [
+        "x = 0 /\\ (LET p == @ IN IF p THEN p ELSE TRUE)",
+        "x = 0 /\\ (LET p == @ IN (p = TRUE) = (p = TRUE))",
+    ] {
+        let next = "x < 2 /\\ x' = x + 1";
+        refused(&init.replace('@', "(RandomElement({x, 1}) = 0)"), next);
+    }
+    // Without a draw TLC evaluates it at each use too, as long as a variable
+    // has no value yet.
+    let text = "---- MODULE M ----\nEXTENDS Integers, TLC\nVARIABLES x, y\n\
+        Init == x = 0 /\\ (LET p == PrintT(x) IN IF p THEN p ELSE TRUE) /\\ y = 0\n\
+        Next == x < 2 /\\ x' = x + 1 /\\ y' = y\nInv == x < 9\n====\n";
+    for tlc in [false, true] {
+        let report = run(text, SAFETY, 1, tlc);
+        assert_eq!(report["verdict"], "success", "{report:#}");
+        let printed = report["output"].as_array().map_or(0, Vec::len);
+        assert_eq!(printed, 2, "{report:#}");
+    }
+    // Each action split from the `LET` binds the name again.
+    refused(
+        "x = 0",
+        "LET p == RandomElement({TRUE, FALSE}) IN (p /\\ x' = 1) \\/ (\\E k \\in {2, 3} : ~p /\\ x' = k)",
+    );
+}
+
+/// Two readings of a name that draws are refused unless they read one kept
+/// value in one expression: also where one stands in the value of another
+/// name, in `ENABLED`, in an argument or in a recursive operator (#3085).
+#[test]
+fn a_draw_read_through_another_name_is_refused() {
+    let draw = "LET s == RandomElement({TRUE, FALSE}) IN";
+    for read in [
+        "LET w == (s => ENABLED (s /\\ x' = 1)) IN w",
+        "LET w == (ENABLED (s /\\ x' = 1)) = s IN w",
+        "LET w == (ENABLED (s /\\ x' = 1)) = s IN w = TRUE",
+        "LET w == (s => ENABLED (LET z == s IN z /\\ x' = 1)) IN w",
+        "LET w == s IN w => ENABLED (s /\\ x' = 1)",
+        "LET w == s IN w /\\ ~s",
+        "Id(s => ENABLED (s /\\ x' = 1))",
+        "Id(s = ENABLED (LET z == s IN z /\\ x' = 1))",
+        "LET w == s IN IF x = 0 THEN w ELSE (w => ENABLED (s /\\ x' = 1))",
+        "LET RECURSIVE F(_) F(n) == IF n = 0 THEN s /\\ x' = x ELSE F(n - 1) IN ~s \\/ F(1)",
+    ] {
+        refused("x = 0", &format!("({draw} {read}) /\\ x' = (x + 1) % 3"));
+        refused("x = 0", &format!("{draw} ({read}) /\\ x' = (x + 1) % 3"));
+    }
+}
+
+/// A declaration that an `INSTANCE` substitutes is a name too. One that draws
+/// has one value, or is refused (#3085).
+#[test]
+fn a_substituted_draw_has_one_value_or_is_refused() {
+    for (kind, draw) in [
+        ("CONSTANT", "RandomElement({TRUE, FALSE})"),
+        ("VARIABLE", "RandomElement({TRUE, FALSE})"),
+        ("VARIABLE", "RandomElement({x = 0, x # 0})"),
+    ] {
+        for (body, runs) in [
+            ("(s => s)", false),
+            ("(~s \\/ s)", false),
+            ("s /\\ ~s", false),
+            ("((s = TRUE) => s)", false),
+            ("IF ~s THEN TRUE ELSE s", false),
+            ("(CASE ~s -> TRUE [] OTHER -> s)", false),
+            ("(s => (TRUE /\\ s))", false),
+            ("(s => ENABLED (s /\\ x' = 1))", false),
+            ("UNCHANGED s", draw == "RandomElement({TRUE, FALSE})"),
+            ("s = s'", draw == "RandomElement({TRUE, FALSE})"),
+            ("s' = s'", draw == "RandomElement({TRUE, FALSE})"),
+            ("s = s", true),
+            ("(s \\/ TRUE)", true),
+            ("(LET w == s IN w = w)", true),
+            ("s \\in BOOLEAN", true),
+        ] {
+            for (call, top) in [
+                ("LET I == INSTANCE Lib WITH s <- @ IN I!B", ""),
+                ("J!B", "J == INSTANCE Lib WITH s <- @"),
+                ("J(@)!B", "J(s) == INSTANCE Lib"),
+            ] {
+                let lib = format!(
+                    "---- MODULE Lib ----\nEXTENDS Integers\nVARIABLE x\n{kind} s\nB == ({body}) /\\ x' = (x + 1) % 3\n====\n"
+                );
+                let next = call.replace('@', draw);
+                let text = module("x = 0", &next).replace(
+                    "Id(p) == p",
+                    &format!("Id(p) == p\n{}", top.replace('@', draw)),
+                );
+                // The other forms can have a start-up value, or none under a
+                // prime.
+                let exact = top.is_empty();
+                for workers in [1, 4] {
+                    let report = run_with(Some(&lib), &text, SAFETY, workers, false);
+                    let ran = report["verdict"] == "success";
+                    assert!(
+                        ran || report["verdict"] == "unsupported",
+                        "{lib}{text}{report:#}"
+                    );
+                    if exact {
+                        assert_eq!(ran, runs, "{lib}{text}{report:#}");
+                    }
+                    if ran && body != "s /\\ ~s" {
+                        assert_eq!(report["statistics"]["distinct"], 3, "{lib}{text}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A selection from a name that draws, and `UNCHANGED` of one, read the value
+/// that the name keeps.
+#[test]
+fn a_part_of_a_name_that_draws_is_not_drawn_again() {
+    let draw = "RandomElement({TRUE, FALSE})";
+    for next in [
+        "LET s == <<@, 1>> IN (s[1] => s[1]) /\\ x' = (x + 1) % 3",
+        "LET s == [a |-> @] IN (~s.a \\/ s.a) /\\ x' = (x + 1) % 3",
+        "LET s == @ IN UNCHANGED s /\\ x' = (x + 1) % 3",
+    ] {
+        refused("x = 0", &next.replace('@', draw));
+    }
+}
+
+/// An action that a `LET` names and that draws is one action in the default
+/// profile (D-050), so it is refused where it could draw twice. One use runs,
+/// as does any number of uses without a draw.
+#[test]
+fn an_action_name_that_draws_is_used_once() {
+    for next in [
+        "LET A == x' = RandomElement(1..3) IN A /\\ A",
+        "LET A == x' = RandomElement(1..3) IN A /\\ x < 9 /\\ A",
+        "LET A == x' = RandomElement(1..3) IN A \\/ A",
+        "LET A == x' = RandomElement(1..3) IN (x < 2 /\\ A) \\/ (x > 1 /\\ A)",
+        "LET A == x' = RandomElement(1..3) IN ENABLED A /\\ A",
+        "LET A == x' = RandomElement(1..3) IN \\E k \\in {1, 2} : k > x /\\ A",
+        "LET A == x' = RandomElement(1..3) B == A IN B /\\ A",
+        "LET A == x' = RandomElement(1..3) IN \\E k \\in {1, 2} : A",
+        "LET A == x' = RandomElement(1..3) B(k) == A IN B(1) \\/ B(2)",
+        "LET A == x' = RandomElement({1, 2}) IN A \\/ (x' = 2 /\\ ~A)",
+        "LET A == x' = RandomElement({1, 2}) IN (x' = 2 /\\ ~A) \\/ A",
+        "LET A == x' = RandomElement({1, 2}) IN A \\/ (x' = 2 /\\ ~Id(A))",
+        "LET A == x' = RandomElement({1, 2}) B == A IN A \\/ (x' = 2 /\\ ~B)",
+        "LET A == x' = RandomElement({1, 2}) B == ~A IN A \\/ (x' = 2 /\\ B)",
+        "LET A == x' = RandomElement({1, 2}) B(k) == A IN B(1) \\/ (x' = 2 /\\ ~B(1))",
+        "LET A == x' = RandomElement({1, 2}) IN A \\/ (\\E k \\in {2} : x' = k /\\ ~A)",
+        "LET A == x' = RandomElement({1, 2}) IN A \\/ (IF x = 0 THEN x' = 2 /\\ ~A ELSE FALSE)",
+    ] {
+        refused("x = 0", next);
+    }
+    for next in [
+        "LET A == x' = RandomElement(1..3) IN A",
+        "LET A == x' = RandomElement(1..3) IN x < 2 /\\ A",
+        "LET A == x' = RandomElement(1..3) IN IF x < 2 THEN A ELSE A",
+        "LET A == x' = RandomElement(1..3) IN ENABLED A /\\ x' = 1",
+        "LET A == x < 3 /\\ x' = x + 1 IN A /\\ A",
+        "LET A == x < 3 /\\ x' = x + 1 IN A \\/ A",
+        "LET A == (LET p == PrintT(x) IN p) /\\ x' = 1 IN A /\\ A",
+        "\\E k \\in {1, 2} : LET A == x' = RandomElement(1..k) IN A",
+        "Draw(1) \\/ Draw(2)",
+    ] {
+        let text = format!(
+            "---- MODULE M ----\nEXTENDS Integers, TLC\nVARIABLE x\nInit == x = 0\n\
+             Draw(k) == LET A == x' = RandomElement(1..k) IN A\n\
+             Next == {next}\nInv == x < 9\n====\n"
+        );
+        let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+        for workers in [1, 4] {
+            let report = run(&text, cfg, workers, false);
+            assert_eq!(report["verdict"], "success", "{next}: {report:#}");
+        }
+    }
+}
+
+const SAFETY: &str = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+
+fn module(init: &str, next: &str) -> String {
+    format!(
+        "---- MODULE M ----\nEXTENDS Integers, TLC\nVARIABLE x\nId(p) == p\n\
+         Twice(p) == p /\\ x < 2 /\\ ~p\nInit == {init}\nNext == {next}\nInv == x < 9\n====\n"
+    )
+}
+
+/// Checks that the default profile refuses the shared effect in `init` or the
+/// step `next`.
+fn refused(init: &str, next: &str) {
+    let text = module(init, next);
+    for workers in [1, 4] {
+        let report = run(&text, SAFETY, workers, false);
+        assert_eq!(
+            report["verdict"], "unsupported",
+            "{init} {next}: {report:#}"
+        );
+        let why = report.to_string();
+        assert!(
+            why.contains("used in more than one conjunct"),
+            "{text}{why}"
+        );
+    }
+}
+
+/// Pinned TLC's generated states, distinct states and printed lines, for an
+/// effect that a `LET` names and one conjunct uses (#2987).
+#[test]
+fn an_effect_in_a_let_happens_where_it_is_used() {
+    for (next, generated, distinct, lines) in [
+        ("LET p == @ IN p /\\ x < 2 /\\ x' = x + 1", 3, 3, 3),
+        ("LET p == @ IN (p /\\ x < 2) /\\ x' = x + 1", 3, 3, 3),
+        ("LET p == @ IN x < 2 /\\ x' = x + 1 /\\ p", 3, 3, 2),
+        (
+            "LET p == @ IN p /\\ ENABLED (x' = x + 1) /\\ x < 2 /\\ x' = x + 1",
+            3,
+            3,
+            3,
+        ),
+        (
+            "\\E k \\in {1, 2} : LET p == @ IN p /\\ x < 2 /\\ x' = x + k",
+            5,
+            4,
+            8,
+        ),
+        (
+            "x < 2 /\\ (LET p == @ IN p /\\ TRUE) /\\ (LET q == @ IN q /\\ x' = x + 1)",
+            3,
+            3,
+            4,
+        ),
+        // Each value of `k` evaluates the `LET`, whether or not it reads `k`
+        // and whether or not another name has an equal value.
+        (
+            "\\E k \\in {1, 2} : LET p == @ IN p /\\ x < 3 /\\ x' = x + 1",
+            7,
+            4,
+            8,
+        ),
+        (
+            "\\E k \\in {1, 2} : \\E j \\in {k} : LET p == @ IN p /\\ x < 3 /\\ x' = x + j",
+            7,
+            5,
+            10,
+        ),
+        (
+            "(\\E k \\in {1, 2} : LET p == @ IN p /\\ x < 3 /\\ x' = x + k) \\/ (\\E j \\in {1, 2} : LET p == @ IN p /\\ x < 3 /\\ x' = x + j)",
+            13,
+            5,
+            20,
+        ),
+        // One arm of a conditional runs.
+        (
+            "LET p == @ IN (IF x < 1 THEN p ELSE p) /\\ x < 2 /\\ x' = x + 1",
+            3,
+            3,
+            3,
+        ),
+        (
+            "LET p == @ IN IF x < 1 THEN p /\\ x' = x + 1 ELSE p /\\ x < 2 /\\ x' = x + 1",
+            3,
+            3,
+            3,
+        ),
+        (
+            "LET p == @ IN (CASE x < 1 -> p [] x < 2 -> p [] OTHER -> p) /\\ x < 2 /\\ x' = x + 1",
+            3,
+            3,
+            3,
+        ),
+    ] {
+        for (effect, lines) in [("PrintT(x)", lines), ("TLCSet(1, x)", 0)] {
+            let text = format!(
+                "---- MODULE M ----\nEXTENDS Integers, TLC\nVARIABLE x\nInit == x = 0\n\
+                 Next == {}\nInv == x < 9\n====\n",
+                next.replace('@', effect)
+            );
+            let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+            for tlc in [false, true] {
+                for workers in [1, 4] {
+                    let report = run(&text, cfg, workers, tlc);
+                    let at = format!("{text}{workers} {tlc}{report:#}");
+                    assert_eq!(report["verdict"], "success", "{at}");
+                    assert_eq!(report["statistics"]["generated"], generated, "{at}");
+                    assert_eq!(report["statistics"]["distinct"], distinct, "{at}");
+                    let printed = report["output"].as_array().map_or(0, Vec::len);
+                    assert_eq!(printed, lines, "{at}");
+                }
+            }
         }
     }
 }

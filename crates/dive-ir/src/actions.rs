@@ -155,7 +155,8 @@ pub fn split(
 /// after the original definition. The splitter never evaluates or forces a
 /// value. Definition redirects remain distinct: looking up `Op <- Other`
 /// returns `Other`'s definition even when looking up `Other` returns a value.
-/// Callers without bound lookup information use [`split`].
+/// Callers without bound lookup information use [`split`]. A `LET` definition
+/// among `values` is a single action at its use in the same way.
 ///
 /// ```
 /// # use std::collections::{BTreeMap, BTreeSet};
@@ -273,6 +274,10 @@ impl Splitter<'_> {
                 }
             },
             Expr::Local(r) => match self.let_value(*r, frame) {
+                Some(d) if self.values.contains(&d) => ActionTree::Leaf {
+                    expr: e,
+                    name: ActionName::Def(d),
+                },
                 Some(d) => self.inline(e, d, true),
                 None => ActionTree::Throws { expr: e },
             },
