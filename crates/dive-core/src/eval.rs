@@ -1975,7 +1975,12 @@ impl Machine {
             }
             Node::InLazy { elem, set, neg } => {
                 let x = self.eval_norm(code, *elem)?;
-                let r = self.member_built(code, x, *set)?;
+                let r = match self.member_built(code, x, *set) {
+                    Err(e) if crate::eq3::is_typed(&e) => {
+                        self.member_of_listed(code, x, *set, e)?
+                    }
+                    r => r?,
+                };
                 Ok(Handle::bool(r != *neg))
             }
         }
@@ -2830,11 +2835,42 @@ impl Machine {
         }
     }
 
+    /// `x \in s`. Where a typed model value stops it beside a value that `s` may
+    /// not hold, as `"a"` in `{k \in ({"a"} \ {1}) : "a" = 1}`, `x` is compared
+    /// with the elements of `s` under each reading of what TLA+ leaves open. The
+    /// error stands unless all of them give one answer.
+    fn member_or_lazy(&mut self, code: &Code, x: Handle, s: P) -> Result<bool, Error> {
+        match self.member_or_built(code, x, s) {
+            Err(e) if crate::eq3::is_typed(&e) => self.member_of_listed(code, x, s, e),
+            answer => answer,
+        }
+    }
+
+    fn member_of_listed(
+        &mut self,
+        code: &Code,
+        x: Handle,
+        s: P,
+        error: Error,
+    ) -> Result<bool, Error> {
+        if !self.kleene() || self.debugger.is_some() || crate::eq3::reading_active() {
+            return Err(error);
+        }
+        let run = |m: &mut Self| {
+            let set = m.eval(code, s)?;
+            m.member(x, set)
+        };
+        match self.under_readings(run, |_, _| String::new())?.0 {
+            dive_value::readings::Verdict::Agreed(Shown(found, _)) => Ok(found),
+            _ => Err(error),
+        }
+    }
+
     /// `x \in s`. In the default profile, when building `s` stops on an
     /// identity TLA+ leaves open, membership is decided on the set's
     /// expression instead ([`Self::member_built`]): `TRUE \in {y \in {TRUE,
     /// 1} : y = TRUE}` holds whatever `TRUE = 1` means (ADR 0172 rule 1).
-    fn member_or_lazy(&mut self, code: &Code, x: Handle, s: P) -> Result<bool, Error> {
+    fn member_or_built(&mut self, code: &Code, x: Handle, s: P) -> Result<bool, Error> {
         let tested = match code.nodes.get(s as usize) {
             Some(Node::Powerset(base)) => *base,
             _ => s,
@@ -3461,8 +3497,8 @@ impl Machine {
                         && self.heap.int_cmp(x, hi) != Some(Greater));
                 }
                 // As for a nonempty interval.
-                if x.as_model_id().is_some() && compare::mv_type(&self.heap, x).is_none() {
-                    return Ok(false);
+                if x.as_model_id().is_some() {
+                    return self.mv_member(x);
                 }
                 Err(general(
                     "Attempted to check if the value:\na value that is not an integer\nis in the integer interval",
@@ -4845,7 +4881,10 @@ impl Machine {
         let mut open = Open::default();
         let member = |m: &mut Self, e: Handle| match &y {
             Ok(y) => m.member(e, *y),
-            Err(built) => m.member_of(code, e, built),
+            Err(built) => match m.member_of(code, e, built) {
+                Err(error) if crate::eq3::is_typed(&error) => m.member_of_listed(code, e, b, error),
+                held => held,
+            },
         };
         for (i, &e) in elems.iter().enumerate() {
             if self.kleene_try(&mut open, |m| member(m, e))? == Some(false) {

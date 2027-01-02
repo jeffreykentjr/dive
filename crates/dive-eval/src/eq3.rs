@@ -606,6 +606,9 @@ impl<'a> Kernel<'a> {
         if self.typed_atoms && outside_type(a, b) {
             return Ok(self.atom(a, b));
         }
+        if reading_joins(a, b) {
+            return Ok(Form::T);
+        }
         if matches!(a, Value::Model(_)) || matches!(b, Value::Model(_)) {
             // An untyped one differs from every other value, also from a set
             // whose size is open.
@@ -1685,6 +1688,13 @@ pub(crate) fn reading_equals(v: &Value) -> Vec<Value> {
         .flatten()
         .filter(|x| !same(x, v))
         .collect()
+}
+
+/// Whether the current reading makes `a` and `b` equal, where one is a typed
+/// model value that TLC cannot compare with the other. A set built under the
+/// reading keeps only one of the two: `{T_a, "a"}` holds `"a"` also as `T_a`.
+pub(crate) fn reading_joins(a: &Value, b: &Value) -> bool {
+    outside_type(a, b) && reading_equals(a).iter().any(|x| same(x, b))
 }
 
 /// `v`, or the Boolean that the current reading makes equal to it, as it does
