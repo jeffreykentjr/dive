@@ -669,6 +669,15 @@ its current state; its primed variables do not refer to the outer transition.
 A reached query error is reported even when a later guard is false, and
 unreached errors stay unreached.
 
+`ENABLED A` is also a value there, in both profiles: `(ENABLED A) = (x < 1)`,
+`IF ENABLED A THEN p ELSE q`, `{i \in S : ENABLED B(i)}`, or an argument of an
+operator, as in `H(ENABLED A)`. It is asked of the state in which the
+expression around it is evaluated. These refuse by name: an `ENABLED` under a
+prime, also through a name, as in `P(ENABLED A)` with `P(b) == b'`; one in a
+recursive function or in a recursive operator of a `LET`; one in an instance
+that renames a variable; and one in or beside an operator argument, as in
+`Ap(LAMBDA b : b, ENABLED A)`.
+
 On a lasso, `WF_v(A)` holds when `<<A>>_v` occurs on the cycle or `A` is
 disabled at some cycle state, and `SF_v(A)` when it occurs or `A` is disabled
 at every cycle state. An action whose guard reads a primed variable, such as
