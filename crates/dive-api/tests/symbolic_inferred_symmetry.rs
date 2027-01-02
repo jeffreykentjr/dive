@@ -161,6 +161,64 @@ fn a_step_split_between_processes_is_symmetric() -> Checked {
     Ok(())
 }
 
+/// `Done` reads the one process that has `f[p] = 1`. Where there are more,
+/// its guard is false and `CHOOSE` takes one of them, which a permutation
+/// does not keep.
+#[test]
+fn an_effect_is_compared_where_its_guard_holds() -> Checked {
+    let cfg = |invariant: &str| {
+        format!(
+            "CONSTANTS\n a = a\n b = b\n c = c\n P = {{a, b, c}}\nINIT Init\nNEXT Next\n\
+             INVARIANT {invariant}\nSYMMETRY Sym\nCHECK_DEADLOCK FALSE\n"
+        )
+    };
+    let module = "---- MODULE Model ----\nEXTENDS Integers, FiniteSets, TLC\n\
+                  CONSTANTS P, a, b, c\nVARIABLE f\nInit == f = [p \\in P |-> 0]\n\
+                  One == CHOOSE p \\in P : f[p] = 1\n\
+                  Start == \\E p \\in P : f[p] = 0 /\\ f' = [f EXCEPT ![p] = 1]\n\
+                  Done == Cardinality({p \\in P : f[p] = 1}) = 1 /\\ f' = [f EXCEPT ![One] = 2]\n\
+                  Next == Start \\/ Done\nTypeOK == f \\in [P -> 0..2]\n\
+                  Some == \\E p \\in P : f[p] < 2\nSym == Permutations(P)\n====\n";
+    for (label, strategy) in [
+        ("symbolic", Strategy::Symbolic),
+        ("compiled", Strategy::compiled(1)),
+    ] {
+        let name = format!("chosen-{label}");
+        let (status, row) =
+            symbolic_golden::strategy(&name, module, &cfg("TypeOK"), strategy.clone())?;
+        assert_eq!(status, Status::Success, "{label}: {row:?}");
+        // TLC's counts.
+        assert_eq!(number(&row, "distinct"), Some(10), "{label}");
+        assert_eq!(number(&row, "generated"), Some(14), "{label}");
+        let name = format!("chosen-broken-{label}");
+        let (status, row) = symbolic_golden::strategy(&name, module, &cfg("Some"), strategy)?;
+        assert_eq!(status, Status::Violation, "{label}: {row:?}");
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    }
+    Ok(())
+}
+
+/// The guard is symmetric and the effect is not, or the other way around.
+#[test]
+fn an_asymmetric_step_inside_the_layout_is_refused() -> Checked {
+    for (name, step) in [
+        (
+            "effect",
+            "owner # none /\\ owner' = owner /\\ x' = IF owner = One THEN 1 ELSE 0",
+        ),
+        ("guard", "owner = One /\\ owner' = owner /\\ x' = 1 - x"),
+    ] {
+        asymmetric(
+            name,
+            "x \\in {0, 1} /\\ owner = none",
+            step,
+            "x < 2",
+            "asymmetric action witnesses",
+        )?;
+    }
+    Ok(())
+}
+
 /// Only the invariant of one process has no value.
 #[test]
 fn an_asymmetric_failure_is_refused() -> Checked {

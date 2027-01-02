@@ -946,13 +946,95 @@ fn verify_generator(cx: &mut Cx<'_>, forward: &Bits, reverse: &Bits) -> Result<(
 /// state on both sides. A renaming mostly takes one guard to another, so the
 /// guards both sides have are left out first. Only the rest are counted state
 /// by state, which can need a diagram far larger than the guards.
+///
+/// An effect is a function of every state, and its value where the action is
+/// not enabled means nothing. Effects that differ there only are found last,
+/// among the witnesses that are left ([`same_under_guards`]).
 fn same_witnesses(cx: &mut Cx<'_>, after: &Witnesses, before: &Witnesses) -> Result<bool, Error> {
     let none = OrderedMap::new();
     let lost = before.keys().filter(|effect| !after.contains_key(effect));
+    let (mut left, mut right) = (Vec::new(), Vec::new());
     for effect in after.keys().chain(lost) {
         let renamed = after.get(effect).unwrap_or(&none);
         let own = before.get(effect).unwrap_or(&none);
         if extra_layers(cx, renamed, own)? != extra_layers(cx, own, renamed)? {
+            left.extend(beyond(effect, renamed, own));
+            right.extend(beyond(effect, own, renamed));
+        }
+    }
+    same_under_guards(cx, &left, right)
+}
+
+/// A witness of an action: its effect, its guard and how many share both.
+type Witness = (Effect, Bdd, u64);
+
+/// The witnesses with `effect` that `guards` has beyond `others`.
+fn beyond(
+    effect: &Effect,
+    guards: &OrderedMap<Bdd, u64>,
+    others: &OrderedMap<Bdd, u64>,
+) -> Vec<Witness> {
+    guards
+        .iter()
+        .filter_map(|(guard, copies)| {
+            let extra = copies.saturating_sub(others.get(guard).copied().unwrap_or(0));
+            (extra > 0).then(|| (effect.clone(), guard.clone(), extra))
+        })
+        .collect()
+}
+
+/// Whether each of `left` has a partner of its own in `right` with the same
+/// guard and, in the states of the guard, the same effect. That is an
+/// equivalence, so any order of pairing gives the same answer. `false` proves
+/// no asymmetry: the guards of one side can be split in another way.
+fn same_under_guards(
+    cx: &mut Cx<'_>,
+    left: &[Witness],
+    mut right: Vec<Witness>,
+) -> Result<bool, Error> {
+    for (effect, guard, copies) in left {
+        let mut open = *copies;
+        for (other, enabled, rest) in &mut right {
+            if open == 0 {
+                break;
+            }
+            if *rest == 0 || enabled != guard || !agree(cx, guard, effect, other)? {
+                continue;
+            }
+            let paired = open.min(*rest);
+            open -= paired;
+            *rest -= paired;
+        }
+        if open > 0 {
+            return Ok(false);
+        }
+    }
+    Ok(right.iter().all(|(_, _, rest)| *rest == 0))
+}
+
+/// Whether two effects lead from every state of `guard` to the same state. A
+/// bit that an effect leaves out keeps its value.
+fn agree(cx: &mut Cx<'_>, guard: &Bdd, left: &Effect, right: &Effect) -> Result<bool, Error> {
+    let bits: HashSet<Bit> = left
+        .iter()
+        .chain(right.iter())
+        .map(|(bit, _)| *bit)
+        .collect();
+    for bit in bits {
+        cx.manager.check()?;
+        let current = cx.manager.current(bit)?;
+        let value = |effect: &Effect| {
+            effect
+                .iter()
+                .find(|(changed, _)| *changed == bit)
+                .map_or_else(|| current.clone(), |(_, value)| value.clone())
+        };
+        let (left, right) = (value(left), value(right));
+        if left == right {
+            continue;
+        }
+        let left = cx.manager.and(guard, &left)?;
+        if left != cx.manager.and(guard, &right)? {
             return Ok(false);
         }
     }
