@@ -788,6 +788,7 @@ permutations is supported: all orders of six model values, or of four and of
 three others. The report counts symmetry classes. For this search,
 `Init`, the constraint, the invariants, the action properties and the
 actions must be symmetric on every state whose fields hold real values.
+What an action assigns counts only in the states where it is enabled.
 An asymmetric one is refused as
 `asymmetric Init, constraint or invariant`, `asymmetric property` or
 `asymmetric action witnesses`. With a temporal property the
