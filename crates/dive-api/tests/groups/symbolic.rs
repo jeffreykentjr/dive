@@ -312,6 +312,8 @@ mod symbolic_startup;
 mod symbolic_state_guards;
 #[path = "../symbolic_state_index.rs"]
 mod symbolic_state_index;
+#[path = "../symbolic_state_property.rs"]
+mod symbolic_state_property;
 #[path = "../symbolic_std_guards.rs"]
 mod symbolic_std_guards;
 #[path = "../symbolic_step_box_action.rs"]
