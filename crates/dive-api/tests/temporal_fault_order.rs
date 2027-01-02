@@ -1,6 +1,6 @@
-//! Two faults in one model (D-076): a temporal property that has no value in
-//! some state, and a deadlock, a violation or a failed `ASSUME`. TLC reports
-//! the property's error; dive may report the other fault. A replay confirms a
+//! Two faults in one model (D-076): a temporal property or a fairness
+//! condition that has no value in some state, and a deadlock, a violation or a
+//! failed `ASSUME`. TLC reports the evaluation error; dive may report the other fault. A replay confirms a
 //! deadlock or violation, and evaluating the assumption a failed `ASSUME`.
 //! Corpus `temporal-fault-order`.
 
@@ -103,6 +103,7 @@ fn the_reported_fault_is_confirmed_where_tlc_reports_the_other() -> TestResult {
         ("FaultDeadlock", 11),
         ("FaultInvariant", 12),
         ("FaultProperty", 13),
+        ("FaultFairness", 13),
     ] {
         assert_eq!(golden(name)?["result"]["exit_code"], 255, "{name}");
         for compat_tlc in [false, true] {
@@ -160,7 +161,7 @@ fn a_failed_assumption_is_reported_before_a_constant_part_of_the_property() -> T
 }
 
 /// The divergence never covers a success. With the second fault removed, the
-/// property's error or a refusal is all that is left to report.
+/// evaluation error or a refusal is all that is left to report.
 #[test]
 fn without_the_second_fault_the_error_is_never_a_success() -> TestResult {
     let dir = std::env::temp_dir().join(format!("dive-fault-order-{}", std::process::id()));
@@ -168,6 +169,7 @@ fn without_the_second_fault_the_error_is_never_a_success() -> TestResult {
         ("FaultDeadlock", "x < 1 /\\ x' = x + 1", "x' = 1"),
         ("FaultInvariant", "x' = x + 1", "x' = 1"),
         ("FaultProperty", "<>(x = 5)", "<>(x < 5)"),
+        ("FaultFairness", "x' > x", "x' >= 0"),
         ("FaultInitialInvariant", "x # 1", "x < 2"),
         ("FaultAssumption", "1 = 2", "1 = 1"),
     ] {

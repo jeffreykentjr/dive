@@ -15,7 +15,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Name (dive option) | TLC behavior (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
 | A walked `\A` that a defined element makes FALSE (D-083) | While a variable is still to be assigned, reads the first element of `S`, then the others from last to first, and stops with an evaluation error at an element without a value even when another makes `\A` FALSE | Core reports TLC's error; the symbolic strategies take the guard as FALSE and answer | None | changing | default (standing owner ruling) | `symbolic-quantifier-decided`; `crates/dive-api/tests/symbolic_quantifier_decided.rs` |
-| Another fault beside a temporal property with no value in some state (D-076) | Stops with the property's evaluation error (255, or 75 when it fails on two initial states) | Core and symbolic checking can report the model's deadlock or violation instead, with a trace that independent replay confirms, and Core a failed `ASSUME` | `--compat=tlc` does the same; a documented gap | changing | default (standing correct-by-default ruling) | `temporal-fault-order` (`FaultDeadlock`, `FaultInvariant`, `FaultProperty`, `FaultInitialInvariant`, `FaultAssumption`); `crates/dive-api/tests/temporal_fault_order.rs`; D-076 |
+| Another fault beside a temporal property or fairness condition with no value in some state (D-076) | Stops with that evaluation error (255, or 75 when it fails on two initial states) | Core and symbolic checking can report the model's deadlock or violation instead, with a trace that independent replay confirms, and Core a failed `ASSUME` | `--compat=tlc` does the same; a documented gap | changing | default (standing correct-by-default ruling) | `temporal-fault-order` (`FaultDeadlock`, `FaultInvariant`, `FaultProperty`, `FaultFairness`, `FaultInitialInvariant`, `FaultAssumption`); `crates/dive-api/tests/temporal_fault_order.rs`; D-076 |
 | `--property-proof` with `SYMMETRY` (D-075) | Checking one representative per symmetry class can hide an asymmetric invariant violation | The proof and its search for the first failure use the unreduced states | Same under `--compat=tlc` where supported | changing | default (standing correct-by-default ruling) | `symbolic-proof-symmetry`, `crates/dive-api/tests/symbolic_property_others.rs`, [D-075](tlc-differences.md#d-075-property-proofs-check-unreduced-states) |
 | Primed arguments under `ENABLED` in a renamed instance (D-081) | With `INSTANCE M WITH v <- x`, an argument, `LET` value or operator bound outside the `ENABLED` keeps the substitution, so its `v'` and the action's own `v'` are two unknowns and `ENABLED (v' = 0 /\ A)` is true for `A` = `v' = 1` | `ENABLED` binds the instance's own `v'`, also in an argument written in that module. An `ENABLED` over primed variables of two module levels is refused by name if its answer can depend on whether two of them are one variable | `--compat=tlc` keeps TLC's answer | changing | default (standing correct-by-default ruling) | `instance-enabled-argument`; `crates/dive-eval/tests/enabled_instances.rs`; `crates/dive-api/tests/core_free_primes.rs`; D-081 |
 | Temporal properties after the whole search (D-087) | Checks temporal properties during the search too, so a temporal violation can end the check before a deadlock or an invariant violation is reached | The symbolic strategies (`symbolic`, `compiled`) check them once the search has ended without another violation, and report the deadlock, invariant or action property that fails | Same under `--compat=tlc` | permanent | default (standing correct-by-default ruling) | `temporal-after-search` `Deadlock.cfg`; `crates/dive-api/tests/compiled_temporal.rs`; [D-087](tlc-differences.md#d-087-temporal-properties-after-the-whole-search) |
@@ -2576,16 +2576,17 @@ Corpus: `large-set-questions` `LargeSetAssume`; tests:
 
 ## D-076: Two faults, one in a temporal property
 
-A model can have two faults: a temporal property that has no value in some
-state, and a deadlock, a violated property or a failed `ASSUME`. TLC evaluates
+A model can have two faults: a temporal property or a fairness condition that
+has no value in some state, and a deadlock, a violated property or a failed
+`ASSUME`. TLC evaluates
 the constant parts of a property before any `ASSUME`, its state predicates on
 the initial states, and the operands of `[]<>`, `<>[]` and fairness when it
 expands each state, so it often reports the evaluation error first. Core and
 symbolic checking can report the other fault. Both faults are in the model,
 and which one a tool reports first follows its search order.
 
-The divergence applies in both profiles. TLC reports the property's evaluation
-error, and dive reports one of these real faults:
+The divergence applies in both profiles. TLC reports the evaluation error of the
+property or fairness condition, and dive reports one of these real faults:
 
 - a deadlock, or a violation of an invariant or a property, with a trace that
   independent replay confirms;
@@ -2594,15 +2595,22 @@ error, and dive reports one of these real faults:
 
 It never covers a success, a refusal, an internal error (exit 4), or a fault
 that this check does not confirm. Each of those, where TLC reports the
-property's error, is a defect or an unsupported case under its own name.
+evaluation error, is a defect or an unsupported case under its own name.
 
 | Model in `temporal-fault-order` | TLC | Core | Symbolic |
 |---|---|---|---|
 | `FaultDeadlock` | 2179 from `P` on `x = 0`, exit 255 | deadlock, exit 11 | the same as Core |
 | `FaultInvariant` | 2179 from `P` on `x = 0`, exit 255 | `Inv` violated, exit 12 | the same as Core |
 | `FaultProperty` | 2179 from `P` on `x = 1`, exit 255 | `V` violated, exit 13 | the same as Core |
+| `FaultFairness` | 1000 from `SF_x(x' # x /\ Next)` on `x = 0`, exit 255 | `V` violated, exit 13 | the same as Core |
 | `FaultInitialInvariant` | 1000 from `P` on `x = 0`, exit 255 | `Inv` violated, exit 12 | TLC's error and the violating state, exit 255 |
 | `FaultAssumption` | 1000 from a constant part of `P`, exit 255 | `ASSUME` false, exit 10 | refused |
+
+In `FaultFairness` the fairness condition is `SF_x(x' # x /\ Next)`. TLC decides
+`ENABLED` of that action from left to right and reads `x'` before `Next` gives
+it a value. With `Next /\ x' # x` TLC has no error. When no safety property is
+violated, dive refuses the model by name (`ENABLED of an action that reads x'
+before it gives x' a value`).
 
 The two faults can be in one property. In `LaterTableauNextError` of
 `next-error-temporal`, `<>(1 \div x = 1)` has no value on `x = 0`, and the

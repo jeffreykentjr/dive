@@ -65,9 +65,9 @@ reproduce TLC:
 - A property such as `~(\A i \in {} : []TRUE)` is checked, where TLC stops at
   start-up with error 2214 and exit 255
   ([D-048](#d-048-temporal-formulas-tlc-refuses-at-start-up)).
-- A model with a temporal property that has no value in some state, and also a
-  deadlock, a violation or a failed `ASSUME`, can end with that other fault
-  where TLC reports the evaluation error
+- A model with a temporal property or a fairness condition that has no value in
+  some state, and also a deadlock, a violation or a failed `ASSUME`, can end
+  with that other fault where TLC reports the evaluation error
   ([D-076](#d-076-two-faults-one-in-a-temporal-property)).
 - A safety-only temporal property ends with a validated finite prefix, exit
   12, as in TLC, but at dive's own stop, so the trace length can differ. On a
@@ -3589,6 +3589,21 @@ with or without `--compat=tlc`. `dive check` also reports a failed `ASSUME`
 before an error in a constant part of a property, such as `1 \div 0 = 0`,
 which TLC evaluates first.
 
+The error can also be in a fairness condition of the specification:
+
+```tla
+Init == x = 0
+Next == x' \in {(x + 1) % 4, 0}
+Spec == Init /\ [][Next]_x /\ SF_x(x' # x /\ Next)
+V == [][x' > x]_x
+```
+
+TLC reads `x'` in `x' # x` before `Next` gives it a value, and exits 255. dive
+reports that the step from `x = 1` to `x = 0` violates `V`, and exits 13, with
+or without `--compat=tlc`. Write `SF_x(Next /\ x' # x)`, and TLC reports the
+violation too. Without a violated safety property, dive refuses the first form
+by name.
+
 Symbolic checking gives TLC's error when a property has no value on an initial
 state, as in `<>(1 \div x = 1)` from `x = 0`, for up to 65,536 initial states
 in a model without effects. When several faults are present at start-up, it may
@@ -3615,8 +3630,8 @@ dive reports another fault in place of TLC's error only when that fault is
 real. The trace of a deadlock or violation replays from the specification, and
 `dive validate-trace` confirms it. A failed `ASSUME` has no trace: evaluate the
 assumption to confirm it. This difference is never a reason for dive to report
-success. A model whose only fault is the undefined property ends with the error
-or is refused by name.
+success. A model whose only fault is the undefined property or fairness
+condition ends with the error or is refused by name.
 
 ## D-079: A function built inside a cached argument
 
