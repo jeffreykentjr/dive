@@ -751,6 +751,7 @@ are in git history.
 
 - The in-process symbolic checker clusters forward relations once per check. `--strategy symbolic --workers N` allows up to N threads for each bit-level image. The default is one thread.
 - Fairness checks with `--workers` above 1 now answer `ENABLED` from a state's recorded successors, as one-worker checks already did. ElevatorLivenessLarge and ElevatorLivenessMedium were slower with 4 or 8 workers than with 1 in 0.2.0 for this reason.
+- `dive check` and `dive simulate` accept a model with a `CHOOSE`, `\A` or `\E` that has no set, such as `None == CHOOSE v : v \notin Nat`, and give its verdict when the expression is never evaluated. Where it is evaluated they report TLC's error with the behavior, name the definition, and suggest `CONSTANT None = None` where the configuration can replace it. They refused every such model as `an unbounded quantifier or CHOOSE`. The symbolic strategies except `smt` also stop only where the expression is reached.
 
 ## 0.3.0
 

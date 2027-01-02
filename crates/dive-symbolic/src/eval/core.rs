@@ -1246,6 +1246,10 @@ pub fn quant(
         QuantKind::Exists => false,
         QuantKind::Choose => return super::choose::choose(cx, bounds, body, env, assigned),
     };
+    if bounds.iter().any(|bound| bound.domain.is_none()) {
+        super::choose::unbounded(cx, "unbounded binder")?;
+        return Ok(Value::Bool(cx.manager.constant(false)));
+    }
     let binder = Binder {
         bounds,
         multiple: true,

@@ -499,7 +499,8 @@ fn arguments_are_evaluated_left_to_right_before_the_body() -> Outcome<()> {
 Three(a, b, c) == {c, "body"}
 Call == Three("a", "b", "c")
 Refused == Three("a", {[p \in {0} |-> "b"]}, "c")
-Choose == Three((CHOOSE k : TRUE), {[p \in {0} |-> "b"]}, "c")
+Unread == Three((CHOOSE k : TRUE), "b", "c")
+Read == Three("a", "b", (CHOOSE k : TRUE))
 "#;
     assert_eq!(order(defs, "Call")?, (seen(&["a", "b", "c", "body"]), None));
     // The first argument to refuse decides; the ones after it are not read.
@@ -507,10 +508,11 @@ Choose == Three((CHOOSE k : TRUE), {[p \in {0} |-> "b"]}, "c")
         order(defs, "Refused")?,
         (seen(&["a", "0", "b"]), Some("set of nonscalars".to_owned()))
     );
-    // An unbounded CHOOSE is refused before any argument after it is read.
+    // An unbounded CHOOSE is refused where the body reads it, as in TLC.
+    assert_eq!(order(defs, "Unread")?, (seen(&["b", "c", "body"]), None));
     assert_eq!(
-        order(defs, "Choose")?,
-        (Vec::new(), Some("unbounded CHOOSE".to_owned()))
+        order(defs, "Read")?,
+        (seen(&["a", "b"]), Some("unbounded CHOOSE".to_owned()))
     );
     Ok(())
 }

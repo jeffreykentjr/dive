@@ -186,6 +186,18 @@ pub fn locate_error(r: &mut CheckResult, ir: &Ir) {
         Verdict::EvaluationError { cause, .. } => position(cause, ir),
         _ => None,
     };
+    if let Verdict::EvaluationError { cause, .. } = &r.verdict
+        && let Some(hint) = unbounded_hint(cause, ir)
+    {
+        r.notes.push(hint);
+    }
+}
+
+/// The definition of the unbounded `CHOOSE`, `\A` or `\E` that raised `error`.
+#[doc(hidden)]
+#[must_use]
+pub fn unbounded_hint(error: &dive_eval::EvalError, ir: &Ir) -> Option<String> {
+    ir.unbounded_hint_at(error.innermost()?)
 }
 
 /// Where in `ir` the innermost expression that raised `error` is.

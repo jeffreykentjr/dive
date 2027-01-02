@@ -2042,6 +2042,9 @@ feature:
   sibling disjunct does not guard the choice. A partial `LET` value is
   checked where it is used. Otherwise the choice is the least member in
   `dive check`'s value order that satisfies `P`;
+- a `CHOOSE`, `\A` or `\E` without a domain, such as `CHOOSE v : v \notin Nat`.
+  `symbolic`, `symbolic-path` and `compiled` stop only where a search reads it,
+  with Core's evaluation error when Core confirms it. `smt` always refuses it;
 - a configuration the selected strategy does not admit, such as constraints
   for `compiled` or symmetry without a configured layout for `symbolic-path`;
 - an `INSTANCE` substitution the strategies cannot write out. Each instance

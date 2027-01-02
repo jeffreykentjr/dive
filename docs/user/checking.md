@@ -552,8 +552,23 @@ Core can construct the function in an unbounded `CHOOSE g : g = [n \in D |-> e]`
 when `D` is a finite domain of small integers and any self-lookup in `e` is exactly
 `g[n - 1]`. It builds entries in ascending order and reports a diagnostic when
 a demanded predecessor is missing or an entry is undefined. The unchanged
-LuPastry+ routing-table definition uses this form. The TLC comparison profile
-reports the unbounded-CHOOSE refusal. [Compatibility details](../tlc-differences.md#d-046-finite-function-equations-with-strict-predecessors).
+LuPastry+ routing-table definition uses this form. `--compat=tlc`
+reports TLC's error instead. [Compatibility details](../tlc-differences.md#d-046-finite-function-equations-with-strict-predecessors).
+
+### Expressions without a domain
+
+A `CHOOSE v : P`, `\A v : P` or `\E v : P` without a set has no value in TLC.
+`dive check` and `dive simulate` report TLC's evaluation error where they
+evaluate one, with the behavior that leads to it. A model that never evaluates
+it gets its verdict. The usual case is a definition such as
+`None == CHOOSE v : v \notin Nat` that the configuration should replace:
+
+```
+CONSTANT None = None
+```
+
+The report names the definition and suggests that line. One inside a temporal
+formula such as `<>P` or `WF_v(A)` is refused, also when it is never reached.
 
 ### Higher-order operators
 

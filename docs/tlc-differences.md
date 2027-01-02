@@ -1156,7 +1156,8 @@ read is at the strict predecessor. The base case must avoid reading a missing
 predecessor. Each demanded entry must evaluate to a value. The independent
 trace validator checks the equation on the original source.
 
-The TLC comparison profile retains the named unbounded CHOOSE refusal.
+`--compat=tlc` reports TLC's error where the `CHOOSE` is
+evaluated. So does the default profile for any other unbounded `CHOOSE`.
 See [the decision record](decisions/0165-finite-predecessor-function-equations.md).
 
 ## Under consideration

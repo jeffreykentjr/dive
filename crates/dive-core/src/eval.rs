@@ -356,6 +356,23 @@ pub(crate) struct Searches {
     pub(crate) first: Option<dive_value::Value>,
 }
 
+/// A `CHOOSE`, `\A` or `\E` without a domain is evaluated.
+fn unbounded(kind: Quant, hint: Option<&str>) -> Error {
+    let (name, form) = match kind {
+        Quant::Exists => ("\\E", "\\E x \\in S: P(x)"),
+        Quant::Forall => ("\\A", "\\A x \\in S: P(x)"),
+        Quant::Choose => ("CHOOSE", "CHOOSE x \\in S: P(x)"),
+    };
+    let mut what = format!(
+        "TLC attempted to evaluate an unbounded {name}.\nMake sure that the expression is of form {form}."
+    );
+    if let Some(hint) = hint {
+        what.push('\n');
+        what.push_str(hint);
+    }
+    general(&what)
+}
+
 /// No element satisfies a `CHOOSE`.
 fn no_choice() -> Error {
     general(
@@ -1731,6 +1748,7 @@ impl Machine {
                 body,
             } => self.prefix_fcn(code, bind, *function, *body),
             Node::Quant { kind, binds, body } => self.quant(code, *kind, binds, *body),
+            Node::Unbounded { kind, hint } => Err(unbounded(*kind, hint.as_deref())),
             Node::Apply(f, a) => {
                 if self.opts.actor_rows
                     && self.fuel == u64::MAX

@@ -21,7 +21,9 @@ pub(super) fn exists(
     emit: &mut EmitBranch<'_>,
 ) -> Result<(), Error> {
     let guard = call.init && eval::node(cx.ir, call.expr)?.level == dive_ir::Level::Constant;
-    if guard && call.assigned.len() == cx.model.names.len() {
+    // Without a domain there is nothing to walk: the quantifier has no value.
+    let unbounded = bounds.iter().any(|bound| bound.domain.is_none());
+    if unbounded || guard && call.assigned.len() == cx.model.names.len() {
         return yield_guard(cx, call, emit);
     }
     let binder = Binder {
@@ -84,7 +86,8 @@ pub(super) fn state_quantifier(
             &eval::node(cx.ir, body)?.expr,
             Expr::Builtin { op, .. } if guard_builtin(*op)
         );
-    if single || call.assigned.len() >= cx.model.names.len() {
+    let unbounded = bounds.iter().any(|bound| bound.domain.is_none());
+    if single || unbounded || call.assigned.len() >= cx.model.names.len() {
         return yield_guard(cx, call, emit);
     }
     let binder = Binder {

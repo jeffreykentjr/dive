@@ -473,18 +473,17 @@ fn a_tuple_pattern_needs_a_domain_and_distinct_names() -> Outcome<()> {
         let first = bound["vars"][0].clone();
         bound["vars"][1] = first;
     })?;
-    for (doc, reason) in [
-        (unbounded, "unbounded binder"),
-        (
-            repeated,
-            "expected distinct names in a bounded tuple pattern",
-        ),
-    ] {
-        let mut manager = Manager::new(&Limits::default()).map_err(text)?;
-        assert_eq!(
-            bind(&mut manager, &doc, Some("TypeOK"), "Safe").err(),
-            Some(Error::refusal(reason))
-        );
-    }
+    let mut manager = Manager::new(&Limits::default()).map_err(text)?;
+    assert_eq!(
+        bind(&mut manager, &repeated, Some("TypeOK"), "Safe").err(),
+        Some(Error::refusal(
+            "expected distinct names in a bounded tuple pattern"
+        ))
+    );
+    // Without a domain it has no value: the states that read it are recorded.
+    let mut manager = Manager::new(&Limits::default()).map_err(text)?;
+    let bound = bind(&mut manager, &unbounded, Some("TypeOK"), "Safe").map_err(text)?;
+    let partials: Vec<&String> = bound.model.action_partials.keys().collect();
+    assert_eq!(partials, ["unbounded binder"]);
     Ok(())
 }

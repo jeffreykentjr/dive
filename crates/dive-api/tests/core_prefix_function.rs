@@ -59,7 +59,10 @@ fn builds_and_replays_a_unique_prefix() {
         model.validate(&damaged).validation,
         Validation::Invalid(_)
     ));
-    assert_eq!(check(&directory, &original, true)["verdict"], "unsupported");
+    // TLC builds no such function: it reports the unbounded CHOOSE.
+    let compatible = check(&directory, &original, true);
+    assert_eq!(compatible["verdict"], "evaluation-error", "{compatible}");
+    assert_eq!(compatible["tlc"]["exit_status"], 75, "{compatible}");
     std::fs::remove_dir_all(directory).expect("cleanup");
 }
 
@@ -77,9 +80,12 @@ fn empty_domain_and_demanded_failures() {
     for (expression, verdict) in [
         (
             r"CHOOSE g : g = [n \in 1..2 |-> IF n = 1 THEN g[2] ELSE g[1]]",
-            "unsupported",
+            "evaluation-error",
         ),
-        (r"CHOOSE g : g = [n \in 1..1 |-> g[n] + 1]", "unsupported"),
+        (
+            r"CHOOSE g : g = [n \in 1..1 |-> g[n] + 1]",
+            "evaluation-error",
+        ),
         (
             r"CHOOSE g : g = [n \in 1..1 |-> g[n-1]]",
             "evaluation-error",
@@ -88,7 +94,10 @@ fn empty_domain_and_demanded_failures() {
             r"CHOOSE g : g = [n \in 1..1 |-> IF n = 1 THEN 1 \div 0 ELSE g[n-1]]",
             "evaluation-error",
         ),
-        (r"CHOOSE g : g = [n \in 1..1 |-> DOMAIN g]", "unsupported"),
+        (
+            r"CHOOSE g : g = [n \in 1..1 |-> DOMAIN g]",
+            "evaluation-error",
+        ),
     ] {
         let row = check(&directory, &source(expression, "x' = Build[1]"), false);
         assert_eq!(row["verdict"], verdict, "{expression} {row}");
