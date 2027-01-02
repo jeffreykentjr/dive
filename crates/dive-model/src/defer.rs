@@ -100,7 +100,9 @@ pub(crate) fn symmetry_startup(b: &Binder<'_>, definition: DefId) -> SymmetrySta
     }
 }
 
-fn role_names(cfg: &dive_config::ModelConfig) -> impl Iterator<Item = &dive_config::Name> {
+pub(crate) fn role_names(
+    cfg: &dive_config::ModelConfig,
+) -> impl Iterator<Item = &dive_config::Name> {
     cfg.init
         .iter()
         .chain(cfg.next.iter())
@@ -122,7 +124,9 @@ fn only_a_predicate(cfg: &dive_config::ModelConfig, name: &str) -> bool {
         .any(|n| n.text == name)
 }
 
-fn evaluator_names(cfg: &dive_config::ModelConfig) -> impl Iterator<Item = &dive_config::Name> {
+pub(crate) fn evaluator_names(
+    cfg: &dive_config::ModelConfig,
+) -> impl Iterator<Item = &dive_config::Name> {
     cfg.view
         .iter()
         .chain(cfg.alias.iter())

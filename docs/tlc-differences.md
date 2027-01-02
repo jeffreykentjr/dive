@@ -2287,6 +2287,29 @@ or a refusal in both modes.
 
 ---
 
+## D-095: Standard operators of an instance with parameters
+
+```tla
+---- MODULE Y ----
+EXTENDS Naturals
+VARIABLE x
+====
+```
+
+In a model with `A(x) == INSTANCE Y`, `A(n)!<(n, 3)` means `n < 3`. TLC passes
+the `n` of `A(n)` to its own `<` as well and stops with an evaluation error.
+This happens for every operator that TLC implements in Java, such as `+`, `..`,
+`Len`, `Append` or `Cardinality`, and for `A(n)!Nat`.
+
+| Mode | Behavior |
+|---|---|
+| **Default** | The operator gets its own arguments. |
+| `--compat=tlc` | Refused by name. |
+
+Passing such an operator on, as in `F(A!Len)`, is refused in both modes.
+
+---
+
 ## D-094: Nat and Int of an instance in a LET
 
 ```tla

@@ -161,3 +161,65 @@ fn the_symbolic_strategies_read_nat_of_an_instance_in_a_let() {
         assert_eq!(folder.symbolic(true), [compat; 2]);
     }
 }
+
+/// How an instance with a parameter is written, and its name applied.
+const PARAMETERS: [(&str, &str); 3] = [
+    ("A(n)", "{}"),
+    ("I(n)", "LET I(x) == INSTANCE Y IN {}"),
+    ("I(7)", "LET I(y) == INSTANCE Y WITH x <- y IN {}"),
+];
+
+/// True claims about the operators of an instance `I` of `Y`.
+const OPERATORS: [&str; 10] = [
+    "I!<(n, 3)",
+    "I!+(n, 1) = n + 1",
+    "I!-(n, 1) = n - 1",
+    "I!..(0, n) = 0..n",
+    "I!-.(n) = 0 - n",
+    "n \\in I!Nat",
+    "0 - n \\in I!Int",
+    "I!Len(<<n, n>>) = 2",
+    "I!Append(<<n>>, 1) = <<n, 1>>",
+    "<<n>> \\in I!Seq({n})",
+];
+
+/// TLC passes the instance's argument to its own operator and exits with 75
+/// on each of these.
+#[test]
+fn an_operator_of_an_instance_with_a_parameter_gets_its_own_arguments() {
+    let folder = Folder::new("parameter");
+    for constant in ["", "CONSTANT Nat <- S"] {
+        for (name, place) in PARAMETERS {
+            for operator in OPERATORS {
+                for (not, exit) in [("", 0), ("~", 12)] {
+                    let about = operator.replace("I!", &format!("{name}!"));
+                    let claim = place.replace("{}", &format!("{not}({about})"));
+                    folder.write(&claim, "INVARIANT", constant);
+                    assert_eq!(folder.core(false), exit, "{constant} {claim}");
+                    assert_eq!(folder.core(true), 3, "{constant} {claim}");
+                    for verdict in folder.symbolic(false) {
+                        assert!(
+                            verdict == "unsupported" || (verdict == "success") == (exit == 0),
+                            "{constant} {claim} {verdict}"
+                        );
+                    }
+                    assert_eq!(folder.symbolic(true), ["unsupported"; 2], "{claim}");
+                }
+            }
+        }
+    }
+}
+
+/// An operator passed on takes the instance's argument first, so it stays
+/// refused.
+#[test]
+fn an_operator_of_an_instance_with_a_parameter_is_refused_where_it_is_passed_on() {
+    let folder = Folder::new("passed-on");
+    for not in ["", "~"] {
+        let claim = format!("LET F(G(_, _)) == G(n, <<n>>) IN {not}(F(A!Len) = 1)");
+        folder.write(&claim, "INVARIANT", "");
+        for compat in [false, true] {
+            assert_eq!(folder.core(compat), 3, "{claim} {compat}");
+        }
+    }
+}

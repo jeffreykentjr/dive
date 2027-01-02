@@ -740,7 +740,8 @@ fn binder<'a>(
     let ir = if opts.eval.comparisons == dive_eval::Comparisons::Tlc {
         ir
     } else {
-        ir.with_let_number_sets().map_or(ir, Arc::new)
+        let ir = ir.with_let_number_sets().map_or(ir, Arc::new);
+        ir.with_instance_operators().map_or(ir, Arc::new)
     };
     let walk = {
         let t = tables::Tables::new(ir.clone()).map_err(|error| {

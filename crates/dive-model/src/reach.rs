@@ -82,7 +82,18 @@ pub(crate) fn unsupported(b: &Binder<'_>, model: &Model) -> Vec<Unsupported> {
     out.extend(apalache_placeholders(b, ir, &used));
     // Java overrides dive does not implement, reachable from what is checked.
     let mut refused: BTreeSet<String> = BTreeSet::new();
+    let through_instances = instance_operators(b, used);
     for r in ir.refusals() {
+        if matches!(r.feature, dive_ir::Feature::InstanceOperator(_)) {
+            if through_instances
+                .get(r.def.index())
+                .copied()
+                .unwrap_or(true)
+            {
+                refused.insert(r.feature.name());
+            }
+            continue;
+        }
         // A configured literal replaces the entire definition. No request in
         // its former body executes. Redirect targets keep their own rules.
         if reach.get(r.def.index()).copied().unwrap_or(false)
@@ -153,6 +164,24 @@ fn apalache_placeholders(b: &Binder<'_>, ir: &dive_ir::Ir, used: &[bool]) -> Vec
         }
     }
     out
+}
+
+/// The definitions in which a standard operator read through an `INSTANCE`
+/// with parameters is refused: those `used` has and all that the names in the
+/// configuration lead to. A role is the body of its definition, which `used`
+/// leaves out.
+fn instance_operators(b: &Binder<'_>, mut used: Vec<bool>) -> Vec<bool> {
+    let named: Vec<DefId> = crate::defer::role_names(b.cfg)
+        .chain(crate::defer::evaluator_names(b.cfg))
+        .filter_map(|name| match b.ir().lookup(b.ir().root(), &name.text) {
+            Some(dive_ir::Symbol::Def(def)) => Some(def),
+            _ => None,
+        })
+        .collect();
+    for (used, named) in used.iter_mut().zip(b.ir().reachable_defs(&named)) {
+        *used |= named;
+    }
+    used
 }
 
 /// Every definition any role may evaluate: the checking path's `roots`, plus

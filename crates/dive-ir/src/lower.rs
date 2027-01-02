@@ -159,7 +159,7 @@ struct Lowerer<'a> {
     tlc_vars: Vec<VarId>,
     consts: Vec<DeclId>,
     substituted: HashSet<NodeId>,
-    std_bodies: HashMap<NodeId, StdOp>,
+    std_bodies: HashMap<NodeId, (StdOp, usize)>,
     exprs: Vec<Node>,
     sema_nodes: Vec<u32>,
     prime_origins: Vec<(ExprId, Origin)>,
@@ -460,7 +460,7 @@ impl<'a> Lowerer<'a> {
                     && op.phase() == Phase::ModuleClass
                     && let Some(body) = od.body
                 {
-                    self.std_bodies.insert(body, op);
+                    self.std_bodies.insert(body, (op, od.params.len()));
                 }
             }
         }
@@ -484,7 +484,7 @@ impl<'a> Lowerer<'a> {
                 && od.kind == SemaDefKind::UserDefined
                 && let Some(body) = od.body
             {
-                self.std_bodies.insert(body, op);
+                self.std_bodies.insert(body, (op, od.params.len()));
             }
         }
     }
@@ -492,13 +492,19 @@ impl<'a> Lowerer<'a> {
     /// The override of a definition: its body, or the body under its
     /// substitution wrappers, carries one (`SymbolNodeValueLookupProvider.lookup`).
     fn std_of(&self, def: NodeId) -> Option<StdOp> {
+        self.std_with_extra(def).map(|(op, _)| op)
+    }
+
+    /// [`Self::std_of`] and how many parameters of an `INSTANCE` come before
+    /// the operator's own, as `n` in `I(n)!Len(s)`.
+    fn std_with_extra(&self, def: NodeId) -> Option<(StdOp, usize)> {
         let NodeKind::OpDef(od) = &self.m.node(def).kind else {
             return None;
         };
         let mut body = od.body?;
         loop {
-            if let Some(&op) = self.std_bodies.get(&body) {
-                return Some(op);
+            if let Some(&(op, own)) = self.std_bodies.get(&body) {
+                return Some((op, od.params.len().saturating_sub(own)));
             }
             match &self.m.node(body).kind {
                 NodeKind::SubstIn(d) => body = d.body?,
@@ -945,6 +951,20 @@ impl<'a> Lowerer<'a> {
         });
     }
 
+    /// Records that `expr` reads the standard operator `op` through an
+    /// `INSTANCE` with parameters. TLC's own operator gets the instance's
+    /// arguments too, before the ones written for it, and stops with an error.
+    fn refuse_instance_operator(&mut self, op: StdOp, expr: ExprId) {
+        if !self.in_std_body {
+            let def = self.owner();
+            self.refusals.push(Refusal {
+                feature: Feature::InstanceOperator(op),
+                expr,
+                def,
+            });
+        }
+    }
+
     #[allow(clippy::too_many_lines, reason = "one arm per kind of semantic node")]
     fn expr(&mut self, node: NodeId) -> ExprId {
         let kind = &self.m.node(node).kind;
@@ -1190,6 +1210,9 @@ impl<'a> Lowerer<'a> {
         if let NodeKind::OpArg(d) = &self.m.node(node).kind {
             let op = d.op;
             let r = self.op_ref(op, node);
+            if let Some((s, 1..)) = self.std_with_extra(op) {
+                self.refuse_instance_operator(s, ExprId(u32::MAX));
+            }
             if let OpRef::Std(s) = r {
                 let e = self.push(Expr::Unbound(s.qualified_name().into()), node);
                 // Record the refusal against a node at the argument's place.
@@ -1304,7 +1327,10 @@ impl<'a> Lowerer<'a> {
 
     fn appl(&mut self, node: NodeId, d: &OpApplData) -> ExprId {
         let e = self.appl_node(node, d);
-        self.note_passed_copies(e, 1, d.operands.iter().copied().flatten());
+        let extra = self
+            .std_with_extra(d.operator)
+            .map_or(0, |(_, extra)| extra);
+        self.note_passed_copies(e, 1, d.operands.iter().skip(extra).copied().flatten());
         e
     }
 
@@ -1346,7 +1372,7 @@ impl<'a> Lowerer<'a> {
                 let r = self.local_ref(depth, slot);
                 return self.push(Expr::Local(r), node);
             }
-            Some(Binding::LocalDef(id)) => {
+            Some(Binding::LocalDef(id)) if !matches!(self.std_with_extra(op), Some((_, 1..))) => {
                 let args = self.args(operands, true, node);
                 return self.push(
                     Expr::Apply {
@@ -1356,9 +1382,10 @@ impl<'a> Lowerer<'a> {
                     node,
                 );
             }
-            None => {}
+            _ => {}
         }
-        if let Some(s) = self.std_of(op) {
+        if let Some((s, extra)) = self.std_with_extra(op) {
+            let operands = operands.get(extra..).unwrap_or_default();
             let args = self.args(operands, s.kind() == StdKind::Evaluating, node);
             let args: Vec<Arg> = args
                 .into_iter()
@@ -1378,6 +1405,9 @@ impl<'a> Lowerer<'a> {
                 node,
             );
             self.refuse(s, e);
+            if extra > 0 {
+                self.refuse_instance_operator(s, e);
+            }
             if self.is_other_copy(node, op) {
                 self.other_std_uses.insert((e, 0));
             }
