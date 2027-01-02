@@ -223,7 +223,8 @@ impl Core {
     }
 
     /// Asks the host now and then whether the run is to stop, between the
-    /// applications of unbuilt functions, which no loop counts. The question
+    /// uses of definitions and of unbuilt functions, which no loop counts: a
+    /// chain of definitions that each use the one before twice has 2^n. The question
     /// does not count as work ([`crate::HostControl::stopping`]).
     pub(crate) fn application_stop(&self) -> Result<()> {
         let due = APPLICATIONS.with(|counter| {

@@ -2928,6 +2928,7 @@ impl Expander<'_> {
                 "next-state action expansion limit",
             ))
         })?;
+        self.evaluator.core.loop_work().map_err(Split1::Fatal)?;
         let params = match name {
             ActionName::Def(d) => self
                 .stack

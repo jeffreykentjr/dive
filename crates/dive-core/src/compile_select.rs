@@ -94,13 +94,14 @@ impl Compiler<'_> {
                     self.select(body, env, rest, depth)
                 };
                 self.unbind_bounds(saved);
-                Ok(walked?.map(|body| {
-                    self.gpush(GNode::FcnAction {
-                        binds: binds.into(),
-                        arg,
-                        body,
-                    })
-                }))
+                let Some(body) = walked? else {
+                    return Ok(None);
+                };
+                Ok(Some(self.gpush(GNode::FcnAction {
+                    binds: binds.into(),
+                    arg,
+                    body,
+                })?))
             }
             Expr::Record(fields) => {
                 let mut entries = Vec::with_capacity(fields.len());
@@ -127,7 +128,7 @@ impl Compiler<'_> {
                 let cond = self.p(cond, env, Mode::Plain)?;
                 let then = self.or_guard(taken, then, env, path)?;
                 let other = self.or_guard(not, other, env, path)?;
-                Ok(Some(self.gpush(GNode::If { cond, then, other })))
+                Ok(Some(self.gpush(GNode::If { cond, then, other })?))
             }
             Expr::Case { arms, other } => {
                 let mut found = false;
@@ -156,18 +157,18 @@ impl Compiler<'_> {
                 Ok(Some(self.gpush(GNode::Case {
                     arms: out.into(),
                     other,
-                })))
+                })?))
             }
             Expr::Let { defs, body } => {
                 let (g, reset) =
                     self.let_scope(&defs, env, |c| c.select(body, env, path, depth))?;
-                Ok(self.scoped(g, reset))
+                self.scoped(g, reset)
             }
             Expr::Subst { bindings, body } => {
                 let (g, reset) = self.subst_scope(&bindings, env, Mode::Plain, |c| {
                     c.select(body, env, path, depth)
                 })?;
-                Ok(self.scoped(g, reset))
+                self.scoped(g, reset)
             }
             Expr::SubstRef {
                 decl,
@@ -233,17 +234,14 @@ impl Compiler<'_> {
         Ok(value)
     }
 
-    fn scoped(&mut self, g: Option<G>, reset: Vec<u32>) -> Option<G> {
-        g.map(|body| {
-            if reset.is_empty() {
-                body
-            } else {
-                self.gpush(GNode::Scope {
-                    reset: reset.into(),
-                    body,
-                })
-            }
-        })
+    fn scoped(&mut self, g: Option<G>, reset: Vec<u32>) -> Result<Option<G>, Error> {
+        match g {
+            Some(body) if !reset.is_empty() => Ok(Some(self.gpush(GNode::Scope {
+                reset: reset.into(),
+                body,
+            })?)),
+            g => Ok(g),
+        }
     }
 
     /// The expression a local stands for, with its environment.
@@ -315,7 +313,7 @@ impl Compiler<'_> {
         };
         let (inner, reset) = self.inline(d, args, env, def_env, Mode::Plain)?;
         let g = self.select(body, inner, path, depth)?;
-        Ok(self.scoped(g, reset))
+        self.scoped(g, reset)
     }
 
     /// The entry of a record or tuple literal that `path` selects. TLC
@@ -363,7 +361,7 @@ impl Compiler<'_> {
         Ok(Some(self.gpush(GNode::Case {
             arms: arms.into(),
             other: None,
-        })))
+        })?))
     }
 
     /// `walk` after evaluating `parts` as TLC does with the parts of a value
@@ -414,12 +412,12 @@ impl Compiler<'_> {
         let empty = self.push(Node::Tuple(Box::default()))?;
         let test = self.push(Node::Neq(built, empty))?;
         let none = self.konst(Handle::bool(false))?;
-        let other = self.gpush(GNode::Guard(none));
-        Ok(self.gpush(GNode::If {
+        let other = self.gpush(GNode::Guard(none))?;
+        self.gpush(GNode::If {
             cond: test,
             then: walk,
             other,
-        }))
+        })
     }
 
     /// Whether the keys `a` and `b` are equal.
@@ -491,7 +489,7 @@ impl Compiler<'_> {
                     cond,
                     then: new,
                     other: walk,
-                }),
+                })?,
                 _ => new,
             };
         }
@@ -553,7 +551,7 @@ impl Compiler<'_> {
         }
         if rest.is_empty() {
             let held = self.konst(Handle::bool(true))?;
-            return Ok(Some(self.gpush(GNode::Guard(held))));
+            return Ok(Some(self.gpush(GNode::Guard(held))?));
         }
         if u.at_slot.is_some() {
             return Ok(None);
@@ -565,12 +563,12 @@ impl Compiler<'_> {
     fn after_value(&mut self, e: ExprId, env: usize, path: Path<'_>, walk: G) -> Result<G, Error> {
         let cond = self.applied(e, env, path)?;
         let none = self.konst(Handle::bool(false))?;
-        let other = self.gpush(GNode::Guard(none));
-        Ok(self.gpush(GNode::If {
+        let other = self.gpush(GNode::Guard(none))?;
+        self.gpush(GNode::If {
             cond,
             then: walk,
             other,
-        }))
+        })
     }
 
     fn is_string(&self, e: ExprId) -> bool {

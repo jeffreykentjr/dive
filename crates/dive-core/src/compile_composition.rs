@@ -50,14 +50,14 @@ impl Compiler<'_> {
         Ok(p)
     }
 
-    pub(super) fn composition_gen(&mut self, first: G, then: G) -> G {
+    pub(super) fn composition_gen(&mut self, first: G, then: G) -> Result<G, Error> {
         let g = self.gpush(GNode::Composition {
             first,
             then,
             reset: Box::new([]),
-        });
+        })?;
         self.compositions.push((self.frame, Site::Generator(g)));
-        g
+        Ok(g)
     }
 
     pub(super) fn composition_parts(

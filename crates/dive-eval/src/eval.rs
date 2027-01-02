@@ -1526,6 +1526,7 @@ impl Core {
         d: dive_ir::DefId,
         e: ExprId,
     ) -> Result<Ev> {
+        self.application_stop()?;
         let def = self.ir.def(d);
         if let Some(op) = def.std {
             return self.eval_std(env, st, op, &[], e);
@@ -1846,6 +1847,8 @@ impl Core {
         // A recursion can run for long without a loop of its own.
         if self.ir.def(d).recursive {
             self.loop_work()?;
+        } else {
+            self.application_stop()?;
         }
         if let Some(r) = self.startup_call(caller, st, d, args, e) {
             return r;
