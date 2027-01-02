@@ -521,6 +521,59 @@ fn an_earlier_bound_comes_before_a_deeper_safety_violation() {
     }
 }
 
+const WHEEL: &str = "---- MODULE Turn ----
+EXTENDS Integers
+VARIABLE x
+Init == x = 0
+Next == x' = (x + 1) % 4
+Spec == Init /\\ [][Next]_x /\\ WF_x(Next)
+Up == [][x' > x]_x
+Near == [][x' > x - 4]_x
+Seven == <>(x = 7)
+Small == []<>(x < 2)
+====
+";
+
+/// The loop that violates `Seven` closes with the step from 3 to 0, which no
+/// path of length 3 takes. Where that step breaks an action property, this is
+/// the violation, as for TLC (#3120).
+#[test]
+fn the_closing_step_of_a_loop_can_break_an_action_property() {
+    for (properties, bounds, verdict, depth) in [
+        ("Up Seven", &[3][..], "action-property-violation", Some("4")),
+        ("Seven Up", &[3], "action-property-violation", Some("4")),
+        (
+            "Up Seven",
+            &[1, 3, 8],
+            "action-property-violation",
+            Some("4"),
+        ),
+        ("Up Seven", &[4], "action-property-violation", Some("4")),
+        ("Near Seven", &[3], "liveness-violation", None),
+        ("Seven", &[3], "liveness-violation", None),
+    ] {
+        let config = format!("SPECIFICATION Spec\nPROPERTIES {properties}\n");
+        let (directory, request) = written("path-wheel", WHEEL, &config, bounds);
+        let (row, code) = check(&request);
+        assert_eq!(
+            (text(&row, "verdict"), code),
+            (verdict, 13),
+            "{properties} {bounds:?}: {row:?}"
+        );
+        let found = row.get("path_depth").and_then(Json::as_int);
+        assert_eq!(found.map(ToString::to_string).as_deref(), depth, "{row:?}");
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+    for (properties, bound) in [("Near Small", 3), ("Up Small", 2), ("Up Seven", 2)] {
+        let config = format!("SPECIFICATION Spec\nPROPERTIES {properties}\n");
+        let (directory, request) = written("path-wheel", WHEEL, &config, &[bound]);
+        let (row, code) = check(&request);
+        assert_eq!(code, 0, "{row:?}");
+        assert!(bounded(&row, bound), "{properties}: {row:?}");
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}
+
 /// The temporal claim of each combination of bounds and induction length is
 /// exactly as deep as its search. Of two models that differ in where the cycle
 /// closes, the one with a cycle that needs the claimed depth is a violation,

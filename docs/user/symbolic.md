@@ -1456,6 +1456,8 @@ dive check Queue.tla --strategy symbolic-path --path-bound 4 --path-bound 12
 A violation is `verdict: "liveness-violation"`, exit 13, or 12 for a finite
 prefix, with a validated trace, as in the exhaustive search. The trace can be
 longer than N, since a behavior can visit the same states more than once.
+If a step from a state at depth N back to one of these states breaks an action
+property, the violation of that property is reported instead.
 
 The check ends at the smallest bound with a violation, so a small bound before a
 large one finds a violation near the initial states early. It is reported even if
