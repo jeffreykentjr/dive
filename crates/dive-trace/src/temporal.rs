@@ -15,7 +15,7 @@ use dive_model::{Model, Pred};
 use dive_value::Value;
 
 use crate::State;
-use crate::enabled::enabled;
+use crate::enabled::{EnabledError, enabled_value};
 
 mod membership;
 mod prefix;
@@ -340,17 +340,13 @@ fn actuals(args: &[Arg]) -> impl Iterator<Item = ExprId> + '_ {
 /// An `ENABLED` refusal as a temporal refusal. Action composition keeps its
 /// feature name, so `ENABLED A` and `[][A]_x` refuse the same composition
 /// alike ([`crate::COMPOSITION_UNSUPPORTED`]).
-fn enabled_refusal(e: &crate::enabled::EnabledError, context: &str) -> TemporalError {
+fn enabled_refusal(e: &EnabledError, context: &str) -> TemporalError {
     match e {
-        crate::enabled::EnabledError::Interrupted(error) => {
-            TemporalError::Interrupted(error.clone())
-        }
-        crate::enabled::EnabledError::Unsupported(feature)
-            if feature == crate::COMPOSITION_UNSUPPORTED =>
-        {
+        EnabledError::Interrupted(error) => TemporalError::Interrupted(error.clone()),
+        EnabledError::Unsupported(feature) if feature == crate::COMPOSITION_UNSUPPORTED => {
             TemporalError::Unsupported(feature.clone())
         }
-        crate::enabled::EnabledError::Fault(_) => TemporalError::Fault(format!("{context}{e}")),
+        EnabledError::Fault(_) => TemporalError::Fault(format!("{context}{e}")),
         _ => TemporalError::Unsupported(format!("{context}{e}")),
     }
 }
@@ -711,20 +707,12 @@ impl Word<'_> {
             Expr::Enabled(action) => {
                 self.charge(self.states.len())?;
                 let pred = Pred::new(*action, scope.clone());
-                let values = self
-                    .states
-                    .iter()
-                    .enumerate()
-                    .map(|(i, state)| {
+                let values = (0..n)
+                    .map(|i| {
                         if i % 256 == 0 {
                             self.model.evaluator.poll_host_control()?;
                         }
-                        let on = enabled(self.model, &pred, None, state)
-                            .map_err(|e| enabled_refusal(&e, ""))?;
-                        if let Some(cycle) = self.cycle {
-                            cycle.enabled(self.model, i, scope, *action, None, on)?;
-                        }
-                        Ok::<bool, TemporalError>(on)
+                        self.enabled_at(i, &pred, None)
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(Truth::pack(&values))
@@ -909,6 +897,31 @@ impl Word<'_> {
         }
     }
 
+    /// Whether `pred` is enabled at position `i`, or with `sub`, whether
+    /// `<<pred>>_sub` is, which fairness negates.
+    fn enabled_at(
+        &self,
+        i: usize,
+        pred: &Pred,
+        sub: Option<ExprId>,
+    ) -> Result<bool, TemporalError> {
+        let fair = sub.is_some();
+        let refused = |e| enabled_refusal(&e, if fair { "fairness " } else { "" });
+        let on = match enabled_value(self.model, pred, sub, &self.states[i]).map_err(refused)? {
+            Ok(on) => on,
+            Err(error) => {
+                return self
+                    .missing(&error)
+                    .map(|value| value != fair)
+                    .ok_or_else(|| refused(EnabledError::of_search(error)));
+            }
+        };
+        if let Some(cycle) = self.cycle {
+            cycle.enabled(self.model, i, &pred.scope, pred.expr, sub, on)?;
+        }
+        Ok(on)
+    }
+
     fn fair_enabled(
         &mut self,
         action: ExprId,
@@ -926,12 +939,7 @@ impl Word<'_> {
             if j % 256 == 0 {
                 self.model.evaluator.poll_host_control()?;
             }
-            let on = enabled(self.model, &pred, Some(sub), &self.states[i])
-                .map_err(|e| enabled_refusal(&e, "fairness "))?;
-            if let Some(cycle) = self.cycle {
-                cycle.enabled(self.model, i, scope, action, Some(sub), on)?;
-            }
-            let disabled = !on;
+            let disabled = !self.enabled_at(i, &pred, Some(sub))?;
             holds = if strong {
                 holds && disabled
             } else {
