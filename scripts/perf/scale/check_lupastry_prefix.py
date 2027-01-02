@@ -47,8 +47,8 @@ def model_controls(dive, archive, root):
         seconds, row = run(command, 0)
         stats = row["statistics"]
         assert row["verdict"] == "success" and tuple(stats[key] for key in ("distinct", "generated", "depth")) == expected
-        _, nominal = run([*command, "--compat=tlc"], 75)
-        assert nominal["verdict"] == "evaluation-error" and "unbounded CHOOSE" in nominal["message"]
+        _, nominal = run([*command, "--compat=tlc"], 3)
+        assert nominal["verdict"] == "unsupported" and "unbounded CHOOSE" in nominal["message"]
         controls.append({"case": name, "default": stats, "tlc_profile": nominal["message"], "wall_s": seconds,
                          "source_sha256": sha256(source.read_bytes()).hexdigest(), "cfg_sha256": sha256(config.read_bytes()).hexdigest()})
     config = root / "next_mc" / "Model.cfg"

@@ -1163,6 +1163,8 @@ trace validator checks the equation on the original source.
 
 `--compat=tlc` reports TLC's error where the `CHOOSE` is
 evaluated. So does the default profile for any other unbounded `CHOOSE`.
+In the published LuPastry+ models, TLC evaluates the `CHOOSE` lazily, where dive
+does not know whether it fails. `--compat=tlc` refuses those by name.
 See [the decision record](decisions/0165-finite-predecessor-function-equations.md).
 
 ## Under consideration
