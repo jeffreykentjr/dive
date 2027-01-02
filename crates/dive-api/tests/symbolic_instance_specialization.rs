@@ -563,7 +563,7 @@ Next == {next}
 /// instance keeps `v` and `w` apart. `Part` and the subscript of `<<B>>` prime
 /// `w` themselves, which is refused for any binding, and a function of actions
 /// is read in a state only.
-const PASSED: [(&str, bool); 26] = [
+const PASSED: [(&str, bool); 47] = [
     ("En(Act)", true),
     (r"En(v' = 0 /\ w' = 1)", true),
     ("Twice(Act)", true),
@@ -599,6 +599,33 @@ const PASSED: [(&str, bool); 26] = [
         r"Thru(LAMBDA p : v' = p /\ w' = 1, LAMBDA A : ENABLED A) /\ v = v",
         true,
     ),
+    // A parameter or a name that holds a plain value.
+    ("Put(0)", true),
+    ("Carry(0)", true),
+    ("Carry(z0)", true),
+    ("Put(Down[1])", true),
+    ("Send(0)", true),
+    (r"\E k \in 0..1 : Put(k)", true),
+    (r"\A k \in 0..1 : Send(k)", true),
+    ("LET k == 0 IN Put(k)", true),
+    ("Put(w - w)", true),
+    // One that holds a variable or an action.
+    ("Pair(w)", false),
+    ("LET u == w IN Pair(u)", false),
+    ("Mixed(v' = 0)", false),
+    // An operator that is passed on with its argument.
+    (r"Hold(En, Act) /\ v = v", true),
+    (r"Again(En, Act) /\ v = v", true),
+    (r"Hold(LAMBDA A : ENABLED A, Act) /\ v = v", true),
+    // An `ENABLED` in the action has unknowns of its own.
+    (r"En(v' = 0 /\ En(w' = 1))", true),
+    (r"En(v' = 0 /\ ENABLED (w' = 1))", false),
+    // The argument primes `w` through an operator of its own (#3064). As with
+    // `Pair(w)`, the operator it is given to does not read `w` itself.
+    ("And1(To(w))", false),
+    ("And1(Make(w, 1))", false),
+    ("And2(TRUE, To(w))", false),
+    ("And2(Make(w, 1), Make(w, 1))", false),
 ];
 
 /// Instances of `G`, and whether each keeps `v` and `w` apart.
@@ -639,19 +666,8 @@ const PASSED_ROLES: [(&str, &str, &str, bool); 14] = [
     ("Init", "Next", "PROPERTY NotAlways", false),
 ];
 
-/// `v'` and `w'` are two unknowns of `G`, whatever an instance binds them to,
-/// so each `ENABLED` here is true. Written out first, the two are one unknown
-/// or `w'` is a constant, and each is false. The answer must be right or a
-/// refusal by name, and right where the instance keeps the two apart.
-#[test]
-fn an_action_passed_to_enabled_keeps_its_own_unknowns() -> Checked {
-    let folder = Folder::new("argument")?;
-    let mut wrong = Vec::new();
-    for (form, answered) in PASSED {
-        std::fs::write(
-            folder.file("G.tla"),
-            format!(
-                r"---- MODULE G ----
+/// The instantiated module, with one form of [`PASSED`] as `Q`.
+const PASSED_MODULE: &str = r"---- MODULE G ----
 EXTENDS Integers
 VARIABLES v, w
 Act == v' = 0 /\ w' = 1
@@ -666,16 +682,51 @@ Step(A, s) == ENABLED <<A>>_s \/ s = <<0, 1>>
 Outer == LET B == Act IN ENABLED B
 Act1(p) == v' = p /\ w' = 1
 Thru(F(_), H(_)) == H(F(0))
+Hold(F(_), A) == F(A)
+Again(F(_), A) == Hold(F, A)
+Put(k) == En(v' = k /\ w' = 1)
+Carry(k) == Put(k)
+Down[n \in Nat] == IF n = 0 THEN 0 ELSE Down[n - 1]
+Sent(k) == v' = k /\ w' = 1
+Send(k) == En(Sent(k))
+Pair(t) == En(v' = 0 /\ t' = 1)
+Mixed(A) == En(A /\ w' = 1)
+To(q) == q' = 1
+Make(q, k) == q' = k
+And1(A) == En(v' = 0 /\ A)
+And2(A, B) == En(v' = 0 /\ B)
 z0 == 0
 Q == {form}
 ====
-"
-            ),
-        )?;
+";
+
+/// Whether `[]Q` is not read yet: `Q` names an action of the instance in a
+/// `LET` or a parameter, or has one `ENABLED` in another.
+fn unread(form: &str) -> bool {
+    form == "Outer"
+        || form.contains("/\\ En(")
+        || ["LET", "Put", "Carry", "Send", "And1", "And2"]
+            .iter()
+            .any(|name| form.contains(name))
+}
+
+/// `v'` and `w'` are two unknowns of `G`, whatever an instance binds them to,
+/// so each `ENABLED` here is true. Written out first, the two are one unknown
+/// or `w'` is a constant, and each is false. The answer must be right or a
+/// refusal by name, and right where the instance keeps the two apart.
+#[test]
+fn an_action_passed_to_enabled_keeps_its_own_unknowns() -> Checked {
+    let folder = Folder::new("argument")?;
+    let mut wrong = Vec::new();
+    for (form, answered) in PASSED {
+        std::fs::write(folder.file("G.tla"), PASSED_MODULE.replace("{form}", form))?;
         // The level of an operator passed to an operator is not known, so what
         // it gives counts as an action: no invariant, and `[]` of it is no
         // formula.
-        let always = if form.starts_with("Thru") {
+        let always = if ["Thru", "Hold", "Again"]
+            .iter()
+            .any(|op| form.starts_with(op))
+        {
             ""
         } else {
             "Always == []I!Q\nNotAlways == []~I!Q\n"
@@ -733,13 +784,300 @@ NotSteps == [][~I!Q]_z
                     } else {
                         verdict.ends_with("-violation")
                     };
-                    // `[]P` is not read yet when `P` names an action of the
-                    // instance in a `LET`.
-                    let named = form.contains("LET") || form == "Outer";
-                    let answered = answered && !(named && claims.ends_with("Always"));
+                    let answered = answered && !(unread(form) && claims.ends_with("Always"));
                     if !right && (verdict != "unsupported" || (apart && answered)) {
                         wrong.push(format!("{context} {verdict} {}", text(&row, "reason")));
                     }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+/// The argument primes `w` through an operator of its own. TLC writes the
+/// argument out, and `--compat=tlc` answers as TLC does. The default profile
+/// and Core refuse the question.
+#[test]
+fn an_argument_that_primes_through_its_own_operator_is_pinned_per_profile() -> Checked {
+    let folder = Folder::new("argument-pinned")?;
+    for form in [
+        "And1(To(w))",
+        "And1(Make(w, 1))",
+        "And2(TRUE, To(w))",
+        "And2(Make(w, 1), Make(w, 1))",
+    ] {
+        std::fs::write(folder.file("G.tla"), PASSED_MODULE.replace("{form}", form))?;
+        for (claim, holds) in [("I!Q", true), ("~I!Q", false)] {
+            let module = format!(
+                r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLES x, y, z
+I == INSTANCE G WITH v <- x, w <- y
+Claim == {claim}
+Init == x = 0 /\ y = 0 /\ z = 0
+Next == z' = (z + 1) % 3 /\ UNCHANGED <<x, y>>
+====
+"
+            );
+            std::fs::write(folder.file("Model.tla"), module)?;
+            std::fs::write(
+                folder.file("Model.cfg"),
+                "INIT Init\nNEXT Next\nINVARIANT Claim\nCHECK_DEADLOCK FALSE\n",
+            )?;
+            for compat_tlc in [false, true] {
+                let core = dive_api::check_file(&dive_api::CheckRequest {
+                    file: folder.file("Model.tla"),
+                    config: Some(folder.file("Model.cfg")),
+                    workers: Some(1),
+                    compat_tlc,
+                    ..dive_api::CheckRequest::default()
+                })?;
+                assert_eq!(core.exit_code(), 3, "{claim} {form} {compat_tlc}");
+                for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+                    let mut request = CheckRequest::new(
+                        folder.file("Model.tla"),
+                        folder.file("Model.cfg"),
+                        strategy,
+                    );
+                    request.compat_tlc = compat_tlc;
+                    let mut rows = Vec::new();
+                    symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+                    let row = rows.pop().ok_or("no row")?;
+                    let expected = match (compat_tlc, holds) {
+                        (false, _) => "unsupported",
+                        (true, true) => "success",
+                        (true, false) => "invariant-violation",
+                    };
+                    let context = format!("{claim} {form} {compat_tlc}: {row:?}");
+                    assert_eq!(text(&row, "verdict"), expected, "{context}");
+                    if !compat_tlc {
+                        let reason = text(&row, "reason");
+                        assert!(
+                            reason.contains("instance substitution under ENABLED"),
+                            "{context}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// An `ENABLED` inside the action has its own unknowns, so `v'` and `w'` do
+/// not meet even where the instance binds both to one variable. In the last
+/// three they do.
+#[test]
+fn an_enabled_inside_an_action_passed_to_enabled_does_not_mix() -> Checked {
+    let folder = Folder::new("argument-nested")?;
+    for (form, answered) in [
+        (r"En(v' = 0 /\ En(w' = 1))", true),
+        (r"En(v' = 0 /\ ENABLED (w' = 1))", false),
+        (r"En(v' = 0 /\ Twice(w' = 1))", true),
+        (r"En(v' = 0 /\ Kept(w' = 1))", false),
+        (r"En(v' = 0 /\ Sum(w' = 1, w' = 1))", false),
+        (r"En(ENABLED (v' = 0) /\ v' = 0 /\ w' = 1)", false),
+    ] {
+        std::fs::write(
+            folder.file("G.tla"),
+            format!(
+                r"---- MODULE G ----
+EXTENDS Integers
+VARIABLES v, w
+En(A) == ENABLED A
+Twice(A) == En(A)
+Kept(A) == A /\ En(A)
+Sum(A, B) == En(A) /\ B
+Q == {form}
+====
+"
+            ),
+        )?;
+        std::fs::write(
+            folder.file("Model.tla"),
+            r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+I == INSTANCE G WITH v <- x, w <- x
+Q == I!Q
+NotQ == ~I!Q
+Init == x = 0
+Next == x' = x
+====
+",
+        )?;
+        for (claim, holds) in [("Q", true), ("NotQ", false)] {
+            std::fs::write(
+                folder.file("Model.cfg"),
+                format!("INIT Init\nNEXT Next\nINVARIANT {claim}\n"),
+            )?;
+            for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+                let request =
+                    CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+                let mut rows = Vec::new();
+                symbolic::check(&request, &mut |row| rows.push(row.clone()))
+                    .map_err(|error| format!("{form} {claim}: {error:?}"))?;
+                let verdict = text(rows.last().ok_or("no row")?, "verdict");
+                let right = if holds {
+                    "success"
+                } else {
+                    "invariant-violation"
+                };
+                assert!(
+                    verdict == right || (!answered && verdict == "unsupported"),
+                    "{form} {claim}: {verdict}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The root passes `x' = 0` to an operator that passes it on beside `w' = 1`.
+/// With `w <- x` it depends on the reading whether the two meet (D-081), so
+/// nothing is answered; with `w <- y` they do not.
+#[test]
+fn an_action_from_outside_is_followed_through_the_operators_it_passes() -> Checked {
+    let folder = Folder::new("argument-outside")?;
+    std::fs::write(
+        folder.file("G.tla"),
+        r"---- MODULE G ----
+EXTENDS Integers
+VARIABLES v, w
+Both(A, B) == ENABLED (A /\ B)
+Next(A) == Both(A, w' = 1)
+Far(A) == Next(A)
+Hold(F(_, _), A) == F(A, w' = 1)
+Held(A) == Hold(Both, A)
+Weak(A, B) == WF_<<v, w>>(A /\ B)
+Fair(A) == Weak(A, w' = 1)
+====
+",
+    )?;
+    let mut wrong = Vec::new();
+    for (target, apart) in [("x", false), ("y", true)] {
+        for (claim, kind) in [
+            ("I!Next(x' = 0)", "INVARIANT"),
+            ("I!Far(x' = 0)", "INVARIANT"),
+            ("~I!Next(x' = 0)", "INVARIANT"),
+            ("~I!Far(x' = 0)", "INVARIANT"),
+            ("[][I!Held(x' = 0)]_y", "PROPERTY"),
+            ("I!Fair(x' = 0)", "FAIRNESS"),
+        ] {
+            std::fs::write(
+                folder.file("Model.tla"),
+                format!(
+                    r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLES x, y
+I == INSTANCE G WITH v <- 7, w <- {target}
+Q == {claim}
+Init == x = 0 /\ y = 0
+Next == x' = x /\ y' = 1 - y
+Spec == Init /\ [][Next]_<<x, y>>
+====
+"
+                ),
+            )?;
+            std::fs::write(
+                folder.file("Model.cfg"),
+                format!(
+                    "SPECIFICATION Spec\n{} Q\n",
+                    kind.replace("FAIRNESS", "PROPERTY")
+                ),
+            )?;
+            for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+                let request =
+                    CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+                let mut rows = Vec::new();
+                symbolic::check(&request, &mut |row| rows.push(row.clone()))
+                    .map_err(|error| format!("{target} {claim}: {error:?}"))?;
+                let row = rows.last().ok_or("no row")?;
+                let verdict = text(row, "verdict");
+                let expected = match (apart, kind) {
+                    (false, _) | (true, "FAIRNESS") => "unsupported",
+                    (true, _) if claim.starts_with('~') => "invariant-violation",
+                    (true, _) => "success",
+                };
+                if verdict != expected {
+                    wrong.push(format!(
+                        "{target} {claim} {verdict} {}",
+                        text(row, "reason")
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+/// The behavior states fairness that an instance gives by passing an action to
+/// an operator, and the instance binds both variables to `x`. The action is
+/// enabled when it is with `v` and `w` apart, so `Act`, which no step takes,
+/// leaves no behavior and every claim holds. `Turn` leaves the behaviors that
+/// toggle `x` for ever.
+#[test]
+fn the_behavior_reads_fairness_of_an_action_passed_to_an_operator() -> Checked {
+    let folder = Folder::new("argument-fairness")?;
+    std::fs::write(
+        folder.file("G.tla"),
+        r"---- MODULE G ----
+EXTENDS Integers
+VARIABLES v, w
+Act == v' = 0 /\ w' = 1
+Turn == v' = 1 - v /\ w' = 1 - w
+Weak(A) == WF_<<v, w>>(A)
+Strong(A) == SF_<<v, w>>(A)
+Far(A) == Weak(A)
+WeakAct == Weak(Act)
+WeakTurn == Weak(Turn)
+StrongAct == Strong(Act)
+StrongTurn == Strong(Turn)
+FarAct == Far(Act)
+FarTurn == Far(Turn)
+====
+",
+    )?;
+    let mut wrong = Vec::new();
+    for operator in ["Weak", "Strong", "Far"] {
+        for (action, claim, right) in [
+            ("Act", "[]<>(x = 1)", "success"),
+            ("Act", "<>[](x = 0)", "success"),
+            ("Turn", "[]<>(x = 1)", "success"),
+            ("Turn", "<>[](x = 0)", "liveness-violation"),
+        ] {
+            std::fs::write(
+                folder.file("Model.tla"),
+                format!(
+                    r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+I == INSTANCE G WITH v <- x, w <- x
+Init == x = 0
+Next == x' \in 0..1
+Spec == Init /\ [][Next]_x /\ I!{operator}{action}
+Q == {claim}
+====
+"
+                ),
+            )?;
+            std::fs::write(folder.file("Model.cfg"), "SPECIFICATION Spec\nPROPERTY Q\n")?;
+            for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+                let request =
+                    CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+                let mut rows = Vec::new();
+                symbolic::check(&request, &mut |row| rows.push(row.clone()))
+                    .map_err(|error| format!("{operator} {action} {claim}: {error:?}"))?;
+                let row = rows.last().ok_or("no row")?;
+                let verdict = text(row, "verdict");
+                if verdict != right {
+                    wrong.push(format!(
+                        "{operator} {action} {claim} {verdict} {}",
+                        text(row, "reason")
+                    ));
                 }
             }
         }
