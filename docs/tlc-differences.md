@@ -2514,6 +2514,12 @@ step between them changes `v` for `[A]_v`, `<<A>>_v`, `WF_v`, `SF_v` and
 `ENABLED <<A>>_v`. A subscript whose own value is open but kept by the step,
 such as `x = 1` with `x = TRUE` and `x' = x`, does not change.
 
+A function whose keys are consecutive integers, such as a tuple or
+`[i \in 1..3 |-> i]`, is an exception: applied to an argument of another kind, as
+in `<<4, 5>>["a"]`, it stops with TLC's error for an argument outside the domain,
+although TLA+ does not say whether `"a" = 1`. A function with other keys stops
+with `unspecified-value` there.
+
 A set such as `{TRUE, 1}` can still be part of another value: a set element,
 a tuple item, a record field, a function's value or a function-set domain.
 Uses that do not need its size answer: `TRUE \in [e |-> {TRUE, 1}].e`

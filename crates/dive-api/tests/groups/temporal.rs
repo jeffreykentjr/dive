@@ -15,6 +15,8 @@ mod action_arguments;
 mod cold_fair;
 #[path = "../enabled_false_prefix.rs"]
 mod enabled_false_prefix;
+#[path = "../enabled_values.rs"]
+mod enabled_values;
 #[path = "../fairness_primary.rs"]
 mod fairness_primary;
 #[path = "../initial_temporal_error.rs"]

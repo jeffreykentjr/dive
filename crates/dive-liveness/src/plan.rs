@@ -7,6 +7,7 @@
 
 use dive_eval::{
     ConstBinding, ErrorClass, EvalError, Scope, SlotView, St, StateRef, SubstitutedCall,
+    takes_values,
 };
 use dive_ir::{
     Arg, ConstId, DefId, DefScope, Effects, Expr, ExprId, JunctionKind, Level, OpRef, Origin,
@@ -1370,7 +1371,8 @@ impl Lower<'_> {
                 }
             }
             Expr::Quant { body, .. } if node.level != Level::Temporal => {
-                let (scopes, domain_level) = self.predicate_scopes(expr, scope, depth + 1)?;
+                let (scopes, domain_level) =
+                    self.predicate_scopes(expr, scope, depth + 1, true, query_state)?;
                 let mut level = node.level.max(domain_level);
                 for sc in scopes {
                     level =
@@ -1382,7 +1384,8 @@ impl Lower<'_> {
             | Expr::SetFilter { pred: body, .. }
             | Expr::FcnCons { body, .. }
             | Expr::RecFcn { body, .. } => {
-                let (scopes, domain_level) = self.predicate_scopes(expr, scope, depth + 1)?;
+                let (scopes, domain_level) =
+                    self.predicate_scopes(expr, scope, depth + 1, true, query_state)?;
                 let mut level = node.level.max(domain_level);
                 for sc in scopes {
                     level =
@@ -1444,6 +1447,8 @@ impl Lower<'_> {
         expr: ExprId,
         scope: &Scope,
         depth: usize,
+        queries: bool,
+        query_state: bool,
     ) -> Result<(Vec<Scope>, Level), PlanningError> {
         self.step()?;
         let bounds: &[dive_ir::Bound] = match self.model.ir.expr(expr) {
@@ -1459,7 +1464,7 @@ impl Lower<'_> {
             let dom = bound
                 .domain
                 .ok_or_else(|| self.refused(expr, "unbounded predicate domain"))?;
-            let level = self.scoped_level(dom, scope, depth + 1)?;
+            let level = self.scoped_level_mode(dom, scope, depth + 1, query_state)?;
             // A non-recursive bounded predicate retains its original scope and evaluates
             // its domain on the concrete edge. Preserve its action level so
             // an edge-dependent domain cannot become a state predicate.
@@ -1467,7 +1472,7 @@ impl Lower<'_> {
             if level > Level::State && !(edge_binder && level == Level::Action) {
                 return Err(self.refused(dom, "action/temporal predicate domain"));
             }
-            self.pure_scoped(dom, scope, depth + 1)?;
+            self.pure_scoped_mode(dom, scope, depth + 1, false, queries)?;
             domain_level = domain_level.max(level);
         }
         // A constant-domain binder is analyzed once, under constant-level
@@ -1621,27 +1626,16 @@ impl Lower<'_> {
             }
             if n.effects.contains(Effects::USES_ENABLED)
                 && (!query_allowed
-                    || !matches!(
-                        n.expr,
-                        Expr::StepBox { .. }
-                            | Expr::StepAngle { .. }
-                            | Expr::Enabled(_)
-                            | Expr::Not(_)
-                            | Expr::Junction { .. }
-                            | Expr::Def(_)
-                            | Expr::Apply {
-                                callee: OpRef::Def(_),
-                                ..
-                            }
-                            | Expr::Let { .. }
-                            | Expr::Local(_)
-                            | Expr::Quant {
-                                kind: QuantKind::Forall | QuantKind::Exists,
-                                ..
-                            }
-                            | Expr::Label { .. }
-                            | Expr::Selected(_)
-                    ))
+                    || !(takes_values(&n.expr)
+                        || matches!(
+                            n.expr,
+                            Expr::StepBox { .. }
+                                | Expr::StepAngle { .. }
+                                | Expr::Enabled(_)
+                                | Expr::Def(_)
+                                | Expr::Let { .. }
+                                | Expr::Local(_)
+                        )))
             {
                 return Err(self.refused(e, "ENABLED outside the Boolean spine or under priming"));
             }
@@ -1705,7 +1699,8 @@ impl Lower<'_> {
                             )
                         }));
                     } else {
-                        let (scopes, _) = self.predicate_scopes(e, &scope, depth + 1)?;
+                        let (scopes, _) =
+                            self.predicate_scopes(e, &scope, depth + 1, query_allowed, false)?;
                         todo.extend(
                             scopes
                                 .into_iter()
@@ -1720,7 +1715,7 @@ impl Lower<'_> {
                     );
                 }
                 Expr::RecFcn { body, .. } => {
-                    let (scopes, _) = self.predicate_scopes(e, &scope, depth + 1)?;
+                    let (scopes, _) = self.predicate_scopes(e, &scope, depth + 1, false, false)?;
                     todo.extend(
                         scopes
                             .into_iter()
@@ -1992,11 +1987,12 @@ impl Lower<'_> {
                     return Err(self.refused(e, "higher-order predicate argument"));
                 }
             }
+            let query_allowed = query_allowed && !inspect_only && takes_values(&n.expr);
             todo.extend(
                 n.expr
                     .children()
                     .into_iter()
-                    .map(|c| (c, scope.clone(), depth + 1, false, inside_query)),
+                    .map(|c| (c, scope.clone(), depth + 1, query_allowed, inside_query)),
             );
         }
         Ok(())
@@ -2024,6 +2020,45 @@ impl Lower<'_> {
         let result = lower(self);
         self.argument = outer;
         result
+    }
+
+    /// Whether a state-level formula that contains `ENABLED` is taken apart by
+    /// its connective. An `IF` whose guard asks `ENABLED` is not: only the
+    /// branch it selects has to have a value.
+    fn by_connective(
+        &mut self,
+        expr: ExprId,
+        scope: &Scope,
+        depth: usize,
+    ) -> Result<bool, PlanningError> {
+        Ok(match self.model.ir.expr(expr) {
+            Expr::Not(_)
+            | Expr::Junction { .. }
+            | Expr::Implies(..)
+            | Expr::Equiv(..)
+            | Expr::Selected(_)
+            | Expr::Label { .. } => true,
+            // An operator of a standard module has no formula to read.
+            Expr::Apply {
+                callee: OpRef::Def(def),
+                ..
+            } => {
+                let def = self.checked_definition(expr, *def)?;
+                self.model.ir.def(def).std.is_none()
+            }
+            Expr::If { cond, .. } => self.scoped_level(*cond, scope, depth + 1)? <= Level::State,
+            Expr::Quant { kind, bounds, .. } if *kind != QuantKind::Choose => {
+                for bound in bounds {
+                    if let Some(domain) = bound.domain
+                        && self.scoped_level(domain, scope, depth + 1)? != Level::Constant
+                    {
+                        return Ok(false);
+                    }
+                }
+                true
+            }
+            _ => false,
+        })
     }
 
     /// The action and subscript of a `<<A>>_v` written under a temporal
@@ -2230,6 +2265,16 @@ impl Lower<'_> {
             });
             return self.push(Node::Atom(Atom { kind, index }));
         }
+        // A value that an `ENABLED` decides, such as `(ENABLED A) = b`, is one
+        // atom of its state. TLC evaluates it with `Tool.eval` too.
+        if level <= Level::Action
+            && !node.effects.intersects(Effects::TEMPORAL)
+            && takes_values(&node.expr)
+            && !self.by_connective(expr, scope, depth)?
+        {
+            self.pure_atom(expr, scope)?;
+            return self.special_atom(expr, scope, AtomKind::State, AtomTest::Predicate);
+        }
         let depth = depth + 1;
         let n = match &node.expr {
             Expr::Always(c) => Node::Always(self.under(false, |cx| cx.expr(*c, scope, depth))?),
@@ -2322,7 +2367,7 @@ impl Lower<'_> {
                 return self.expr(branch, scope, depth);
             }
             Expr::If { cond, then, other } => {
-                if self.scoped_level(*cond, scope, depth)? == Level::Action {
+                if self.scoped_level_mode(*cond, scope, depth, true)? == Level::Action {
                     return Err(self.refused(
                         *cond,
                         "TLC liveness rejects action-level conditional guards",

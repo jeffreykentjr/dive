@@ -443,6 +443,34 @@ fn only_a_predicate_that_is_evaluated_comes_first() {
     }
 }
 
+/// TLC evaluates a state formula as a whole, so a part that `ENABLED` guards
+/// is not evaluated on its own. It ends with 0 where this is refused.
+#[test]
+fn a_part_that_an_enabled_value_guards_does_not_end_the_check() {
+    let enabled = "(ENABLED (x < 1 /\\ x' = 1))";
+    for (property, exit) in [
+        (format!("<>({enabled} = FALSE /\\ 1 \\div x = 1)"), 3),
+        (format!("<>({enabled} = TRUE /\\ 1 \\div x = 1)"), 255),
+        (
+            format!("<>(IF x = 9 THEN 1 \\div x = 1 ELSE {enabled} = FALSE)"),
+            3,
+        ),
+        (
+            format!("<>(IF x = 0 THEN 1 \\div x = 1 ELSE {enabled} = FALSE)"),
+            255,
+        ),
+        (
+            format!("<>({enabled} = FALSE) /\\ [](x = 1 => 1 \\div x = 1)"),
+            0,
+        ),
+    ] {
+        for compat in [false, true] {
+            let ended = check(&property, "", "TRUE", compat);
+            assert_eq!(ended.tlc, exit, "{property} {compat}: {}", ended.row);
+        }
+    }
+}
+
 /// Checks `property` from `x = 0`, a deadlock, where `U` is undefined.
 fn check_undefined(property: &str, compat_tlc: bool) -> Ended {
     check_text(

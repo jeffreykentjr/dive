@@ -105,6 +105,62 @@ impl Evaluator {
     }
 }
 
+/// Whether `expr` is a function of its operands' values, each in the state
+/// `expr` itself is evaluated in, so that an `ENABLED` among them is asked of
+/// that state: no prime, no action operator, no `INSTANCE`, and no function
+/// that recursion defines. Operands that a binder binds count too.
+///
+/// ```
+/// use dive_eval::takes_values;
+/// let source = "---- MODULE M ----\nVARIABLE v\nA == IF v THEN v ELSE v\nB == v'\n====\n";
+/// let analysis = dive_sema::analyze_source("M.tla", source, &dive_sema::Options::default());
+/// let ir = dive_ir::lower(&analysis).expect("IR");
+/// let body = |name| ir.expr(ir.def(ir.root_def(name).expect("definition")).body);
+/// assert!(takes_values(body("A")));
+/// assert!(!takes_values(body("B")));
+/// ```
+#[must_use]
+pub fn takes_values(expr: &Expr) -> bool {
+    match expr {
+        Expr::Not(_)
+        | Expr::Junction { .. }
+        | Expr::Implies(..)
+        | Expr::Equiv(..)
+        | Expr::If { .. }
+        | Expr::Case { .. }
+        | Expr::Quant { .. }
+        | Expr::SetFilter { .. }
+        | Expr::SetMap { .. }
+        | Expr::FcnCons { .. }
+        | Expr::SetEnum(_)
+        | Expr::Tuple(_)
+        | Expr::Record(_)
+        | Expr::RecordSet(_)
+        | Expr::FcnSet { .. }
+        | Expr::Cartesian(_)
+        | Expr::FcnApply { .. }
+        | Expr::RecordSelect { .. }
+        | Expr::Except { .. }
+        | Expr::Selected(_)
+        | Expr::Label { .. }
+        // A definition is looked into where it is applied.
+        | Expr::Apply {
+            callee: OpRef::Def(_),
+            ..
+        } => true,
+        Expr::Builtin { op, .. }
+        | Expr::Apply {
+            callee: OpRef::Builtin(op),
+            ..
+        } => crate::scope::on_values(*op),
+        Expr::Apply {
+            callee: OpRef::Std(op),
+            ..
+        } => !op.impure(),
+        _ => false,
+    }
+}
+
 /// Everything met so far, and the expressions still to look into.
 struct Reach<'a> {
     ev: &'a Evaluator,

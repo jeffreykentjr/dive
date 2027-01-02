@@ -19,24 +19,29 @@ fn query_placements_preserve_each_runtime_and_planner_boundary() {
         } else {
             CheckOptions::dive(0)
         };
-        for (extra, action, runtime_supported) in [
-            ("", "(ENABLED (x'=1))=TRUE /\\ x'=1", false),
-            ("", "LET q==ENABLED (x'=1) IN q' /\\ x'=1", false),
+        for (extra, action, runtime_supported, planner_supported) in [
+            // Pinned TLC checks `P` with this action, and with `f[0]`
+            // below, and reports success.
+            ("", "(ENABLED (x'=1))=TRUE /\\ x'=1", true, true),
+            ("", "LET q==ENABLED (x'=1) IN q' /\\ x'=1", false, false),
             (
                 "F(v)==ENABLED (x'=v)\nPass(H(_),v)==H(v)",
                 "Pass(F,1) /\\ x'=1",
+                false,
                 false,
             ),
             (
                 "",
                 "SelectSeq(<<0>>,LAMBDA v: ENABLED (x'=v)) = << >> /\\ x'=1",
                 false,
+                false,
             ),
-            ("", "ENABLED (LET held==x'=1 IN held) /\\ x'=1", true),
+            ("", "ENABLED (LET held==x'=1 IN held) /\\ x'=1", true, false),
             (
                 "",
                 "LET f[t \\in {0}]==ENABLED (x'=1) IN f[0] /\\ x'=1",
-                false,
+                true,
+                true,
             ),
         ] {
             let source = format!(
@@ -69,15 +74,12 @@ fn query_placements_preserve_each_runtime_and_planner_boundary() {
             let action_pred = role("A");
             let property = role("P");
             let before: dive_trace::State = Arc::from([Some(0.into())]);
-            assert!(
-                dive_liveness::plan::lower(
-                    &model,
-                    &property,
-                    dive_liveness::formula::Limits::default()
-                )
-                .is_err(),
-                "planner {action}"
+            let plan = dive_liveness::plan::lower(
+                &model,
+                &property,
+                dive_liveness::formula::Limits::default(),
             );
+            assert_eq!(plan.is_ok(), planner_supported, "planner {action}");
             let word = dive_trace::temporal::evaluate_lasso(
                 &model,
                 &property,

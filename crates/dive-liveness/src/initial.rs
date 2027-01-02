@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use dive_eval::{ErrorClass, EvalError, St};
+use dive_ir::Effects;
 use dive_model::{InitialViolation, Model, Pred};
 use dive_value::Value;
 
@@ -173,7 +174,7 @@ impl Property {
         let plan = plan::lower_violation(model, pred, limits).ok()?;
         let nodes = plan.formula.nodes().to_vec();
         let root = plan.formula.root();
-        let (read, whole) = whole_predicates(&nodes, root, &plan.atoms);
+        let (read, whole) = whole_predicates(model, &nodes, root, &plan.atoms);
         let (read, root) = simplified(&read, root);
         let fails = matches!(read[root], Node::Bool(true));
         let order = expansion_order(&read, root, plan.atoms.len());
@@ -326,14 +327,19 @@ fn expansion_order(nodes: &[Node], root: usize, atoms: usize) -> Vec<usize> {
 /// `nodes` with each largest state-level subformula that contains `ENABLED`
 /// as one atom, and those subformulas.
 ///
-/// The planner gives `ENABLED` an atom of its own and so takes the formula
-/// around it apart. TLC keeps a state-level formula whole. The first atom of
-/// the subformula stands for it.
+/// The planner gives `ENABLED`, or a value that an `ENABLED` decides, an atom
+/// of its own and so takes the formula around it apart. TLC keeps a state-level
+/// formula whole. The first atom of the subformula stands for it.
 fn whole_predicates(
+    model: &Model,
     nodes: &[Node],
     root: usize,
     atoms: &[PredicateAtom],
 ) -> (Vec<Node>, BTreeMap<usize, usize>) {
+    let enabled = |atom: &PredicateAtom| {
+        let effects = model.ir.node(atom.pred.expr).effects;
+        !matches!(atom.test, AtomTest::Predicate) || effects.contains(Effects::USES_ENABLED)
+    };
     // For a state-level node: its first atom, and whether it has `ENABLED`.
     let mut state: Vec<Option<(Option<usize>, bool)>> = Vec::with_capacity(nodes.len());
     let mut outermost = vec![false; nodes.len()];
@@ -341,10 +347,9 @@ fn whole_predicates(
     for node in nodes {
         let level = match node {
             Node::Bool(_) => Some((None, false)),
-            Node::Atom(atom) if atom.kind == AtomKind::State => Some((
-                Some(atom.index),
-                !matches!(atoms[atom.index].test, AtomTest::Predicate),
-            )),
+            Node::Atom(atom) if atom.kind == AtomKind::State => {
+                Some((Some(atom.index), enabled(&atoms[atom.index])))
+            }
             Node::Atom(_) | Node::Always(_) | Node::Eventually(_) => None,
             Node::Not(inner) => state[*inner],
             Node::And(items) | Node::Or(items) => {

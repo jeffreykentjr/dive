@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use dive_eval::{ConstBinding, Scope, SlotView, St, SubstitutedCall};
+use dive_eval::{ConstBinding, Scope, SlotView, St, SubstitutedCall, takes_values};
 use dive_ir::{
     Arg, ConstId, DefId, DefScope, Effects, Expr, ExprId, JunctionKind, Level, OpRef, QuantKind,
     StdOp,
@@ -696,6 +696,14 @@ impl Word<'_> {
         {
             return self.leaf(expr, scope);
         }
+        // A value that an `ENABLED` decides is read in its state.
+        if level <= Level::Action
+            && !node.effects.intersects(Effects::TEMPORAL)
+            && takes_values(&node.expr)
+            && !self.by_connective(expr, scope, depth)?
+        {
+            return self.leaf(expr, scope);
+        }
         let child = depth + 1;
         let n = self.states.len();
         let words = n.div_ceil(64);
@@ -790,7 +798,7 @@ impl Word<'_> {
                 Ok(values)
             }
             Expr::If { cond, then, other } => {
-                if self.scoped_level(*cond, scope, child, &mut 0)? == Level::Action {
+                if self.scoped_level_mode(*cond, scope, child, &mut 0, true)? == Level::Action {
                     return Err(TemporalError::Unsupported(
                         "TLC liveness rejects action-level conditional guards".into(),
                     ));
@@ -837,6 +845,43 @@ impl Word<'_> {
                 other.tag()
             ))),
         }
+    }
+
+    /// Whether a state-level formula that contains `ENABLED` is read by its
+    /// connective. Everything else is one value of each state.
+    fn by_connective(
+        &self,
+        expr: ExprId,
+        scope: &Scope,
+        depth: usize,
+    ) -> Result<bool, TemporalError> {
+        let level = |e: ExprId| self.scoped_level(e, scope, depth + 1, &mut 0);
+        Ok(match self.model.ir.expr(expr) {
+            Expr::Not(_)
+            | Expr::Junction { .. }
+            | Expr::Implies(..)
+            | Expr::Equiv(..)
+            | Expr::Selected(_)
+            | Expr::Label { .. } => true,
+            // An operator of a standard module has no formula to read.
+            Expr::Apply {
+                callee: OpRef::Def(def),
+                ..
+            } => {
+                let def = self.checked_definition(*def)?;
+                self.model.ir.def(def).std.is_none()
+            }
+            Expr::If { cond, .. } => level(*cond)? <= Level::State,
+            Expr::Quant { kind, bounds, .. } if *kind != QuantKind::Choose => {
+                for domain in bounds.iter().filter_map(|bound| bound.domain) {
+                    if level(domain)? != Level::Constant {
+                        return Ok(false);
+                    }
+                }
+                true
+            }
+            _ => false,
+        })
     }
 
     // GF <<A>>_v implies both WF_v(A) and SF_v(A). This sufficient
@@ -2056,7 +2101,7 @@ impl Word<'_> {
             }
             Expr::Quant { body, .. } if node.level != Level::Temporal => {
                 let (scopes, domain_level) =
-                    self.predicate_scopes(expr, scope, depth + 1, steps)?;
+                    self.predicate_scopes(expr, scope, depth + 1, steps, query_state)?;
                 let mut level = node.level.max(domain_level);
                 for sc in scopes {
                     level = level.max(self.scoped_level_mode(
@@ -2074,7 +2119,7 @@ impl Word<'_> {
             | Expr::FcnCons { body, .. }
             | Expr::RecFcn { body, .. } => {
                 let (scopes, domain_level) =
-                    self.predicate_scopes(expr, scope, depth + 1, steps)?;
+                    self.predicate_scopes(expr, scope, depth + 1, steps, query_state)?;
                 let mut level = node.level.max(domain_level);
                 for sc in scopes {
                     level = level.max(self.scoped_level_mode(
@@ -2145,6 +2190,7 @@ impl Word<'_> {
         scope: &Scope,
         depth: usize,
         steps: &mut usize,
+        query_state: bool,
     ) -> Result<(Vec<Scope>, Level), TemporalError> {
         let bounds: &[dive_ir::Bound] = match self.model.ir.expr(expr) {
             Expr::Quant { bounds, .. }
@@ -2163,7 +2209,7 @@ impl Word<'_> {
             let dom = bound
                 .domain
                 .ok_or_else(|| TemporalError::Unsupported("unbounded predicate domain".into()))?;
-            let level = self.scoped_level(dom, scope, depth + 1, steps)?;
+            let level = self.scoped_level_mode(dom, scope, depth + 1, steps, query_state)?;
             let edge_binder = !matches!(self.model.ir.expr(expr), Expr::RecFcn { .. });
             if level > Level::State && !(edge_binder && level == Level::Action) {
                 return Err(TemporalError::Unsupported(
@@ -2373,7 +2419,8 @@ impl Word<'_> {
                             )
                         }));
                     } else {
-                        let (scopes, _) = self.predicate_scopes(e, &scope, depth + 1, steps)?;
+                        let (scopes, _) =
+                            self.predicate_scopes(e, &scope, depth + 1, steps, false)?;
                         todo.extend(scopes.into_iter().map(|sc| (*body, sc, depth + 1)));
                     }
                     continue;
@@ -2384,7 +2431,7 @@ impl Word<'_> {
                     ));
                 }
                 Expr::RecFcn { body, .. } => {
-                    let (scopes, _) = self.predicate_scopes(e, &scope, depth + 1, steps)?;
+                    let (scopes, _) = self.predicate_scopes(e, &scope, depth + 1, steps, false)?;
                     todo.extend(scopes.into_iter().map(|sc| (*body, sc, depth + 1)));
                     continue;
                 }

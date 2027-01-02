@@ -119,7 +119,7 @@ pub use crate::options::{
 pub use crate::scope::{Captured, Scope, SlotView, SubstitutedCall};
 pub use crate::stability::ProducerStability;
 pub use crate::tuple_names::TupleConcatSources;
-pub use crate::whole::Whole;
+pub use crate::whole::{Whole, takes_values};
 
 /// Exclusive simulation entry on a shared evaluator core. Dropping the lease
 /// permits the next simulation. The driver must restore its host before drop.
