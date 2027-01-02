@@ -524,34 +524,124 @@ const NOT_FIXED: dive_ir::Effects = dive_ir::Effects::IMPURE
     .union(dive_ir::Effects::LIVE_TLCGET)
     .union(dive_ir::Effects::READS_LEVEL);
 
-/// The constant operator of `decl` and the definition the configuration
-/// replaces it with (`Op <- D`), when the engines can apply `D` wherever
-/// `Op` is applied: `D` is a top-level constant-level pure definition of a
-/// module that is not instantiated, with `Op`'s number of parameters. A `D`
-/// that reads a variable would have to be judged by `unknowns` first, as a
-/// part from outside of each question about enabledness that applies `Op`.
-fn operator_constant(m: &dive_model::Model, decl: DeclId) -> Option<(ConstId, DefId)> {
-    let declared = m.ir.decl(decl);
-    let id = declared.constant?;
-    if declared.arity == 0 || declared.substituted {
-        return None;
-    }
-    let Some(ConstBinding::Def(target)) = m.evaluator.constant_binding(id) else {
-        return None;
+/// The constant operators the configuration replaces by a definition
+/// (`Op <- D`), each with that definition, where the engines can apply `D`
+/// wherever `Op` is applied: `D` is a top-level pure definition of a module
+/// that is not instantiated, with `Op`'s number of parameters. One that reads
+/// a variable also has to be [`applied_at`] its own level.
+fn operator_constants(
+    m: &dive_model::Model,
+    cfg: &dive_config::ModelConfig,
+) -> Vec<(ConstId, DefId)> {
+    let replaced = |decl: &DeclId| {
+        let declared = m.ir.decl(*decl);
+        let id = declared.constant?;
+        if declared.arity == 0 || declared.substituted {
+            return None;
+        }
+        let Some(ConstBinding::Def(target)) = m.evaluator.constant_binding(id) else {
+            return None;
+        };
+        let target = m.evaluator.redirected(target);
+        let def = m.ir.def(target);
+        let applies = u32::try_from(def.params.len()) == Ok(declared.arity)
+            && def.params.iter().all(|param| param.arity == 0)
+            && def.scope == dive_ir::DefScope::TopLevel
+            && def.std.is_none()
+            && (def.level == dive_ir::Level::Constant || applied_at(m, cfg, id, def.level))
+            && !def.effects.intersects(NOT_FIXED)
+            && !m.ir.module(def.module).instantiated;
+        applies.then_some((id, target))
     };
-    let target = m.evaluator.redirected(target);
-    let def = m.ir.def(target);
-    let applies = u32::try_from(def.params.len()) == Ok(declared.arity)
-        && def.params.iter().all(|param| param.arity == 0)
-        && def.scope == dive_ir::DefScope::TopLevel
-        && def.std.is_none()
-        && def.level == dive_ir::Level::Constant
-        && !def.effects.intersects(NOT_FIXED)
-        && !m.ir.module(def.module).instantiated;
-    applies.then_some((id, target))
+    m.ir.consts().iter().filter_map(replaced).collect()
 }
 
-fn constants(m: &dive_model::Model, orbits: bool) -> Result<Vec<Constant>, ExportError> {
+/// The bodies of the definitions the configuration names for the run. `None`
+/// when one of the names is no definition of the root module.
+fn configured_bodies(ir: &Ir, cfg: &dive_config::ModelConfig) -> Option<Vec<ExprId>> {
+    let single = [
+        &cfg.init,
+        &cfg.next,
+        &cfg.specification,
+        &cfg.view,
+        &cfg.symmetry,
+        &cfg.alias,
+        &cfg.periodic,
+        &cfg.rl_reward,
+    ];
+    let several = [
+        &cfg.invariants,
+        &cfg.properties,
+        &cfg.constraints,
+        &cfg.action_constraints,
+        &cfg.postconditions,
+        &cfg.possible,
+    ];
+    (single.into_iter().flatten())
+        .chain(several.into_iter().flatten())
+        .map(|name| Some(ir.def(ir.root_def(&name.text)?).body))
+        .collect()
+}
+
+/// Whether a definition of `level` can take the place of the constant
+/// operator `constant`. The level checker took the operator for a constant,
+/// so each application must have that level by its arguments: a formula that
+/// counts as a constant is evaluated once for a whole run. An `ENABLED`, a
+/// fairness condition or a `\cdot` has unknowns of its own, which `unknowns`
+/// does not judge for a variable read this way, so there must be none. Only
+/// what the run reads counts. An `ASSUME` is evaluated in the source.
+fn applied_at(
+    m: &dive_model::Model,
+    cfg: &dive_config::ModelConfig,
+    constant: ConstId,
+    level: dive_ir::Level,
+) -> bool {
+    use dive_ir::{Arg, Expr, OpRef};
+    let ir = &m.ir;
+    let Some(roots) = configured_bodies(ir, cfg).filter(|_| level <= dive_ir::Level::Action) else {
+        return false;
+    };
+    // An instance can hand the operator on under a name of its own. Any
+    // other way to pass it on is not followed.
+    let mut bound: std::collections::HashSet<DeclId> = std::collections::HashSet::new();
+    let ours = |op: &OpRef, bound: &std::collections::HashSet<DeclId>| match op {
+        OpRef::Const(c) => *c == constant,
+        OpRef::Subst(decl) => bound.contains(decl),
+        _ => false,
+    };
+    loop {
+        let before = bound.len();
+        for node in ir.nodes() {
+            if let Expr::Subst { bindings, .. } = &node.expr {
+                for binding in bindings {
+                    if matches!(&binding.value, Arg::Op { op, .. } if ours(op, &bound)) {
+                        bound.insert(binding.decl);
+                    }
+                }
+            }
+        }
+        if bound.len() == before {
+            break;
+        }
+    }
+    walk(m, roots).exprs.into_iter().all(|e| {
+        let node = ir.node(e);
+        match &node.expr {
+            Expr::Enabled(_) | Expr::Wf { .. } | Expr::Sf { .. } | Expr::Cdot(..) => false,
+            Expr::Apply { callee, args } => {
+                let passed = |arg: &Arg| matches!(arg, Arg::Op { op, .. } if ours(op, &bound));
+                !args.iter().any(passed) && (!ours(callee, &bound) || node.level >= level)
+            }
+            _ => true,
+        }
+    })
+}
+
+fn constants(
+    m: &dive_model::Model,
+    operators: &[(ConstId, DefId)],
+    orbits: bool,
+) -> Result<Vec<Constant>, ExportError> {
     // A constant of an instantiated module that every instance renames is
     // no longer read; it is written with the value of its target.
     let renamed = m.ir.renamed_constants();
@@ -576,7 +666,7 @@ fn constants(m: &dive_model::Model, orbits: bool) -> Result<Vec<Constant>, Expor
         let c = m.ir.decl(decl);
         let id = c.constant.ok_or_else(|| internal("constant"))?;
         // An operator the export writes out is no longer read.
-        if operator_constant(m, decl).is_some()
+        if operators.iter().any(|(replaced, _)| *replaced == id)
             || m.evaluator.constant_binding(id).is_none()
                 && (inlined.contains(&id)
                     || !declared.contains(&decl) && !renamed.contains_key(&id))
@@ -679,12 +769,27 @@ fn substituted(
 /// The definitions the configuration puts in place of a constant or another
 /// definition that evaluating `root` can read.
 fn configured_reads(m: &dive_model::Model, root: ExprId) -> Vec<DefId> {
+    walk(m, vec![root]).configured
+}
+
+/// What evaluating some expressions can read.
+struct Walk {
+    /// Every expression, in the definitions it uses too.
+    exprs: Vec<ExprId>,
+    /// See [`configured_reads`].
+    configured: Vec<DefId>,
+}
+
+/// Reads on from `exprs` through each definition, with what the
+/// configuration puts in its place.
+fn walk(m: &dive_model::Model, mut exprs: Vec<ExprId>) -> Walk {
     use dive_ir::{Expr, OpRef};
     let ir = &m.ir;
     let mut configured = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    let mut exprs = vec![root];
+    let mut read = Vec::new();
     while let Some(e) = exprs.pop() {
+        read.push(e);
         let node = ir.expr(e);
         let mut defs = Vec::new();
         let mut consts = Vec::new();
@@ -735,7 +840,10 @@ fn configured_reads(m: &dive_model::Model, root: ExprId) -> Vec<DefId> {
         }
         node.for_each_child(|child| exprs.push(child));
     }
-    configured
+    Walk {
+        exprs: read,
+        configured,
+    }
 }
 
 /// Boolean definitions the symbolic engines must read as a single test.
@@ -873,12 +981,13 @@ fn unknowns(m: &dive_model::Model) -> dive_ir::Unknowns {
 /// The specification the engines read: `ir` with its plain renamings
 /// resolved, and each role with its instances of plain variables and
 /// constants written out. `overrides` are the definitions the engines read
-/// as values.
+/// as values, and `operators` the replaced constant operators.
 fn exported(
     ir: &Ir,
     refined: &Refined,
     m: &dive_model::Model,
     cfg: &dive_config::ModelConfig,
+    operators: &[(ConstId, DefId)],
     overrides: Option<&BTreeMap<DefId, serde_json::Value>>,
 ) -> Exported {
     // `Op <- Other` defines `Op` as `Other` for every reader.
@@ -916,11 +1025,6 @@ fn exported(
     let redirected = redirected.as_ref().unwrap_or(ir);
     let replaced = redirected.with_boolean_bodies(&bound_booleans(m));
     let replaced = replaced.as_ref().unwrap_or(redirected);
-    let operators: Vec<(ConstId, DefId)> =
-        m.ir.consts()
-            .iter()
-            .filter_map(|&decl| operator_constant(m, decl))
-            .collect();
     // TLC's lookup gives a replacement's definition itself, so an action
     // walks its body (#2271).
     let walkable = |id: DefId| {
@@ -951,7 +1055,7 @@ fn exported(
         .collect();
     let replaced = replaced
         .with_walked_replacements(&constants, &definitions)
-        .with_constant_operators(&operators);
+        .with_constant_operators(operators);
     let mut resolved = replaced.with_renamings_resolved();
     mark_precomputed_functions(m, &mut resolved);
     let (init, next) = behavior(m, refined, &resolved);
@@ -1145,7 +1249,9 @@ fn bind(
     // bodies.
     let specification = cfg.specification.as_ref().map(|name| name.text.as_str());
     let refined = refined(&m, specification)?;
-    let exported = exported(&refined.ir, &refined, &m, &cfg, overrides.as_ref().ok());
+    let operators = operator_constants(&m, &cfg);
+    let readable = overrides.as_ref().ok();
+    let exported = exported(&refined.ir, &refined, &m, &cfg, &operators, readable);
     let (ir, init) = initial(&m, &exported)?;
     let next = role(
         &m,
@@ -1160,7 +1266,7 @@ fn bind(
     let assumptions = assumptions(&ir, &m);
     let constraints = predicates(&m, &exported, &m.constraints)?;
     let action_constraints = predicates(&m, &exported, &m.action_constraints)?;
-    let constants = constants(&m, orbits)?;
+    let constants = constants(&m, &operators, orbits)?;
     let overrides = overrides?;
     let step_properties = (orbits || !m.implied_actions.is_empty())
         .then(|| named(&m, &exported, &refined.actions))

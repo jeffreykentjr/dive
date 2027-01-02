@@ -1350,3 +1350,310 @@ NotSteps == [][~I!Q]_x
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     Ok(())
 }
+
+/// `Op` is a constant of both modules, and the configuration replaces it by
+/// an operator that reads or assigns `h`, which the instance does not know.
+/// From `a = 0 /\ h = 0` the action reaches four states and five steps. What
+/// no role uses, such as `Fixed` and `Unused`, does not count.
+const REPLACED_MODULE: &str = r"---- MODULE Y ----
+EXTENDS Integers
+CONSTANT Op(_, _, _)
+VARIABLE a
+ASSUME \A p, q, s : Op(p, q, s) \in BOOLEAN
+Go == Op((a + 1) % 3, a, a')
+With(d) == LET e == d IN Op(e, a, a')
+====
+";
+
+/// The verdict, the distinct and generated counts and the reason of a row.
+type Replaced = (String, Option<Json>, Option<Json>, String);
+
+/// Checks `claim`, a role and a formula, with both engines in both profiles.
+fn replaced(
+    folder: &Folder,
+    (implementation, next, more): (&str, &str, &str),
+    claim: (&str, &str),
+) -> Result<Vec<Replaced>, Box<dyn std::error::Error>> {
+    std::fs::write(folder.file("Y.tla"), REPLACED_MODULE)?;
+    std::fs::write(
+        folder.file("Model.tla"),
+        format!(
+            r"---- MODULE Model ----
+EXTENDS Integers
+CONSTANT Op(_, _, _)
+VARIABLES a, h
+Impl(d, o, n) == {implementation}
+I == INSTANCE Y
+Apply(F(_, _, _)) == F((a + 1) % 3, a, a')
+Fixed == Op(1, 2, 0)
+Init == a = 0 /\ h = 0
+Next == {next}
+Spec == Init /\ [][Next]_<<a, h>>{more}
+Unused == Spec /\ WF_<<a, h>>(Next)
+Claim == {}
+====
+",
+            claim.1
+        ),
+    )?;
+    std::fs::write(
+        folder.file("Model.cfg"),
+        format!(
+            "SPECIFICATION Spec\n{} Claim\nCONSTANT Op <- Impl\nCHECK_DEADLOCK FALSE\n",
+            claim.0
+        ),
+    )?;
+    let mut out = Vec::new();
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        for compat in [false, true] {
+            let mut request = CheckRequest::new(
+                folder.file("Model.tla"),
+                folder.file("Model.cfg"),
+                strategy.clone(),
+            );
+            request.compat_tlc = compat;
+            let mut rows = Vec::new();
+            symbolic::check(&request, &mut |row| rows.push(row.clone()))
+                .map_err(|error| format!("{next} {claim:?}: {error:?}"))?;
+            let row = rows.pop().ok_or("no row")?;
+            out.push((
+                text(&row, "verdict"),
+                row.get("distinct").cloned(),
+                row.get("generated").cloned(),
+                text(&row, "reason"),
+            ));
+        }
+    }
+    Ok(out)
+}
+
+#[test]
+fn a_constant_operator_can_be_replaced_by_an_action() -> Checked {
+    let folder = Folder::new("replaced-action")?;
+    let action = r"n = d /\ h' = o";
+    for next in [
+        "I!Go",
+        "I!With((a + 1) % 3)",
+        "Op((a + 1) % 3, a, a')",
+        r"\E d \in 0..2 : d = (a + 1) % 3 /\ I!With(d)",
+    ] {
+        for (claim, holds) in [
+            (("INVARIANT", r"h \in 0..2 /\ (a = 2 => h = 1)"), true),
+            (("INVARIANT", r"~(h \in 0..2 /\ (a = 2 => h = 1))"), false),
+            (("INVARIANT", "h # 2"), false),
+            (("PROPERTY", "[][h' = a]_<<a, h>>"), true),
+            (("PROPERTY", "[][~(h' = a)]_<<a, h>>"), false),
+        ] {
+            for (verdict, distinct, generated, reason) in
+                replaced(&folder, (action, next, ""), claim)?
+            {
+                let context = format!("{next} {claim:?} {verdict} {reason}");
+                if holds {
+                    assert_eq!(verdict, "success", "{context}");
+                    assert_eq!(distinct, Some(Json::from(4_i64)), "{context}");
+                    assert_eq!(generated, Some(Json::from(5_i64)), "{context}");
+                } else {
+                    assert!(verdict.ends_with("-violation"), "{context}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// What the level checker took for a constant is evaluated once for a run,
+/// and an `ENABLED` or a fairness condition has unknowns of its own. Each is
+/// refused, for a claim and for its opposite.
+#[test]
+fn a_replaced_constant_operator_that_reads_a_variable_is_refused_by_name() -> Checked {
+    let folder = Folder::new("replaced-refused")?;
+    let action = r"n = d /\ h' = o";
+    let plain = "a' = (a + 1) % 3 /\\ h' = a";
+    for (model, claim) in [
+        (("h = d", plain, ""), "Fixed"),
+        (("h = d", plain, ""), "Op(1, 2, 0)"),
+        ((action, "Apply(Op)", ""), r"h \in 0..2"),
+        ((action, "I!Go", ""), "ENABLED I!Go"),
+        ((action, "I!Go", r" /\ WF_<<a, h>>(Next)"), r"h \in 0..2"),
+    ] {
+        for claim in [claim.to_owned(), format!("~({claim})")] {
+            for (verdict, _, _, reason) in replaced(&folder, model, ("INVARIANT", &claim))? {
+                let context = format!("{model:?} {claim} {verdict} {reason}");
+                assert_eq!(verdict, "unsupported", "{context}");
+                assert!(reason.contains("Op"), "{context}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Checks a small form of the Examples' `MCNano`. The instance's `Calc` is
+/// replaced by `implementation`, which looks up a free hash for a block and
+/// stores the block under it. `add` is the instance's action.
+fn hashes(
+    folder: &Folder,
+    (implementation, add, assumed): (&str, &str, &str),
+    claim: &str,
+    view: bool,
+) -> Result<Vec<(bool, Row)>, Box<dyn std::error::Error>> {
+    std::fs::write(
+        folder.file("Y.tla"),
+        format!(
+            r"---- MODULE Y ----
+EXTENDS Integers
+CONSTANTS Hash, Calc(_, _, _), None
+VARIABLES last, ledger
+ASSUME ~(\A d, o, n : Calc(d, o, n) \in BOOLEAN)
+Init == last = None /\ ledger = [k \in Hash |-> 9]
+Add(d) == {add}
+Next == \E d \in 0..1 : Add(d)
+====
+"
+        ),
+    )?;
+    std::fs::write(
+        folder.file("Model.tla"),
+        format!(
+            r"---- MODULE Model ----
+EXTENDS Integers
+CONSTANTS Hash, Calc(_, _, _), None
+VARIABLES fn, last, ledger
+{assumed}
+N == INSTANCE Y
+HashOf(b) == IF \E k \in Hash : fn[k] = b
+             THEN CHOOSE k \in Hash : fn[k] = b
+             ELSE CHOOSE k \in Hash : fn[k] = 9
+Impl(b, o, n) == {implementation}
+Init == fn = [k \in Hash |-> 9] /\ N!Init
+Next == IF \E k \in Hash : fn[k] = 9
+        THEN N!Next
+        ELSE UNCHANGED <<fn, last, ledger>>
+View == <<last, ledger>>
+Spec == Init /\ [][Next]_<<fn, last, ledger>>
+Claim == {claim}
+====
+"
+        ),
+    )?;
+    std::fs::write(
+        folder.file("Model.cfg"),
+        format!(
+            "SPECIFICATION Spec\nINVARIANT Claim\n{}CHECK_DEADLOCK FALSE\nCONSTANTS\n  Hash = {{h1, h2, h3}}\n  None = None\n  Calc <- Impl\n",
+            if view { "VIEW View\n" } else { "" }
+        ),
+    )?;
+    let mut out = Vec::new();
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        for compat in [false, true] {
+            let mut request = CheckRequest::new(
+                folder.file("Model.tla"),
+                folder.file("Model.cfg"),
+                strategy.clone(),
+            );
+            request.compat_tlc = compat;
+            let mut rows = Vec::new();
+            symbolic::check(&request, &mut |row| rows.push(row.clone()))
+                .map_err(|error| format!("{implementation} {claim}: {error:?}"))?;
+            out.push((compat, rows.pop().ok_or("no row")?));
+        }
+    }
+    Ok(out)
+}
+
+const STORED: &str = r"\A k \in Hash : ledger[k] = fn[k]";
+const ADD: &str = r"Calc(d, last, last') /\ ledger' = [ledger EXCEPT ![last'] = d]";
+const LOOKUP: &str = r"LET k == HashOf(b) IN n = k /\ fn' = [fn EXCEPT ![k] = b]";
+
+/// TLC's answers. It stops with exit 75 where `last'` or `fn'` is read before
+/// it is assigned, unless the claim fails in the initial state, and the
+/// symbolic strategies refuse both.
+#[test]
+fn a_replaced_action_looks_up_a_hash_and_assigns_it() -> Checked {
+    let folder = Folder::new("replaced-hash")?;
+    let late = r"ledger' = [ledger EXCEPT ![last'] = d] /\ Calc(d, last, last')";
+    let two = r"\E k \in {j \in Hash : fn[j] = 9} : n = k /\ fn' = [fn EXCEPT ![k] = b]";
+    let early = r"LET k == HashOf(b) IN n = k /\ fn'[k] = b /\ fn' = [fn EXCEPT ![k] = b]";
+    let after = r"LET k == HashOf(b) IN n = k /\ fn' = [fn EXCEPT ![k] = b] /\ fn'[k] = b";
+    let order = "intern order";
+    let unassigned = "primed state read before assignment";
+    for (implementation, add, counts, compat_reason) in [
+        (LOOKUP, ADD, Some((7_i64, 15_i64)), Some(order)),
+        (after, ADD, Some((7_i64, 15_i64)), Some(order)),
+        (two, ADD, Some((55, 103)), None),
+        (LOOKUP, late, None, Some(unassigned)),
+        (two, late, None, Some(unassigned)),
+        (early, ADD, None, Some(order)),
+    ] {
+        for holds in [true, false] {
+            let claim = format!("{}({STORED})", if holds { "" } else { "~" });
+            for (compat, row) in hashes(&folder, (implementation, add, ""), &claim, false)? {
+                let context = format!("{implementation} {add} {claim} {compat} {row:?}");
+                let verdict = text(&row, "verdict");
+                let refused = match (compat, counts) {
+                    (true, _) => compat_reason,
+                    (false, None) => Some(unassigned),
+                    (false, Some(_)) => None,
+                };
+                if let Some(reason) = refused {
+                    assert_eq!(verdict, "unsupported", "{context}");
+                    assert!(text(&row, "reason").contains(reason), "{context}");
+                } else if holds {
+                    let (distinct, generated) = counts.ok_or("no counts")?;
+                    assert_eq!(verdict, "success", "{context}");
+                    assert_eq!(
+                        row.get("distinct"),
+                        Some(&Json::from(distinct)),
+                        "{context}"
+                    );
+                    assert_eq!(
+                        row.get("generated"),
+                        Some(&Json::from(generated)),
+                        "{context}"
+                    );
+                } else {
+                    assert_eq!(verdict, "invariant-violation", "{context}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `VIEW` does not reduce the symbolic search, so its counts are of concrete
+/// states and the row says so.
+#[test]
+fn a_view_over_a_replaced_action_is_named_as_not_applied() -> Checked {
+    let folder = Folder::new("replaced-view")?;
+    for (compat, row) in hashes(&folder, (LOOKUP, ADD, ""), STORED, true)? {
+        let verdict = text(&row, "verdict");
+        if compat {
+            assert_eq!(verdict, "unsupported", "{row:?}");
+            assert!(text(&row, "reason").contains("VIEW"), "{row:?}");
+        } else {
+            assert_eq!(verdict, "success", "{row:?}");
+            let named = format!("{:?}", row.get("not_applied"));
+            assert!(named.contains("VIEW"), "{row:?}");
+        }
+    }
+    Ok(())
+}
+
+/// TLC checks the assumptions of the root module and those it extends, and
+/// not those of an instance: `Y` assumes the opposite of what holds. The same
+/// assumption in the root module has an unbounded quantifier and stops TLC
+/// with exit 10, as does its opposite.
+#[test]
+fn an_assumption_on_a_replaced_operator_is_not_passed_unevaluated() -> Checked {
+    let folder = Folder::new("replaced-assumption")?;
+    let assumed = r"(\A d, o, n : Calc(d, o, n) \in BOOLEAN)";
+    for not in ["", "~"] {
+        let assumed = format!("ASSUME {not}{assumed}");
+        for (compat, row) in hashes(&folder, (LOOKUP, ADD, &assumed), STORED, false)? {
+            let verdict = text(&row, "verdict");
+            let reason = text(&row, "reason");
+            let stopped = verdict == "assumption-failure" && reason.contains("unbounded");
+            assert!(stopped || (compat && verdict == "unsupported"), "{row:?}");
+        }
+    }
+    Ok(())
+}

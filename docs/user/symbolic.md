@@ -2020,7 +2020,11 @@ feature:
   integers. More general expressions still need direct SMT support.
   Operator substitutions (`Op <- Other`) and module-scoped bindings
   (`Op <- [M] Other`) are read as `dive check` reads them, including
-  `H <- B` beside `B <- [M] E`. A value assigned to a definition from an
+  `H <- B` beside `B <- [M] E`. A constant operator can be replaced by one
+  that reads or assigns variables, when each application already has an
+  argument of that level, as `Op(d, x, x')` has for an action, and the
+  run reads no `ENABLED`, `WF`, `SF` or `\cdot` and passes the operator to
+  an instance only. A value assigned to a definition from an
   instance, such as `D = [M] 3`, replaces its body including its reads of
   substituted variables. A substitution whose target is otherwise
   configured, such as by `B = [M] 7`, and operator constants with parameters
