@@ -794,11 +794,17 @@ stripped:
   substitution scopes using the generator's variable-target resolution. TLC's
   branch cutoff cannot change such a variable lookup. Constants remain visible
   across the cutoff, and existing lazy compilation preserves their demand order.
-- **Isolated queries.** In the default profile, `Ir::isolated_query_renaming`
-  proves a direct, injective mapping in every use of one module. It checks
-  the one queried action and follows its helpers to exclude caller captures.
-  The fresh successor buffer then has a separate slot for each hidden name.
-  Primed reads use the current candidate (B2 and B4, D-027).
+- **Renamed queries.** In the default profile each `ENABLED` of an instance
+  that renames its variables is decided on its own
+  (`Compiler::own_successors`). `Ir::question` follows the action through its
+  helpers and gives the variables and constants it reads. It gives nothing
+  when the action holds another `ENABLED`, a composition, an operator
+  parameter of the module, or a non-constant `LET` value or function from
+  outside. The query is then compiled when the bindings on its own path map
+  those variables to different root variables and every parameter it reads
+  from outside is a constant. Primed reads use the current candidate (B2 and
+  B4, D-027). The symbolic strategies use the same analysis
+  (`specialize.rs`), and replay decides each query in `enabled_scope.rs`.
 - **In an initial predicate** the current state is the one being built, which
   the predicate itself reads from the successor buffer as `Node::Primed`.
   `Machine::enabled` makes it the current state while the query runs
@@ -807,7 +813,8 @@ stripped:
   meets several states, so what the action caches about the state is reset for
   each query. A variable without a value yet is an evaluation error, as in TLC.
 - **Refused:**
-  - Other nonidentity variable substitutions, including aliases and nested
+  - Other nonidentity variable substitutions: two variables read by the query
+    that map to one, a variable that maps to an expression, and nested
     queries. The nominal TLC profile retains the name requirement.
   - State-dependent configuration operator bindings or definition redirects:
     configuration overrides can bypass the source-level constant constraint.

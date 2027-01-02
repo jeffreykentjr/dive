@@ -4421,9 +4421,10 @@ impl Compiler<'_> {
     ///
     /// An instance environment is supported when its variable substitutions
     /// resolve to the same root variables by name. TLC's branch cutoff then
-    /// leaves every primed lookup unchanged. A single isolated query
-    /// can also use an injective renaming of its hidden successors.
-    /// Re-evaluate lazy reads against each assignment (D-027).
+    /// leaves every primed lookup unchanged. The default profile also takes a
+    /// query whose own variables map to different root variables
+    /// (`own_successors`), and reads lazy values again for each assignment
+    /// (D-027).
     fn enabled(
         &mut self,
         a: Option<ExprId>,
@@ -4458,7 +4459,7 @@ impl Compiler<'_> {
             });
         }
         let g = (|| {
-            self.enabled_substs(a)?;
+            self.enabled_substs(a, sub, env)?;
             let action = self.g(a, env)?;
             if let Some(sub) = sub {
                 let (same, free, plain) = self.changed_test(sub, env)?;
@@ -4716,9 +4717,76 @@ impl Compiler<'_> {
         self.init_query.is_some() && !self.init_mode && self.info[p as usize].primed != 0
     }
 
+    /// Whether the variables that the query binds are variables of the root
+    /// module, no two the same: `n'` in the query is then the instance's own
+    /// next state and nothing else, whatever the specification holds elsewhere
+    /// ([`Ir::question`]).
+    fn own_successors(
+        &mut self,
+        action: ExprId,
+        sub: Option<ExprId>,
+        env: usize,
+    ) -> Result<bool, Error> {
+        let asked: Vec<ExprId> = std::iter::once(action).chain(sub).collect();
+        let Some(question) = self.ir.question(&asked, Some(self.envs[env].def)) else {
+            return Ok(false);
+        };
+        for &(def, slot) in &question.parameters {
+            if !self.constant_argument(env, def, slot.index()) {
+                return Ok(false);
+            }
+        }
+        let mut own: std::collections::BTreeSet<usize> =
+            question.vars.iter().map(|var| var.index()).collect();
+        for decl in question.reads {
+            if !self.ir.decl(decl).variable {
+                // A source constant is constant-level, as is what it stands for.
+                continue;
+            }
+            let Some(Ok((value, outer, depth))) = self.subst_expr(decl) else {
+                return Ok(false);
+            };
+            let target = self.outside(depth, |c| c.target(value, outer, true))?;
+            if !target.is_some_and(|var| own.insert(usize::from(var))) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether the parameter `slot` of `def`, around `env`, holds a value or a
+    /// constant expression.
+    fn constant_argument(&self, env: usize, def: DefId, slot: usize) -> bool {
+        let Some(mut env) = self.find_env(env, def) else {
+            return false;
+        };
+        let mut slot = slot;
+        loop {
+            match self.envs[env].slots.get(slot) {
+                Some(Sb::Value(_) | Sb::Flat(_)) => return true,
+                Some(&Sb::Enclosing { env: e, slot: s }) => (env, slot) = (e, s),
+                Some(&Sb::Arg { expr, env: e, .. }) => {
+                    let Expr::Local(local) = self.ir.node(expr).expr else {
+                        return self.ir.constant_tree(expr);
+                    };
+                    let Ok(frame) = self.frame_env(e, local.up) else {
+                        return false;
+                    };
+                    (env, slot) = (frame, local.slot.index());
+                }
+                _ => return false,
+            }
+        }
+    }
+
     /// Proves that each hidden variable has its own slot. The query
     /// assigns a fresh successor, preserving the caller's current values.
-    fn enabled_substs(&mut self, action: ExprId) -> Result<(), Error> {
+    fn enabled_substs(
+        &mut self,
+        action: ExprId,
+        sub: Option<ExprId>,
+        env: usize,
+    ) -> Result<(), Error> {
         if self.substs.is_empty() {
             return Ok(());
         }
@@ -4733,26 +4801,17 @@ impl Compiler<'_> {
                 "ENABLED in an INSTANCE with a state-dependent configured operator (M1 core)",
             ));
         }
-        let isolated = if self.m.heap.store().semantics().hidden_queries
-            == crate::store::HiddenQueries::Fresh
+        if self.m.heap.store().semantics().hidden_queries == crate::store::HiddenQueries::Fresh
+            && self.own_successors(action, sub, env)?
         {
-            self.ir.isolated_query_renaming(Some(action))
-        } else {
-            None
-        };
+            return Ok(());
+        }
         for subst in self.substs.clone() {
             let decl = self.ir.decl(subst.decl);
             if !decl.variable {
                 // Source constant/operator actuals are level zero, including
                 // formal forwarding. Configuration bypasses were refused above.
                 // Query effects and unknown calls are checked after generation.
-                continue;
-            }
-            if let Some(dest) = isolated.as_ref().and_then(|slots| slots.get(&subst.decl))
-                && subst.depth == 0
-                && let Ok(Arg::Expr { expr, .. }) = subst.value
-                && matches!(self.ir.expr(expr), Expr::Var {var, primed:false} if var==dest)
-            {
                 continue;
             }
             let root = self

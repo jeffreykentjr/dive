@@ -2068,9 +2068,10 @@ feature:
   with `symbolic`, `compiled` and `auto`. Invalid combinations print the
   reason and exit 2 before any check.
 
-In the default profile, a single `ENABLED` action inside an instance can
-read its own renamed variables. Each must map to a different root variable
-in every use. Constants can have any constant value, as in
+In the default profile, an `ENABLED` inside an instance can read renamed
+variables when the ones it reads map to different root variables. Each
+`ENABLED` is decided on its own, so other instances, a second `ENABLED` and
+fairness do not matter. Constants can have any constant value, as in
 `INSTANCE Y WITH x <- n, L <- 2`. The action must be closed over its own
 variables and constants and may
 receive them directly as arguments. For example, in `ENABLED Step(a')`,

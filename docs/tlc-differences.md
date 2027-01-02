@@ -1798,9 +1798,9 @@ By default Core and the symbolic strategies use the candidate being
 tested. This can either reveal an initial invariant violation or remove
 one, depending on whether the invariant requires the action to be
 disabled or enabled. See the [seven cases](divergences.md#d-027-hidden-successors-in-enabled).
-The check requires a closed action with distinct variables and a single
-consistent mapping. A constant of the instance can have any constant value,
-as in `INSTANCE Y WITH x <- n, L <- 2`. `--compat=tlc` refuses a nonidentity instance mapping
+The check requires a closed action whose variables map to different root
+variables. Each `ENABLED` is decided on its own. A constant of the instance
+can have any constant value, as in `INSTANCE Y WITH x <- n, L <- 2`. `--compat=tlc` refuses a nonidentity instance mapping
 under `ENABLED`. Trace validation checks each profile's own answer.
 
 ## D-028: Canonical finite sets
@@ -2284,6 +2284,27 @@ non-string argument".
 
 A key that TLA+ does not decide, such as `1`, `TRUE` or `<<"a">>`, is an error
 or a refusal in both modes.
+
+---
+
+## D-094: Nat and Int of an instance in a LET
+
+```tla
+P == LET I == INSTANCE Naturals IN n \in I!Nat
+```
+
+For a variable `n` that counts from 0, `P` holds. TLC reports that it is
+violated, and accepts `~P`: in a `LET`, `I!Nat` and `I!Int` are empty in TLC.
+With `I == INSTANCE Naturals` at the top of the module TLC reads them as the
+natural numbers and the integers.
+
+The same happens with an instance of a module that extends `Naturals` or
+`Integers`. Operators such as `I!+(n, 1)` or `I!Len(s)` are not affected.
+
+| Mode | Behavior |
+|---|---|
+| **Default** | `I!Nat` and `I!Int` are the natural numbers and the integers. |
+| `--compat=tlc` | They are empty, as in TLC. |
 
 ---
 
@@ -3669,7 +3690,7 @@ The instance need not bind `v` to a variable. With `WITH v <- 0`, `v` is 0 in ev
 
 To decide such an `ENABLED`, dive tries values for `v'` that TLC does not try when the instance has `v <- 0` or `v <- 1 - x`, or puts one variable for two. An error on the way, as in `ENABLED (v' \in {1, 2} /\ 1 \div (v' - 1) = 1)`, is a refusal, where TLC answers or stops with an error of its own. So is a primed variable that the action reads before giving it a value, as in `LET t(k) == v IN ENABLED (t(0)' = 0)`. With `v <- 1 - x`, TLC can stop on that one with exit 151, where Core and the symbolic strategies exit 3. An error that every next state has, as in `ENABLED (w' = 1 /\ [a |-> w'].b = 1)` with `w <- x`, is reported as in TLC.
 
-Core's invariants refuse `ENABLED` inside a renamed instance by name, in both profiles. The symbolic strategies answer it, with the same meaning as above, when no two primed variables could be one, as in the invariant `I!Can(x' = x)` with `Can(A) == ENABLED A`. In a temporal property they answer when all primed variables of the `ENABLED`, `WF` or `SF` are written inside the instance, as in `I!Passed`. They refuse the rest by name, including `I!Can(x' = 0)` above. With `--compat=tlc` they refuse a question in such a property when a name in it stands for something that reads the next state, or is primed in it beside a variable, as in `I!Named` with `Named == Both(v)`, or beside a name from a `LET`, as in `LET s == v IN LET t == w IN ENABLED (s' = 0 /\ t' = 1)`. They also refuse an action that `ENABLED` reads through a `LET` name. The default profile can answer these.
+In an invariant, a guard or a constraint Core answers an `ENABLED` of a renamed instance when its action is written inside the instance and reads variables that map to different root variables. It refuses the rest by name, and with `--compat=tlc` all of them. The symbolic strategies answer it, with the same meaning as above, when no two primed variables could be one, as in the invariant `I!Can(x' = x)` with `Can(A) == ENABLED A`. In a temporal property they answer when all primed variables of the `ENABLED`, `WF` or `SF` are written inside the instance, as in `I!Passed`. They refuse the rest by name, including `I!Can(x' = 0)` above. With `--compat=tlc` they refuse a question in such a property when a name in it stands for something that reads the next state, or is primed in it beside a variable, as in `I!Named` with `Named == Both(v)`, or beside a name from a `LET`, as in `LET s == v IN LET t == w IN ENABLED (s' = 0 /\ t' = 1)`. They also refuse an action that `ENABLED` reads through a `LET` name. The default profile can answer these.
 
 `--compat=tlc` gives TLC's answer or refuses. In a temporal property Core refuses an `ENABLED` that reads the next state through the name of a `LET` around it, also where TLC gives the TLA+ answer, such as `[]<>I!Q` with `Q == LET D == v' = 0 IN ENABLED (D /\ v' = 1)` or `Q == LET s == v IN ENABLED (s' = 0 /\ v' = 1)`, and `[]<>I!P` with `P == LET s == v IN ENABLED <<A>>_s`. Inside `LET s == v`, an `ENABLED` that primes any name is refused, also `ENABLED (s' = 0)`, and also where an operator passed to it or a nested instance primes the name. It answers `LET D == v' = 0 IN ENABLED D`, where the `ENABLED` primes nothing that `D` does, if the instance binds its variables to different variables. Check a refused property in the default profile, which can answer it.
 

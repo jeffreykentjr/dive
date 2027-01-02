@@ -55,6 +55,7 @@ mod lower;
 pub mod origin;
 mod prefix;
 mod pretty;
+mod question;
 mod renaming;
 pub mod specialize;
 pub mod std_op;
@@ -73,6 +74,7 @@ pub use ids::{ConstId, DeclId, DefId, ExprId, FileId, ModuleId, Slot, VarId};
 pub use lower::{LowerError, lower};
 pub use origin::{FileInfo, Origin};
 pub use prefix::PrefixEquation;
+pub use question::Question;
 pub use renaming::{OwnState, OwnVariable};
 pub use specialize::{MAX_SPECIALIZED_DEFINITIONS, Unknowns, Unspecialized};
 pub use std_op::{OrderRead, StdKind, StdOp, StdSupport};
@@ -1106,6 +1108,45 @@ impl Ir {
                 }
             }
         }
+    }
+
+    /// A copy of this IR in which `I!Nat` and `I!Int`, with `I` an instance
+    /// written in a `LET`, are the sets that `Nat` and `Int` name. TLC
+    /// evaluates the body of the standard module there, which is the
+    /// placeholder `{ }` (D-094). Like `I!Nat` with `I` in a module, neither
+    /// is the `Nat` that a configuration replaces in the root module. `None`
+    /// when the specification has no such value.
+    #[must_use]
+    pub fn with_let_number_sets(&self) -> Option<Self> {
+        let mut found = Vec::new();
+        for def in &self.defs {
+            let Some(op @ (StdOp::NaturalsNat | StdOp::IntegersNat | StdOp::IntegersInt)) = def.std
+            else {
+                continue;
+            };
+            if !matches!(def.scope, DefScope::LetValue { .. }) {
+                continue;
+            }
+            let mut body = def.body;
+            while let Expr::Subst { body: inner, .. } = self.expr(body) {
+                body = *inner;
+            }
+            found.push((body, op));
+        }
+        if found.is_empty() {
+            return None;
+        }
+        let mut out = self.clone();
+        for (body, op) in found {
+            out.exprs.get_mut(body.index())?.expr = Expr::Apply {
+                callee: OpRef::Std(op),
+                args: Box::default(),
+            };
+            out.other_std_uses.insert((body, 0));
+        }
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        Some(out)
     }
 
     /// A copy of this IR in which each `(from, to)` pair of `redirects` is

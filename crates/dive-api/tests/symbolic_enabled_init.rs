@@ -135,12 +135,11 @@ fn proofs_start_from_the_initial_states_of_tlc() -> Result<(), Failure> {
     Ok(())
 }
 
-/// The reason every search gives for refusing `Init == {init}`, with two
-/// variables and an instance that renames them. TLC stops with an error where
-/// `ENABLED` reads a variable `Init` has not assigned yet.
-fn refusals(number: usize, init: &str) -> Result<Vec<String>, Failure> {
+/// What every search says of `Init == {init}`, with two variables and an
+/// instance that renames them.
+fn answers(case: usize, init: &str) -> Result<Vec<(Outcome, Row)>, Failure> {
     let folder = std::env::temp_dir().join(format!(
-        "dive-symbolic-enabled-init-{}-{number}",
+        "dive-symbolic-enabled-init-{}-{case}",
         std::process::id()
     ));
     std::fs::create_dir_all(&folder)?;
@@ -162,7 +161,7 @@ fn refusals(number: usize, init: &str) -> Result<Vec<String>, Failure> {
         folder.join("Case.cfg"),
         "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\n",
     )?;
-    let mut reasons = Vec::new();
+    let mut answers = Vec::new();
     for strategy in [
         Strategy::Symbolic,
         Strategy::compiled(1),
@@ -173,24 +172,38 @@ fn refusals(number: usize, init: &str) -> Result<Vec<String>, Failure> {
         request.proof_key = ProofKey::None;
         let mut rows = Vec::new();
         let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
-        assert_eq!(
-            outcome,
-            Outcome::Done(Status::Unsupported),
-            "{init}: {rows:?}"
-        );
-        let Some(Json::Str(reason)) = rows.last().and_then(|row| row.get("reason")) else {
-            return Err(format!("no reason: {rows:?}").into());
-        };
-        reasons.push(reason.clone());
+        answers.push((outcome, rows.pop().ok_or("no row")?));
     }
     std::fs::remove_dir_all(folder)?;
-    Ok(reasons)
+    Ok(answers)
 }
 
+/// The renamed `ENABLED` keeps the initial state with `x = 1`. The counts are
+/// the pinned TLC's.
+#[test]
+fn an_initial_predicate_asks_about_a_renamed_instance() -> Result<(), Failure> {
+    for (case, init, distinct) in [
+        (10, r"x \in 0..2 /\ y = 0 /\ Renamed!Can", 1),
+        (11, r"x \in 0..2 /\ y = 0 /\ ~Renamed!Can", 2),
+    ] {
+        for (at, (outcome, row)) in answers(case, init)?.into_iter().enumerate() {
+            assert_eq!(outcome, Outcome::Done(Status::Success), "{init}: {row:?}");
+            // A bounded path counts nothing.
+            if at < 2 {
+                assert_eq!(number(&row, "distinct"), Some(distinct), "{row:?}");
+                assert_eq!(number(&row, "generated"), Some(2 * distinct), "{row:?}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// TLC stops with an error where `ENABLED` reads a variable `Init` has not
+/// assigned yet.
 #[test]
 fn an_initial_state_enabled_cannot_read_is_refused_by_name() -> Result<(), Failure> {
     let unbound = "unbound state read in Init or layout: y";
-    for (number, (init, reason)) in [
+    for (case, (init, reason)) in [
         (
             r"x \in 0..2 /\ ENABLED (x' = 1 /\ y' = 0 /\ y = 0) /\ y \in 0..1",
             unbound,
@@ -200,14 +213,22 @@ fn an_initial_state_enabled_cannot_read_is_refused_by_name() -> Result<(), Failu
             unbound,
         ),
         (
-            r"x \in 0..2 /\ y = 0 /\ Renamed!Can",
-            "instance substitution under ENABLED",
+            r"y \in 0..1 /\ Renamed!Can /\ x \in 0..2",
+            "unbound state read in Init or layout: x",
         ),
     ]
     .into_iter()
     .enumerate()
     {
-        for found in refusals(number, init)? {
+        for (outcome, row) in answers(case, init)? {
+            assert_eq!(
+                outcome,
+                Outcome::Done(Status::Unsupported),
+                "{init}: {row:?}"
+            );
+            let Some(Json::Str(found)) = row.get("reason") else {
+                return Err(format!("no reason: {row:?}").into());
+            };
             assert!(found.contains(reason), "{init}: {found}");
         }
     }

@@ -737,6 +737,11 @@ fn binder<'a>(
         })
         .into());
     }
+    let ir = if opts.eval.comparisons == dive_eval::Comparisons::Tlc {
+        ir
+    } else {
+        ir.with_let_number_sets().map_or(ir, Arc::new)
+    };
     let walk = {
         let t = tables::Tables::new(ir.clone()).map_err(|error| {
             Box::new(Failure {

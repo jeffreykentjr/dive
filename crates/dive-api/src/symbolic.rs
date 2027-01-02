@@ -952,11 +952,7 @@ fn exported(
     let replaced = replaced
         .with_walked_replacements(&constants, &definitions)
         .with_constant_operators(&operators);
-    let mut resolved = if m.evaluator.options().is_tlc() {
-        replaced.with_renamings_resolved()
-    } else {
-        replaced.with_query_renamings()
-    };
+    let mut resolved = replaced.with_renamings_resolved();
     mark_precomputed_functions(m, &mut resolved);
     let (init, next) = behavior(m, refined, &resolved);
     let roots = roots(m, refined, &init, next.as_ref());

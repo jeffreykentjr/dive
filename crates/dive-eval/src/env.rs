@@ -70,7 +70,7 @@ pub enum StateRef {
 }
 
 impl StateRef {
-    /// The replay cache must not reuse a result when an isolated query's
+    /// The replay cache must not reuse a result when a query's
     /// hidden assignments have changed (D-027). The pinned TLC profile
     /// and ordinary evaluator keep their root-only cache inclusion.
     fn replay_agrees(&self, cached: &Self) -> bool {
@@ -78,9 +78,7 @@ impl StateRef {
             return true;
         };
         Arc::ptr_eq(now, before)
-            || now.context.upgrade().is_some_and(|core| {
-                core.opts.is_tlc() || core.ir.isolated_query_renaming(None).is_none()
-            })
+            || now.context.upgrade().is_some_and(|core| core.opts.is_tlc())
             || before
                 .assignments()
                 .all(|(name, value)| now.get(name) == Some(value))
