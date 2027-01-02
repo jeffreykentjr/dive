@@ -252,6 +252,8 @@ any other engine name is a usage error (exit 2). The JSON report adds
 before any search, for example at a false `ASSUME`, names no engine.
 If an `ASSUME` is false or fails during evaluation, the report still includes
 earlier warnings such as a constant invariant that evaluates to `TRUE`.
+An `ASSUME` of a module that the specification only instantiates is not
+checked, as in TLC; one of a module it extends is.
 
 - **Safety.** Invariants, constraints, `ACTION_CONSTRAINT`, deadlock, and the
   safety parts of a `PROPERTY`: `[]P`, its initial predicates and its actions

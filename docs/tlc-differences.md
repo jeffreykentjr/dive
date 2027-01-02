@@ -37,6 +37,11 @@ reproduce TLC:
   evaluates there and on each initial state; otherwise it refuses by name,
   because TLC may report another error first
   ([D-053](#d-053-a-later-next-error-under-a-temporal-property)).
+- A temporal property that reaches a primed variable through a recursive
+  operator, where the configuration replaces an operator by an action, can end
+  with another exit code: `[]P` and `<>P` with 255 where TLC never reads the
+  prime and exits 0 or 13, and `[]<>P` with 0 or 13 where TLC reads it and
+  exits 255.
 - When two temporal properties have an evaluation error, dive can report the
   error of a `[]P` (exit 75 or 76) where TLC reports the other one (exit 255).
 - An error in a step property `[][A]_v` beside a temporal property or fairness

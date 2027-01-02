@@ -277,12 +277,9 @@ impl<'a> LevelCx<'a> {
                 let saved = std::mem::replace(&mut self.substs, s.outer.clone());
                 let l = match &s.value {
                     Bound::Expr(expr) => self.level(*expr, &s.scope),
-                    // An action the configuration puts in place of the
-                    // operator makes what applies it an action (#3116).
-                    Bound::Op(op) => match self.callee_level(op, &s.scope) {
-                        l if l >= 2 => l,
-                        _ => 0,
-                    },
+                    // What applies the operator has the level of its
+                    // replacement: an action (#3116) or a state (#3132).
+                    Bound::Op(op) => self.callee_level(op, &s.scope),
                 };
                 self.substs = saved;
                 return l;

@@ -136,6 +136,49 @@ fn a_state_role_does_not_read_a_successor_through_a_replacement() {
     }
 }
 
+/// An instance that applies `Op` to constants only, while what replaces it
+/// reads the state. The claim is a formula of the state, not a constant
+/// (#3132).
+#[test]
+fn a_constant_application_in_an_instance_reads_the_state() {
+    let folder = Folder::new("constant");
+    std::fs::write(
+        folder.0.join("Outer.tla"),
+        "---- MODULE Outer ----\nVARIABLE x\nCONSTANT Op(_)\nJ == INSTANCE Calls\n====\n",
+    )
+    .expect("Outer");
+    for (holds, called) in [(false, "Op(1)"), (true, "~Op(1)")] {
+        std::fs::write(
+            folder.0.join("Calls.tla"),
+            format!(
+                "---- MODULE Calls ----\nVARIABLE x\nCONSTANT Op(_)\nCalled == {called}\n====\n"
+            ),
+        )
+        .expect("Calls");
+        for (defined, claim) in [
+            ("I == INSTANCE Calls WITH x <- h", "I!Called"),
+            ("I == INSTANCE Outer WITH x <- h", "I!J!Called"),
+        ] {
+            for (role, before, tlc) in [
+                ("INVARIANT", "", if holds { 0 } else { 12 }),
+                ("INVARIANT", "~", if holds { 12 } else { 0 }),
+                ("CONSTRAINT", "", 0),
+                ("CONSTRAINT", "~", 0),
+            ] {
+                let place = ("CONSTANT Op(_)", defined, claim);
+                folder.write(place, r"d = 2 /\ h < 5", (role, before, ""));
+                for (workers, compat_tlc) in [(1, false), (4, false), (1, true), (4, true)] {
+                    assert_eq!(
+                        folder.check(workers, compat_tlc),
+                        tlc,
+                        "{role} {before}{claim}, {called}, {workers} workers, {compat_tlc}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// A sampled trace evaluates the same roles.
 #[test]
 fn a_sample_does_not_read_a_successor_through_a_replacement() {
