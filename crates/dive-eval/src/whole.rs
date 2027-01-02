@@ -168,6 +168,9 @@ struct Reach<'a> {
     todo: Vec<ExprId>,
     exprs: HashSet<ExprId>,
     defs: HashSet<DefId>,
+    /// The recursive functions that were looked into on their own, or are
+    /// now: one can reach itself through a recursive operator.
+    functions: HashSet<ExprId>,
     /// Frames and arguments by address. The scope the walk starts
     /// from holds them all, so no address is used twice.
     bindings: HashSet<usize>,
@@ -181,6 +184,7 @@ impl<'a> Reach<'a> {
             todo: Vec::new(),
             exprs: HashSet::new(),
             defs: HashSet::new(),
+            functions: HashSet::new(),
             bindings: HashSet::new(),
         }
     }
@@ -248,10 +252,12 @@ impl<'a> Reach<'a> {
                     }
                 }
             }
-            Expr::RecFcn { .. } => {
+            Expr::RecFcn { .. } if self.functions.insert(expr) => {
                 let mut function = Self::new(self.ev);
+                function.functions = std::mem::take(&mut self.functions);
                 node.expr.for_each_child(|child| function.expr(child));
                 function.run()?;
+                self.functions = std::mem::take(&mut function.functions);
                 if function.level > Level::State {
                     return None;
                 }
