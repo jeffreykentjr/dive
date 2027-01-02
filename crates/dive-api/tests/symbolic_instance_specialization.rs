@@ -302,6 +302,9 @@ Next == \/ A!Inc /\ B!Keep
 NotBoth == ~(A!Done /\ B!Done)
 Bounded == a + b <= 4
 Ordered == B!Done => A!Done
+CanOrDone == (A!CanInc \/ A!Done) /\ (B!CanInc \/ B!Done)
+CanEither == A!CanInc \/ B!CanInc
+CanFirst == A!CanInc
 Spec == Init /\ [][Next]_<<a, b>>
 ====
 ";
@@ -310,8 +313,15 @@ Spec == Init /\ [][Next]_<<a, b>>
 fn two_instances_with_primed_references_agree_with_core() -> Checked {
     let folder = Folder::new("two")?;
     // Both cells are full after four steps; the sum never passes 4; and `b`
-    // can fill before `a`.
-    for invariant in ["NotBoth", "Bounded", "Ordered"] {
+    // can fill before `a`. Each cell has an `ENABLED` of its own.
+    for invariant in [
+        "NotBoth",
+        "Bounded",
+        "Ordered",
+        "CanOrDone",
+        "CanEither",
+        "CanFirst",
+    ] {
         for roles in ["INIT Init\nNEXT Next", "SPECIFICATION Spec"] {
             let cfg = format!("{roles}\nINVARIANT {invariant}\nCHECK_DEADLOCK FALSE\n");
             // Every behavior stops after four steps.
@@ -338,10 +348,6 @@ fn what_cannot_be_written_out_is_refused_by_name() -> Checked {
     );
     std::fs::write(folder.file("Wide.tla"), wide)?;
     let cases = [
-        (
-            "Can == A!CanInc\nINVARIANT_ROLE == Can",
-            "instance substitution under ENABLED",
-        ),
         (
             // Multiplication reads the state its operands do.
             "Twice == INSTANCE Cell WITH c <- a * 2\nCan == Twice!CanInc\nINVARIANT_ROLE == Can",

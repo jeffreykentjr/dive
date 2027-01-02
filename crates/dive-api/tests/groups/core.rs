@@ -66,6 +66,8 @@ mod core_empty_axes;
 mod core_enabled_in_init;
 #[path = "../core_enabled_instance.rs"]
 mod core_enabled_instance;
+#[path = "../core_enabled_questions.rs"]
+mod core_enabled_questions;
 #[path = "../core_enabled_step.rs"]
 mod core_enabled_step;
 #[path = "../core_engine.rs"]
@@ -216,6 +218,8 @@ mod let_constant_action;
 mod replaced_guard;
 #[path = "../scoped_value_target.rs"]
 mod scoped_value_target;
+#[path = "../standard_instances.rs"]
+mod standard_instances;
 #[path = "../standard_operator_copies.rs"]
 mod standard_operator_copies;
 #[path = "../startup_large_set.rs"]

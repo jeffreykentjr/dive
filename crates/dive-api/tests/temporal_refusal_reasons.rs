@@ -11,12 +11,21 @@ const GENERIC: &str = "report is not implemented";
 /// Checks that both profiles refuse `body` for each of `names`, at line
 /// `line` of the module, whose body starts on line 6.
 fn refuses(name: &str, body: &str, cfg: &str, names: &[&str], line: Option<usize>) {
+    refuses_at(name, body, cfg, [(names, line); 2]);
+}
+
+/// [`refuses`] with the names and the line for the default profile, and those
+/// for the TLC profile.
+fn refuses_at(name: &str, body: &str, cfg: &str, refusals: [(&[&str], Option<usize>); 2]) {
     let source = format!(
         "---- MODULE Case ----\nEXTENDS Integers, Sequences, TLC\nVARIABLE x\nInit == x = 1\n\
          Next == x' \\in 0..2\n{body}\nLive == <>(x = 0)\n====\n"
     );
     let cfg = format!("SPECIFICATION Spec\nPROPERTY Live\nCHECK_DEADLOCK FALSE\n{cfg}");
-    for options in [CheckOptions::dive(0), CheckOptions::tlc(0, 0)] {
+    for (options, (names, line)) in [CheckOptions::dive(0), CheckOptions::tlc(0, 0)]
+        .into_iter()
+        .zip(refusals)
+    {
         let report = core_final::run(&source, &cfg, &options);
         let json = report.to_json();
         for feature in names {
@@ -91,12 +100,15 @@ fn recursion_from_an_instance_is_named() {
     let body = "---- MODULE Inner ----\nEXTENDS Integers\nVARIABLE v\nRECURSIVE A(_)\n\
                 A(k) == IF k = 0 THEN ENABLED (v' = 5) /\\ v' = 0 ELSE A(k - 1)\n====\nI == INSTANCE Inner WITH v <- x\n\
                 Spec == Init /\\ [][Next]_x /\\ WF_x(I!A(x))";
-    refuses(
+    // The TLC profile does not read an `ENABLED` in an instance.
+    refuses_at(
         "instance",
         body,
         "",
-        &["ENABLED outside the Boolean spine"],
-        Some(12),
+        [
+            (&["the recursive operator `A` from an INSTANCE"], Some(10)),
+            (&["ENABLED outside the Boolean spine"], Some(12)),
+        ],
     );
 }
 

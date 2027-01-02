@@ -443,10 +443,13 @@ below holds in both profiles.
   variable of the same name, including nested instances. A query body may call
   recursive operators and functions when the compiled plan has no effects and
   no call reaches a nested `ENABLED` or composition.
-- In the default profile, a single closed `ENABLED` action may use renamed
-  variables if each maps directly and consistently to a distinct root
-  variable. The instance can also give constants a value, as in
-  `INSTANCE Y WITH x <- n, L <- 2`, also from a parameter of the instance.
+- In the default profile, a closed `ENABLED` action may use renamed variables
+  if the ones it reads map to different root variables. Each `ENABLED` is
+  decided on its own: the specification can hold others, more instances of the
+  same module and fairness, and a fair action can ask such a question, as in
+  `WF_vars(A)` with `A == I!Can /\ n' = n + 1`. The instance can also give
+  constants a value, as in `INSTANCE Y WITH x <- n, L <- 2`, also from a
+  parameter of the instance.
   Primed arguments and local definitions see the current candidate
   ([D-027](../tlc-differences.md#d-027-hidden-successors-in-enabled)).
   `--compat=tlc` still refuses these renamed queries.

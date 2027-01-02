@@ -18,7 +18,9 @@
 //! frame around the instance: an instance with parameters, such as
 //! `I(p) == INSTANCE M WITH x <- p`, stays refused. The substituted
 //! reads must not sit under an `ENABLED` the binding is outside of (TLC cuts
-//! the lookup off there) unless they are of a constant with a constant value.
+//! the lookup off there) unless they are of a constant with a constant value,
+//! or the question reads only variables that the instance renames apart
+//! ([`Ir::question`]).
 //! A variable bound to a constant is refused: its prime is an unknown of the
 //! `ENABLED`, not that constant. An action that an `ENABLED` reads by a name,
 //! a `LET` value or an operator's argument, is written out where it is named,
@@ -637,6 +639,79 @@ impl Specializer<'_> {
         Ok(id)
     }
 
+    /// The definitions of a `LET` that are still written in it: all but the
+    /// ones an `INSTANCE` in it brought and nothing in the `LET` reads. A
+    /// module brings every definition it has, also those of the standard
+    /// modules, and TLC evaluates none of them before it is read. A slot
+    /// counts as read where any frame's slot of that number is.
+    fn read_in_let(&self, defs: &[DefId], body: ExprId) -> Vec<DefId> {
+        let brought = |d: DefId| {
+            let body = self.original.defs[d.index()].body;
+            matches!(self.original.exprs[body.index()].expr, Expr::Subst { .. })
+        };
+        let mut kept: BTreeSet<DefId> = defs.iter().copied().filter(|d| !brought(*d)).collect();
+        if kept.len() == defs.len() {
+            return defs.to_vec();
+        }
+        let mut stack = vec![body];
+        stack.extend(kept.iter().map(|d| self.original.defs[d.index()].body));
+        let mut seen = BTreeSet::new();
+        while let Some(e) = stack.pop() {
+            if !seen.insert(e) {
+                continue;
+            }
+            let node = &self.original.exprs[e.index()].expr;
+            let mut used = Vec::new();
+            referenced(node, &mut used);
+            if let Expr::Local(local) = node {
+                used.extend(defs.iter().copied().filter(|d| {
+                    matches!(self.original.defs[d.index()].scope,
+                        DefScope::LetValue { slot, .. } if slot == local.slot)
+                }));
+            }
+            for d in used {
+                let def = &self.original.defs[d.index()];
+                if def.scope != DefScope::TopLevel {
+                    kept.insert(d);
+                    stack.push(def.body);
+                }
+            }
+            node.for_each_child(|child| stack.push(child));
+        }
+        defs.iter().copied().filter(|d| kept.contains(d)).collect()
+    }
+
+    /// Writes out the definitions `defs` of a `LET` with `body`. Says whether
+    /// that changed them.
+    fn let_defs(
+        &mut self,
+        defs: &mut Box<[DefId]>,
+        body: ExprId,
+        env: &Env,
+    ) -> Result<bool, Unspecialized> {
+        let mut written = self.read_in_let(defs, body);
+        for d in &mut written {
+            *d = self.let_value(*d, env)?;
+        }
+        let changed = *written != **defs;
+        *defs = written.into();
+        Ok(changed)
+    }
+
+    /// [`Self::def`] for a definition written in a `LET`. TLC puts its own
+    /// operators in place of the definitions in the modules, and not of the
+    /// copies an instance brings into a `LET`. There a value such as `I!Nat`
+    /// has the body that the standard module gives it, for Core too, unless
+    /// [`Ir::with_let_number_sets`] gave it another.
+    fn let_value(&mut self, def: DefId, env: &Env) -> Result<DefId, Unspecialized> {
+        let d = &self.original.defs[def.index()];
+        if d.std.is_some() && matches!(d.scope, DefScope::LetValue { .. }) {
+            let relevant = self.relevant(def, env);
+            return self.nested(def, relevant, env);
+        }
+        self.def(def, env)
+    }
+
     /// The definition `decl` applies when it is bound to `def`. A `LAMBDA`
     /// that reads nothing of the frame it is written in is one with a frame
     /// of its own, as a top-level definition is.
@@ -891,42 +966,10 @@ impl Specializer<'_> {
         false
     }
 
-    /// The definition whose frame holds the names `def` reads: a `LET` value
-    /// reads those of the definition it is written in.
-    fn framed(&self, mut def: DefId) -> DefId {
-        while let DefScope::LetValue { parent, .. } = self.original.defs[def.index()].scope {
-            def = parent;
-        }
-        def
-    }
-
-    /// The definition whose frame is around the one of `def`.
-    fn around(&self, def: DefId) -> Option<DefId> {
-        match self.original.defs[self.framed(def).index()].scope {
-            DefScope::Local { parent } | DefScope::Inline { parent } => Some(self.framed(parent)),
-            _ => None,
-        }
-    }
-
-    /// The definition whose frame holds `local`, read in `within`, and what
-    /// the slot is.
-    fn slot(&self, local: LocalRef, within: Option<DefId>) -> Option<(DefId, &SlotKind)> {
-        let mut frame = self.framed(within?);
-        for _ in 0..local.up {
-            frame = self.around(frame)?;
-        }
-        let slot = self.original.defs[frame.index()]
-            .frame
-            .get(local.slot.0 as usize)?;
-        Some((frame, &slot.kind))
-    }
-
     /// The definition being written out and those it is written in.
     fn enclosing(&self) -> BTreeSet<DefId> {
-        std::iter::successors(self.within.last().map(|def| self.framed(*def)), |def| {
-            self.around(*def)
-        })
-        .collect()
+        let first = self.within.last().map(|def| self.original.framed(*def));
+        std::iter::successors(first, |def| self.original.around(*def)).collect()
     }
 
     /// `tree` of the definition being written out, still to be read.
@@ -950,7 +993,7 @@ impl Specializer<'_> {
         outside: &BTreeSet<DefId>,
         met: &mut Met,
     ) -> Option<DefId> {
-        match self.slot(local, at.within) {
+        match self.original.slot(local, at.within) {
             Some((_, SlotKind::LetValue(value))) => return Some(*value),
             Some((_, SlotKind::Bound | SlotKind::FcnName)) => {}
             slot => {
@@ -1065,6 +1108,7 @@ impl Specializer<'_> {
             OpRef::Param(local) => {
                 given.untraced.extend(values.map(|(_, value)| value));
                 given.primes_unseen |= self
+                    .original
                     .slot(*local, at.within)
                     .is_none_or(|(frame, _)| outside.contains(&frame));
             }
@@ -1133,7 +1177,8 @@ impl Specializer<'_> {
                             ..at
                         });
                     } else if at.primed
-                        && let Some((frame, SlotKind::Param)) = self.slot(*local, at.within)
+                        && let Some((frame, SlotKind::Param)) =
+                            self.original.slot(*local, at.within)
                     {
                         given.primed.insert((frame, local.slot));
                     }
@@ -1213,6 +1258,21 @@ impl Specializer<'_> {
                 target => !variable && self.rigid(target),
             })
         })
+    }
+
+    /// Whether the variables that `ENABLED action` binds are unknowns apart
+    /// under `env`, each a variable of the root module, so that its action
+    /// reads them as any other action does.
+    fn decided(&self, action: ExprId, env: &Env) -> bool {
+        self.unknowns == Unknowns::Apart
+            && self
+                .original
+                .question(&[action], self.within.last().copied())
+                .is_some_and(|question| {
+                    question.parameters.is_empty()
+                        && question.reads.iter().all(|decl| env.contains_key(decl))
+                        && self.apart(&question.reads, question.vars, env)
+                })
     }
 
     /// Refuses `ENABLED action` when it reads the instance's variables through
@@ -1350,7 +1410,10 @@ impl Specializer<'_> {
                 self.expr(body, &inner)
             }
             Expr::Enabled(a) => {
-                self.asked(a, env)?;
+                let decided = self.decided(a, env);
+                if !decided {
+                    self.asked(a, env)?;
+                }
                 let inner: Env = env
                     .iter()
                     .map(|(d, b)| {
@@ -1359,7 +1422,7 @@ impl Specializer<'_> {
                             .decls
                             .get(d.index())
                             .is_none_or(|decl| decl.variable);
-                        let cut = b.cut || variable || !self.rigid(b.target);
+                        let cut = b.cut || !decided && (variable || !self.rigid(b.target));
                         (*d, Bound { cut, ..*b })
                     })
                     .collect();
@@ -1380,12 +1443,8 @@ impl Specializer<'_> {
             }
             mut other => {
                 let mut changed = false;
-                if let Expr::Let { defs, .. } = &mut other {
-                    for d in &mut **defs {
-                        let new = self.def(*d, env)?;
-                        changed |= new != *d;
-                        *d = new;
-                    }
+                if let Expr::Let { defs, body } = &mut other {
+                    changed |= self.let_defs(defs, *body, env)?;
                 }
                 if let Expr::Apply { callee, args } = &mut other {
                     self.passed(callee, args, env)?;
@@ -1729,6 +1788,17 @@ impl Ir {
                 if matches!(self.exprs[old.index()].expr, Expr::Subst { .. }) {
                     d.source = None;
                 }
+            }
+        }
+        // A root is written out without a copy of the definition it is the
+        // body of, so a slot of that definition's frame names the written-out
+        // `LET` value. It has the value it had.
+        for ((old, bindings), new) in &s.frame.defs {
+            if let DefScope::LetValue { parent, slot, .. } = self.defs[old.index()].scope
+                && bindings.is_empty()
+                && let Some(info) = s.out.defs[parent.index()].frame.get_mut(slot.index())
+            {
+                info.kind = SlotKind::LetValue(*new);
             }
         }
         // A named copy can have a source even when its module has

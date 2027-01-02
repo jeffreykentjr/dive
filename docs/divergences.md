@@ -30,6 +30,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Non-terminating self-referential substitution (D-069) | `Op <- B`, where `B` uses `Op` without ever stopping, overflows the Java stack (`This was a Java StackOverflowError`, exit 255, or 75 when an invariant, `Init`, a `CONSTRAINT` or `VIEW` reaches it) | Refuses at the recursion depth limit (`unsupported`, exit 3), as for a non-terminating `RECURSIVE` operator | `--compat=tlc` does the same; a documented gap | refusing | default (a resource limit) | `a_self_referential_substitution_is_a_recursive_operator` in `crates/dive-api/tests/core_self_substitution.rs`; D-069 |
 | `VIEW` in symbolic checks (D-067) | Identifies states by their `VIEW`, so it can report success while a skipped state violates an invariant | The symbolic strategies visit every state and name `VIEW` in the row's `not_applied`; a search does not report success where the view fails, and other strategies refuse a view that could fail | `--compat=tlc` refuses `VIEW` in the symbolic strategies | changing | default (owner may overrule) | `crates/dive-api/tests/symbolic_alias.rs` |
 | `EXCEPT` on a record at a tuple (D-068) | `[[a \|-> 1] EXCEPT ![<<1, 2>>] = 2]` stops with an error, as a record takes string arguments only | The record is unchanged: a tuple of another length than each field name is outside the domain | Core and symbolic checking report `unsupported` under `--compat=tlc` | changing | default (standing correct-by-default ruling) | `except-record-tuple-key` `ExceptRecordTupleKey`; `crates/dive-api/tests/symbolic_except_record_tuple_key.rs`; D-068 |
+| `Nat` and `Int` of an instance in a `LET` (D-094) | TLC does not replace the copies of standard definitions that an `INSTANCE` brings into a `LET`, so `I!Nat` and `I!Int` there are the placeholder `{ }` of the module | The natural numbers and the integers, as for an instance at the top of a module | None; `--compat=tlc` keeps the empty sets | changing | default (standing correct-by-default ruling) | `crates/dive-api/tests/standard_instances.rs`; [D-094](tlc-differences.md#d-094-nat-and-int-of-an-instance-in-a-let) |
 | Text of a large `kSubset` (D-092) | `ToString`, `Print` and messages write a `kSubset(k, S)` with 64 or more elements as `{s \in SUBSET (S) : Cardinality(s) = k}` | The elements are written, as for any other set | `--compat=tlc` does the same; a documented gap | permanent | default (standing correct-by-default ruling) | `crates/dive-cli/tests/state_forms.rs`; [D-092](tlc-differences.md#d-092-text-of-a-large-ksubset) |
 | Folds over a `UNION` with overlapping members (D-091) | `FoldSet`, `SumSet`, `ProductSet`, `ReduceSet`, `FoldFunctionOnSet` and `SumFunctionOnSet` take an element once for each member of a lazy `UNION` that holds it, and so do `FoldFunction` and `SumFunction` of a function over such a union, so `SumSet(UNION {0..2, {0, 2}})` is 5 | An element of a set is taken once: 3 | `--compat=tlc` does the same; a documented gap | permanent | default (standing correct-by-default ruling) | `crates/dive-cli/tests/state_forms.rs`; [D-091](tlc-differences.md#d-091-folds-over-a-union-with-overlapping-members) |
 | Printed lines of a run that ends in a violation or an error (D-090) | Evaluates the steps of a counterexample again to show it, so `Print` and `PrintT` write those lines again | Each line is printed once, as the search evaluated it; warnings follow the printed lines | `--compat=tlc` does the same; a documented gap | permanent | default (standing correct-by-default ruling) | `crates/dive-api/tests/core_effects_verdict.rs`; [D-090](tlc-differences.md#d-090-printed-lines-of-a-run-that-ends-in-a-violation-or-an-error) |
@@ -100,7 +101,8 @@ or performance qualification. It introduces no result-changing default.
 ## D-027: Hidden successors in ENABLED
 
 Core and the symbolic strategies isolate the successor of a closed
-`ENABLED` action with one injective variable mapping. The instance can also
+`ENABLED` action whose variables map to different root variables, for each
+`ENABLED` on its own. The instance can also
 give constants a value that no state changes, as in `WITH x <- n, L <- 2`.
 Each candidate
 supplies the primed values used by lazy actuals and `LET` definitions.
@@ -1753,6 +1755,17 @@ outside the record's domain and `EXCEPT` leaves the record unchanged.
 an evaluation error. See
 [the user explanation](tlc-differences.md#d-068-except-on-a-record-at-a-tuple).
 
+## D-094: Nat and Int of an instance in a LET
+
+`Naturals.tla` and `Integers.tla` define `Nat` and `Int` as `{ }`, and TLC puts
+its own sets in their place when it loads the modules. It does not do so for the
+copies an `INSTANCE` brings into a `LET`, and evaluates `{ }`. In the default
+profile `Ir::with_let_number_sets` gives these copies the sets before the model
+is bound, so Core, trace replay and the symbolic strategies read the same. A
+configured `Nat <- S` does not apply to them, as it does not to `I!Nat` with `I`
+at the top of a module. See
+[the user explanation](tlc-differences.md#d-094-nat-and-int-of-an-instance-in-a-let).
+
 ## D-092: Text of a large kSubset
 
 TLC keeps `FiniteSetsExt!kSubset` as a `KSubsetValue`, whose `toString` lists
@@ -2722,7 +2735,9 @@ variable of the same name: another variable, a constant or an expression
 (#2845). The liveness checker and the trace
 validator use the same evaluator. A claimed deadlock is no `ENABLED`: the
 validator looks for a step of the root module's variables. Core's compiled
-invariants refuse `ENABLED` in a renamed instance in both profiles.
+invariants, guards and constraints answer an `ENABLED` in a renamed instance
+that is closed in its module and reads variables mapped to different root
+variables (D-027). They refuse the rest, and all of them in the TLC profile.
 
 The symbolic strategies answer an `ENABLED`, `WF` or `SF` when each primed
 variable stays an unknown of its own once the instance is written out, as in

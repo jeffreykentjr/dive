@@ -1585,6 +1585,9 @@ impl Lower<'_> {
         inspect_only: bool,
         allow_queries: bool,
     ) -> Result<(), PlanningError> {
+        // The default profile decides an instance's `ENABLED` within an atom as
+        // it does on its own (D-081). TLC's reading of one is not settled here.
+        let instances = self.model.evaluator.options().free_primes == dive_eval::FreePrimes::Decide;
         let mut todo = vec![(expr, scope.clone(), depth, allow_queries, false)];
         let mut pending = Vec::new();
         loop {
@@ -1624,19 +1627,20 @@ impl Lower<'_> {
                     "effectful, temporal or ENABLED operand in a pure predicate atom",
                 ));
             }
-            if n.effects.contains(Effects::USES_ENABLED)
-                && (!query_allowed
-                    || !(takes_values(&n.expr)
-                        || matches!(
-                            n.expr,
-                            Expr::StepBox { .. }
-                                | Expr::StepAngle { .. }
-                                | Expr::Enabled(_)
-                                | Expr::Def(_)
-                                | Expr::Let { .. }
-                                | Expr::Local(_)
-                        )))
-            {
+            // `ENABLED` is a value of its state wherever what holds it takes
+            // values, and below a renamed instance where that is decided.
+            let decided = takes_values(&n.expr)
+                || match &n.expr {
+                    Expr::StepBox { .. }
+                    | Expr::StepAngle { .. }
+                    | Expr::Enabled(_)
+                    | Expr::Def(_)
+                    | Expr::Let { .. }
+                    | Expr::Local(_) => true,
+                    Expr::Subst { .. } => instances,
+                    _ => false,
+                };
+            if n.effects.contains(Effects::USES_ENABLED) && !(query_allowed && decided) {
                 return Err(self.refused(e, "ENABLED outside the Boolean spine or under priming"));
             }
             match &n.expr {
@@ -1652,7 +1656,7 @@ impl Lower<'_> {
                     continue;
                 }
                 Expr::Enabled(action) => {
-                    if !query_allowed || inspect_only || scope.has_substitutions() {
+                    if !query_allowed || inspect_only || !instances && scope.has_substitutions() {
                         return Err(
                             self.refused(e, "ENABLED outside the Boolean spine or under priming")
                         );
@@ -1760,7 +1764,8 @@ impl Lower<'_> {
                     let sc = ev
                         .scope_subst(&scope, e)
                         .map_err(|error| self.refused_evaluation(e, error, ""))?;
-                    todo.push((*body, sc, depth + 1, false, inside_query));
+                    let query_allowed = query_allowed && instances;
+                    todo.push((*body, sc, depth + 1, query_allowed, inside_query));
                     continue;
                 }
                 Expr::SubstRef { decl, primed } => match ev

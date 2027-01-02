@@ -7,8 +7,8 @@
 //! [`Expr::SubstRef`] always yields that target: for a variable, also under
 //! `ENABLED` and inside a primed expression, where TLC's cut-off lookup
 //! falls back to the root variable of the same name.
-//! A single isolated query can also rename its own hidden successors
-//! injectively. No lookup outside the query observes those successors.
+//! Under `ENABLED`, a variable of another name is resolved for each question
+//! ([`Ir::question`]), not here.
 //! [`Ir::with_renamings_resolved`] writes such references as the target
 //! itself, and drops the substitution nodes whose bindings are all resolved.
 //!
@@ -191,7 +191,6 @@ struct Resolver<'a> {
     ir: &'a Ir,
     uses: Uses,
     memo: BTreeMap<DeclId, Option<Target>>,
-    hidden: BTreeMap<DeclId, VarId>,
 }
 
 impl Resolver<'_> {
@@ -268,19 +267,16 @@ impl Resolver<'_> {
         };
         let target = target.or_else(itself)?;
         let admitted = match target {
-            // A cut-off lookup preserves the declaration's name. Inside
-            // an isolated query, distinct private slots can instead be
-            // alpha-renamed to distinct slots in its fresh successor.
+            // A cut-off lookup preserves the declaration's name.
             Target::Var(v) => {
                 d.variable
                     && (!visible || d.var == Some(v))
-                    && (self.hidden.get(&decl) == Some(&v)
-                        || self
-                            .ir
-                            .vars
-                            .get(v.index())
-                            .and_then(|root| self.ir.decls.get(root.index()))
-                            .is_some_and(|root| root.name == d.name))
+                    && self
+                        .ir
+                        .vars
+                        .get(v.index())
+                        .and_then(|root| self.ir.decls.get(root.index()))
+                        .is_some_and(|root| root.name == d.name)
             }
             Target::Const(c) => !d.variable && (!visible || d.constant == Some(c)),
             // A reference in the root module's context reads the constant
@@ -303,8 +299,7 @@ impl Ir {
     /// different targets in different instances, keeps its
     /// [`Expr::SubstRef`]s.
     ///
-    /// This entry point keeps TLC's name requirement. Bind configurations
-    /// against the original.
+    /// Bind configurations against the original.
     ///
     /// ```
     /// use dive_ir::{Expr, lower};
@@ -327,21 +322,6 @@ impl Ir {
     #[must_use]
     pub fn with_renamings_resolved(&self) -> Ir {
         self.resolve_targets(&self.renaming_targets())
-    }
-
-    /// Resolve isolated queries using fresh hidden successors (D-027).
-    /// Use [`Ir::with_renamings_resolved`] for TLC's name requirement.
-    ///
-    /// ```
-    /// # fn example(ir: &dive_ir::Ir) {
-    /// let resolved = ir.with_query_renamings();
-    /// assert_eq!(resolved.vars(), ir.vars());
-    /// # }
-    /// ```
-    #[must_use]
-    pub fn with_query_renamings(&self) -> Ir {
-        let slots = self.isolated_query_renaming(None).unwrap_or_default();
-        self.resolve_targets(&self.targets_with_slots(slots))
     }
 
     fn resolve_targets(&self, targets: &BTreeMap<DeclId, Target>) -> Ir {
@@ -447,106 +427,9 @@ impl Ir {
             .collect()
     }
 
-    /// The slots of a module with one isolated ENABLED action. Its hidden
-    /// successors can be renamed without merging two variables. Each
-    /// variable must be bound to a plain variable, identical at every use. A
-    /// constant can be bound to any constant-level expression, or to a
-    /// parameter of the instance, which SANY gives only constant arguments in
-    /// a module with variables: no step changes it. An ENABLED action can read
-    /// only that module's variables and bound constants and must not capture a
-    /// caller's operator or local frame. If supplied, the operand must be one
-    /// of the lowered copies of the action.
-    ///
-    /// ```
-    /// # fn show(ir: &dive_ir::Ir) {
-    /// if let Some(slots) = ir.isolated_query_renaming(None) {
-    ///     assert!(slots.len() <= ir.vars().len());
-    /// }
-    /// # }
-    /// ```
-    #[must_use]
-    pub fn isolated_query_renaming(
-        &self,
-        operand: Option<ExprId>,
-    ) -> Option<BTreeMap<DeclId, VarId>> {
-        let mut slots = BTreeMap::new();
-        let mut constants = BTreeSet::new();
-        let mut module = None;
-        for node in &self.exprs {
-            let Expr::Subst { bindings, .. } = &node.expr else {
-                continue;
-            };
-            let mut local = BTreeSet::new();
-            for binding in bindings {
-                let decl = self.decls.get(binding.decl.index())?;
-                if decl.var.is_some()
-                    || self.modules.get(decl.module.index())?.parent.is_some()
-                    || module
-                        .replace(decl.module)
-                        .is_some_and(|prior| prior != decl.module)
-                {
-                    return None;
-                }
-                let Arg::Expr { expr, .. } = binding.value else {
-                    return None;
-                };
-                if !decl.variable {
-                    self.fixed_value(expr)?;
-                    constants.insert(binding.decl);
-                    continue;
-                }
-                let Expr::Var { var, primed: false } = self.exprs.get(expr.index())?.expr else {
-                    return None;
-                };
-                if !local.insert(var)
-                    || slots
-                        .insert(binding.decl, var)
-                        .is_some_and(|prior| prior != var)
-                {
-                    return None;
-                }
-            }
-        }
-        let inner = module?;
-        if slots.is_empty()
-            || slots.values().collect::<BTreeSet<_>>().len() != slots.len()
-            || self
-                .decls
-                .iter()
-                .filter(|d| d.module == inner && d.variable)
-                .count()
-                != slots.len()
-        {
-            return None;
-        }
-        // Lowering can emit another copy of the same query for the
-        // instance. Check every copy and require one action definition.
-        let mut query = None;
-        let mut found = operand.is_none();
-        for node in &self.exprs {
-            match node.expr {
-                Expr::Enabled(expr) => {
-                    found |= Some(expr) == operand;
-                    let action = self.query_action(expr, &slots, &constants)?;
-                    if query.replace(action).is_some_and(|other| other != action) {
-                        return None;
-                    }
-                }
-                Expr::Wf { .. } | Expr::Sf { .. } => return None,
-                _ => {}
-            }
-        }
-        let def = self.defs.get(query?.index())?;
-        if !found || def.module != inner || def.scope != crate::DefScope::TopLevel {
-            return None;
-        }
-        self.closed_query(def.body, &slots, &constants)?;
-        Some(slots)
-    }
-
     /// Checks that the expression at `value` has one value in every state,
     /// with every definition it uses. A parameter counts as one.
-    fn fixed_value(&self, value: ExprId) -> Option<()> {
+    pub(crate) fn fixed_value(&self, value: ExprId) -> Option<()> {
         let varies = Effects::IMPURE
             .union(Effects::LIVE_TLCGET)
             .union(Effects::READS_LEVEL);
@@ -585,83 +468,6 @@ impl Ir {
         Some(())
     }
 
-    fn query_action(
-        &self,
-        expr: ExprId,
-        slots: &BTreeMap<DeclId, VarId>,
-        constants: &BTreeSet<DeclId>,
-    ) -> Option<crate::DefId> {
-        let action = match &self.exprs.get(expr.index())?.expr {
-            Expr::Def(def) => *def,
-            Expr::Apply {
-                callee: OpRef::Def(def),
-                args,
-            } => {
-                for arg in args {
-                    let Arg::Expr { expr, .. } = arg else {
-                        return None;
-                    };
-                    let Expr::SubstRef { decl, .. } = self.exprs.get(expr.index())?.expr else {
-                        return None;
-                    };
-                    if !slots.contains_key(&decl) && !constants.contains(&decl) {
-                        return None;
-                    }
-                }
-                *def
-            }
-            _ => return None,
-        };
-        Some(action)
-    }
-
-    // Check the actual definition graph as well as the argument list.
-    // In particular a configuration can redirect a helper to a caller's
-    // definition that directly mentions an outer state variable. Two
-    // independently quantified successors must never share that slot.
-    fn closed_query(
-        &self,
-        action: ExprId,
-        slots: &BTreeMap<DeclId, VarId>,
-        constants: &BTreeSet<DeclId>,
-    ) -> Option<()> {
-        let mut pending = vec![action];
-        let mut seen = BTreeSet::new();
-        while let Some(id) = pending.pop() {
-            if !seen.insert(id) {
-                continue;
-            }
-            let expr = &self.exprs.get(id.index())?.expr;
-            let definition = |id: &crate::DefId| Some(self.defs.get(id.index())?.body);
-            match expr {
-                Expr::Var { .. } | Expr::Const(_) | Expr::Subst { .. } | Expr::Enabled(_) => {
-                    return None;
-                }
-                Expr::SubstRef { decl, .. }
-                    if !slots.contains_key(decl) && !constants.contains(decl) =>
-                {
-                    return None;
-                }
-                Expr::Def(id) => pending.push(definition(id)?),
-                Expr::Let { defs, .. } => {
-                    for def in defs {
-                        pending.push(definition(def)?);
-                    }
-                }
-                _ => {}
-            }
-            for op in expr.op_refs() {
-                match op {
-                    OpRef::Def(id) => pending.push(definition(id)?),
-                    OpRef::Const(_) | OpRef::Subst(_) | OpRef::Unbound(_) => return None,
-                    _ => {}
-                }
-            }
-            expr.for_each_child(|child| pending.push(child));
-        }
-        Some(())
-    }
-
     /// The declarations that every instance binds to the root module's
     /// declaration of the same name, or a constant to one closed expression.
     /// [`Ir::with_own_state`] gives no variable of its own to these.
@@ -677,7 +483,16 @@ impl Ir {
     }
 
     fn renaming_targets(&self) -> BTreeMap<DeclId, Target> {
-        self.targets_with_slots(BTreeMap::new())
+        let mut resolver = Resolver {
+            ir: self,
+            uses: uses(self),
+            memo: BTreeMap::new(),
+        };
+        let substituted: Vec<DeclId> = resolver.uses.values.keys().copied().collect();
+        substituted
+            .into_iter()
+            .filter_map(|d| resolver.resolve(d, 0).map(|t| (d, t)))
+            .collect()
     }
 
     /// A copy of this IR with the instance substitution `wrapper` written once
@@ -773,29 +588,15 @@ impl Ir {
             state,
         })
     }
-
-    fn targets_with_slots(&self, hidden: BTreeMap<DeclId, VarId>) -> BTreeMap<DeclId, Target> {
-        let mut resolver = Resolver {
-            ir: self,
-            uses: uses(self),
-            memo: BTreeMap::new(),
-            hidden,
-        };
-        let substituted: Vec<DeclId> = resolver.uses.values.keys().copied().collect();
-        substituted
-            .into_iter()
-            .filter_map(|d| resolver.resolve(d, 0).map(|t| (d, t)))
-            .collect()
-    }
 }
 
 #[cfg(test)]
 #[allow(clippy::expect_used, reason = "fixed test modules")]
-mod tests {
+pub(crate) mod tests {
     use super::Target;
     use crate::{Expr, Ir, Symbol};
 
-    fn lower(name: &str, modules: &[(&str, &str)]) -> Ir {
+    pub(crate) fn lower(name: &str, modules: &[(&str, &str)]) -> Ir {
         let dir = std::env::temp_dir().join(format!(
             "dive-ir-self-binding-{name}-{}",
             std::process::id()
@@ -928,80 +729,5 @@ mod tests {
             };
         }
         assert_eq!(ir.renaming_targets().get(&n), None);
-    }
-
-    #[test]
-    fn hidden_queries_require_an_injective_closed_action() {
-        const INNER: &str = r"---- MODULE Inner ----
-VARIABLES a, b
-Step(Cut) == a' \in {1, 2} /\ b' = Cut
-Can == ENABLED Step(a')
-====
-";
-        const OUTER: &str = r"---- MODULE Outer ----
-VARIABLES x, y
-A == INSTANCE Inner WITH a <- x, b <- y
-Inv == A!Can
-====
-";
-        let ir = lower("injective", &[("Outer", OUTER), ("Inner", INNER)]);
-        assert_eq!(ir.isolated_query_renaming(None).expect("isolated").len(), 2);
-        assert!(
-            ir.with_renamings_resolved()
-                .nodes()
-                .iter()
-                .any(|n| matches!(n.expr, Expr::SubstRef { .. }))
-        );
-        assert!(
-            ir.with_query_renamings()
-                .nodes()
-                .iter()
-                .all(|n| !matches!(n.expr, Expr::SubstRef { .. }))
-        );
-        let limited = INNER
-            .replace("VARIABLES", "CONSTANT L\nVARIABLES")
-            .replace("{1, 2}", "{1, L}");
-        for (name, value, isolated) in [
-            ("literal", "L <- 2", true),
-            ("definition", "L <- Two", true),
-            ("random", "L <- RandomElement({1, 2})", false),
-        ] {
-            let outer = OUTER
-                .replace(
-                    "VARIABLES x, y\n",
-                    "EXTENDS TLC\nVARIABLES x, y\nTwo == 2\n",
-                )
-                .replace("b <- y", &format!("b <- y, {value}"));
-            let ir = lower(name, &[("Outer", &outer), ("Inner", &limited)]);
-            let found = ir.isolated_query_renaming(None).map(|slots| slots.len());
-            assert_eq!(found, isolated.then_some(2), "{name}");
-        }
-        for (name, outer, inner) in [
-            ("alias", OUTER.replace("b <- y", "b <- x"), INNER.to_owned()),
-            (
-                "different",
-                OUTER.replace(
-                    "Inv == A!Can",
-                    "B == INSTANCE Inner WITH a <- y, b <- x\nInv == A!Can /\\ B!Can",
-                ),
-                INNER.to_owned(),
-            ),
-            (
-                "capture",
-                OUTER.to_owned(),
-                INNER.replace(
-                    "Can == ENABLED Step(a')",
-                    "Query(p) == ENABLED Step(p)\nCan == Query(a')",
-                ),
-            ),
-            (
-                "nested",
-                OUTER.to_owned(),
-                INNER.replace("b' = Cut", "b' = Cut /\\ ENABLED (b' = 1)"),
-            ),
-        ] {
-            let ir = lower(name, &[("Outer", &outer), ("Inner", &inner)]);
-            assert!(ir.isolated_query_renaming(None).is_none(), "{name}");
-        }
     }
 }

@@ -149,13 +149,6 @@ fn core_answers_enabled_in_an_instance_with_fixed_constants() -> Checked {
     let mut failures = String::new();
     for (instances, name) in FIXED.iter().chain(PARAMETERS) {
         for action in ["Can", "CanKeep", "CanName"] {
-            // The one action of the instance that an `ENABLED` asks about.
-            let inner = INNER
-                .lines()
-                .filter(|line| !line.contains("ENABLED") || line.starts_with(&format!("{action} ")))
-                .collect::<Vec<_>>()
-                .join("\n");
-            std::fs::write(folder.0.join("Inner.tla"), inner)?;
             for (root, role, expected) in models(instances, &format!("{name}!{action}")) {
                 for tlc in [false, true] {
                     let (code, report) = folder.core(&root, role, tlc)?;
@@ -173,10 +166,6 @@ fn core_answers_enabled_in_an_instance_with_fixed_constants() -> Checked {
 #[test]
 fn symbolic_strategies_answer_enabled_in_an_instance_with_fixed_constants() -> Checked {
     let folder = Folder::new("symbolic")?;
-    let inner = INNER
-        .replace("CanKeep == ENABLED Kept\n", "")
-        .replace("CanName == ENABLED Named\n", "");
-    std::fs::write(folder.0.join("Inner.tla"), inner)?;
     let mut failures = String::new();
     for (instances, name) in FIXED {
         for (root, role, expected) in models(instances, &format!("{name}!Can")) {
@@ -208,10 +197,6 @@ fn symbolic_strategies_answer_enabled_in_an_instance_with_fixed_constants() -> C
 #[test]
 fn other_bindings_stay_refused() -> Checked {
     let folder = Folder::new("refused")?;
-    let inner = INNER
-        .replace("CanKeep == ENABLED Kept\n", "")
-        .replace("CanName == ENABLED Named\n", "");
-    std::fs::write(folder.0.join("Inner.tla"), inner)?;
     for (instances, question) in [
         ("I == INSTANCE Inner WITH x <- n + 0, L <- 2", "I!Can"),
         (
