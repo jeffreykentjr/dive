@@ -23,7 +23,7 @@ use num_traits::Zero;
 
 use crate::allocate::{self, Plan};
 use crate::bdd::{Bdd, Bit, Manager};
-use crate::bind::{self, Request, SEARCH_BIT_LIMIT};
+use crate::bind::{self, Answered, Request, SEARCH_BIT_LIMIT};
 use crate::count;
 use crate::dialect::{self, Dialect};
 use crate::error::{Coord, Error, require};
@@ -263,7 +263,7 @@ fn orbit_counts(
 /// field types`, `asymmetric Init, constraint or invariant`, `asymmetric
 /// action witnesses`), a stop, or [`Error::Grow`] under refinement.
 pub fn bind(manager: &mut Manager, request: &Request<'_>, limits: &Limits) -> Result<Bound, Error> {
-    bind_capped(manager, request, limits, (SEARCH_BIT_LIMIT, false))
+    bind_capped(manager, request, limits, (SEARCH_BIT_LIMIT, false), None)
 }
 
 /// As [`bind`], under a caller's layout width limit.
@@ -272,6 +272,7 @@ pub(crate) fn bind_capped(
     request: &Request<'_>,
     limits: &Limits,
     (state_bit_limit, conjuncts): (u32, bool),
+    answered: Option<Answered<'_>>,
 ) -> Result<Bound, Error> {
     let Some(declaration) = &request.input.symmetry else {
         return Err(Error::Bug(
@@ -323,13 +324,9 @@ pub(crate) fn bind_capped(
         state_bit_limit,
         conjuncts,
     };
-    let mut bound = bind::source_model(
-        manager,
-        &inner,
-        Box::new(Permuted::default()),
-        &plan,
-        limits,
-    )?;
+    let dialect = Box::new(Permuted::default());
+    let model = bind::build_model(manager, &inner, &*dialect, plan, limits, answered)?;
+    let mut bound = Bound { model, dialect };
     bound.model.symmetry = true;
     bound.model.doc = request.input.clone();
     let permutations = prove(manager, &mut bound, &group, &mappings, limits)?;

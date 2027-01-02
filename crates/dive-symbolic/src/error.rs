@@ -117,6 +117,10 @@ pub enum Error {
     /// No layout was named and no configured invariant declares one. A
     /// caller that can infer a layout matches this, not the reason's text.
     NoLayout(String),
+    /// A search over an inferred layout answered while the declared one was
+    /// being bound ([`Ahead`](crate::Ahead)), so the bind ended there. The
+    /// caller has the answer.
+    Answered,
     /// A primed expression needs a variable the action has not bound.
     /// A literal subscripted ENABLED may decide that free choice (D-060).
     FreePrime(String),
@@ -232,7 +236,7 @@ impl Error {
             | Self::NeedsValuePermutation(_)
             | Self::LeavesLayout(_) => Status::Unsupported,
             Self::Stopped(_) => Status::Stopped,
-            Self::Grow(_) | Self::ChangedRelation | Self::Bug(_) => Status::Error,
+            Self::Answered | Self::Grow(_) | Self::ChangedRelation | Self::Bug(_) => Status::Error,
         }
     }
 }
@@ -248,6 +252,7 @@ impl fmt::Display for Error {
             | Self::NeedsValuePermutation(reason)
             | Self::Bug(reason) => f.write_str(reason),
             Self::LeavesLayout(exit) => f.write_str(exit.reason()),
+            Self::Answered => f.write_str("a bind given up outside its check"),
             Self::Grow(_) => f.write_str("set-domain growth outside refinement"),
             Self::ChangedRelation => f.write_str("changed relation outside refinement"),
             Self::Stopped(reason) => reason.fmt(f),

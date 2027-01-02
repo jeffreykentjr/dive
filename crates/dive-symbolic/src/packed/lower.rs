@@ -22,7 +22,7 @@ use super::search::MEMORY_EXHAUSTED;
 use super::word::{Packed, Wide};
 use crate::allocate::{Plan, TableOrder};
 use crate::bdd::{Bdd, Bit, Manager};
-use crate::bind::{self, Request};
+use crate::bind::{self, Answered, Request};
 use crate::dialect::Base;
 use crate::encode::{INIT_LIMIT, TOO_MANY_INITIAL};
 use crate::error::{Error, StopReason, require};
@@ -89,7 +89,7 @@ pub fn bind(
     type_invariant: Option<&str>,
     limits: &Limits,
 ) -> Result<Bound, Error> {
-    bind_program(manager, input, type_invariant, limits, false)
+    bind_program(manager, input, type_invariant, limits, None, false)
 }
 
 /// Bind a packed search with the verified value-permutation fallback.
@@ -98,14 +98,16 @@ pub fn bind(
 /// can use this entry point.
 ///
 /// # Errors
-/// As [`bind()`], including any refusal of the symmetry proof.
+/// As [`bind()`], including any refusal of the symmetry proof;
+/// [`Error::Answered`] once `answered` says so.
 pub fn bind_checked(
     manager: &mut Manager,
     input: &SymbolicInput,
     type_invariant: Option<&str>,
     limits: &Limits,
+    answered: Option<Answered<'_>>,
 ) -> Result<Bound, Error> {
-    bind_program(manager, input, type_invariant, limits, true)
+    bind_program(manager, input, type_invariant, limits, answered, true)
 }
 
 fn bind_program(
@@ -113,6 +115,7 @@ fn bind_program(
     input: &SymbolicInput,
     type_invariant: Option<&str>,
     limits: &Limits,
+    answered: Option<Answered<'_>>,
     checked: bool,
 ) -> Result<Bound, Error> {
     let request = Request {
@@ -134,11 +137,18 @@ fn bind_program(
         conjuncts: checked,
         ..plan()
     };
-    match bind::source_model(manager, &request, Box::new(Base), &plan, limits) {
-        Err(Error::NeedsValuePermutation(_)) if checked => {
-            permuted::bind_capped(manager, &request, limits, (state_bit_limit, checked))
-        }
-        result => result,
+    match bind::build_model(manager, &request, &Base, plan, limits, answered) {
+        Err(Error::NeedsValuePermutation(_)) if checked => permuted::bind_capped(
+            manager,
+            &request,
+            limits,
+            (state_bit_limit, checked),
+            answered,
+        ),
+        model => Ok(Bound {
+            model: model?,
+            dialect: Box::new(Base),
+        }),
     }
 }
 

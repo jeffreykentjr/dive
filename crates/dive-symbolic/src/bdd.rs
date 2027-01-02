@@ -42,7 +42,7 @@ use dive_bdd::{
 use num_bigint::BigUint;
 
 use crate::error::{Error, StopReason};
-use crate::limits::{CancelHook, Limits};
+use crate::limits::{CancelHook, Limits, Work};
 
 /// The bit pairs a session's manager declares: the largest layout any mode
 /// admits (direct induction, 2048 state bits; search admits 512).
@@ -118,6 +118,8 @@ pub struct Manager {
     native: NativeManager,
     pairs: u32,
     cancel: Option<CancelHook>,
+    work: Option<Work>,
+    nodes: usize,
 }
 
 impl fmt::Debug for Manager {
@@ -179,6 +181,8 @@ impl Manager {
             native: NativeManager::from_order(order, limits.config())?,
             pairs,
             cancel: limits.cancel.clone(),
+            work: limits.work.clone(),
+            nodes: 0,
         })
     }
 
@@ -221,6 +225,16 @@ impl Manager {
         } else {
             Ok(())
         }
+    }
+
+    /// Counts one operation and the nodes the one before it added.
+    fn charge(&mut self) -> Result<(), Error> {
+        let Some(work) = &self.work else {
+            return Ok(());
+        };
+        let nodes = self.native.stats().nodes;
+        let added = nodes.saturating_sub(std::mem::replace(&mut self.nodes, nodes));
+        work.charge(u64::try_from(added).unwrap_or(u64::MAX).saturating_add(1))
     }
 
     /// The name of `var`: `b<i>` or `b<i>_next` in a session's manager.
@@ -273,6 +287,7 @@ impl Manager {
     ///
     /// A stop.
     pub fn not(&mut self, f: &Bdd) -> Result<Bdd, Error> {
+        self.charge()?;
         Ok(self.native.not(f)?)
     }
 
@@ -282,6 +297,7 @@ impl Manager {
     ///
     /// A stop.
     pub fn and(&mut self, f: &Bdd, g: &Bdd) -> Result<Bdd, Error> {
+        self.charge()?;
         Ok(self.native.and(f, g)?)
     }
 
@@ -291,6 +307,7 @@ impl Manager {
     ///
     /// A stop.
     pub fn or(&mut self, f: &Bdd, g: &Bdd) -> Result<Bdd, Error> {
+        self.charge()?;
         Ok(self.native.or(f, g)?)
     }
 
@@ -300,6 +317,7 @@ impl Manager {
     ///
     /// A stop.
     pub fn xor(&mut self, f: &Bdd, g: &Bdd) -> Result<Bdd, Error> {
+        self.charge()?;
         Ok(self.native.xor(f, g)?)
     }
 
@@ -309,6 +327,7 @@ impl Manager {
     ///
     /// A stop.
     pub fn equiv(&mut self, f: &Bdd, g: &Bdd) -> Result<Bdd, Error> {
+        self.charge()?;
         Ok(self.native.equiv(f, g)?)
     }
 
@@ -318,6 +337,7 @@ impl Manager {
     ///
     /// A stop.
     pub fn ite(&mut self, condition: &Bdd, then: &Bdd, otherwise: &Bdd) -> Result<Bdd, Error> {
+        self.charge()?;
         Ok(self.native.ite(condition, then, otherwise)?)
     }
 
@@ -332,6 +352,7 @@ impl Manager {
     ) -> Result<Bdd, Error> {
         let mut value = self.constant(true);
         for term in terms {
+            self.charge()?;
             value = self.native.and(&value, term)?;
         }
         Ok(value)
@@ -345,6 +366,7 @@ impl Manager {
     pub fn any<'a>(&mut self, terms: impl IntoIterator<Item = &'a Bdd>) -> Result<Bdd, Error> {
         let mut value = self.constant(false);
         for term in terms {
+            self.charge()?;
             value = self.native.or(&value, term)?;
         }
         Ok(value)
@@ -460,6 +482,7 @@ impl Manager {
     ///
     /// A stop, or [`Error::Bug`] for a variable that is not declared.
     pub fn exist(&mut self, f: &Bdd, vars: &[Var]) -> Result<Bdd, Error> {
+        self.charge()?;
         Ok(self.native.exist(f, vars)?)
     }
 
@@ -469,6 +492,7 @@ impl Manager {
     ///
     /// A stop, or [`Error::Bug`] for a variable that is not declared.
     pub fn and_exists(&mut self, f: &Bdd, g: &Bdd, vars: &[Var]) -> Result<Bdd, Error> {
+        self.charge()?;
         Ok(self.native.and_exists(f, g, vars)?)
     }
 
@@ -542,6 +566,7 @@ impl Manager {
             .iter()
             .map(|(bit, value)| (bit.current(), value.clone()))
             .collect();
+        self.charge()?;
         Ok(self.native.compose(f, &substitution)?)
     }
 
@@ -556,6 +581,7 @@ impl Manager {
             .iter()
             .map(|&(bit, value)| (bit.current(), self.constant(value)))
             .collect();
+        self.charge()?;
         Ok(self.native.compose(f, &substitution)?)
     }
 
@@ -722,6 +748,7 @@ impl Manager {
         actions: &[ImageAction<Bdd>],
         threads: usize,
     ) -> Result<Bdd, Error> {
+        self.charge()?;
         Ok(self.native.image(states, actions, threads)?)
     }
 

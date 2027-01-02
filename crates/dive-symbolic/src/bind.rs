@@ -38,6 +38,7 @@ use crate::limits::Limits;
 use crate::model::{Assigned, Bits, Bound, Cx, Deferred, Env, Model, OrderedPartial};
 use crate::ops;
 use crate::partition::{self, Update};
+use crate::property::infer;
 use crate::refine;
 use crate::spec;
 use crate::step_box;
@@ -54,6 +55,11 @@ pub const DIRECT_INDUCTION_BIT_LIMIT: u32 = 2048;
 
 /// The most witnesses the enumeration of `Next` may expand.
 pub const WITNESS_LIMIT: u64 = 100_000;
+
+/// Asked when the declared layout is allocated and has a field of more than
+/// [`FIELD_LIMIT`](infer::FIELD_LIMIT) alternatives: whether the check was
+/// answered without it ([`Ahead`](crate::Ahead)).
+pub type Answered<'a> = &'a dyn Fn() -> bool;
 
 /// What to bind.
 #[derive(Clone, Copy, Debug)]
@@ -107,7 +113,12 @@ fn full_group(declaration: &Symmetry) -> bool {
     clippy::too_many_lines,
     reason = "one constructor, step for step with SourceModel.__init__"
 )]
-fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), Error> {
+fn construct(
+    cx: &mut Cx<'_>,
+    request: &Request<'_>,
+    plan: Plan,
+    answered: Option<Answered<'_>>,
+) -> Result<(), Error> {
     let doc = request.input;
     if doc.symmetry.is_some() {
         doc.require_unconstrained_actions()?;
@@ -185,6 +196,16 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
     }
     cx.model.types = types.clone();
     allocate::allocate(cx, &types, atoms, &plan)?;
+    if let Some(answered) = answered
+        && cx.model.layout.values().any(|leaf| {
+            leaf.choices
+                .as_ref()
+                .is_some_and(|choices| choices.len() > infer::FIELD_LIMIT)
+        })
+        && answered()
+    {
+        return Err(Error::Answered);
+    }
 
     // TLC counts every enabled Init witness before symmetry or duplicate
     // elimination. The search keeps their union; induction checks it.
@@ -432,7 +453,7 @@ pub fn source_model(
     plan: &Plan,
     limits: &Limits,
 ) -> Result<Bound, Error> {
-    let model = build_model(manager, request, &*dialect, *plan, limits)?;
+    let model = build_model(manager, request, &*dialect, *plan, limits, None)?;
     Ok(Bound { model, dialect })
 }
 
@@ -443,6 +464,7 @@ pub(crate) fn build_model(
     dialect: &dyn Dialect,
     plan: Plan,
     limits: &Limits,
+    answered: Option<Answered<'_>>,
 ) -> Result<Model, Error> {
     let doc = request.input;
     require(
@@ -451,7 +473,7 @@ pub(crate) fn build_model(
     )?;
     let mut model = Model::new(doc.clone(), manager);
     let mut cx = Cx::new(&doc.ir, manager, &mut model, dialect, limits);
-    construct(&mut cx, request, plan)?;
+    construct(&mut cx, request, plan, answered)?;
     Ok(model)
 }
 
@@ -462,6 +484,16 @@ pub(crate) fn build_model(
 ///
 /// A refusal of the model, a stop, or [`Error::Grow`] under refinement.
 pub fn step(manager: &mut Manager, request: &Request<'_>, limits: &Limits) -> Result<Bound, Error> {
+    step_unless(manager, request, limits, None)
+}
+
+/// [`step`], given up with [`Error::Answered`] once `answered` says so.
+pub(crate) fn step_unless(
+    manager: &mut Manager,
+    request: &Request<'_>,
+    limits: &Limits,
+    answered: Option<Answered<'_>>,
+) -> Result<Bound, Error> {
     // Direct induction never stores breadth-first layers, counts the graph,
     // transfers a positional predicate or reconstructs a word. Those paths,
     // and refined or compound symmetry, keep the search bound.
@@ -480,13 +512,15 @@ pub fn step(manager: &mut Manager, request: &Request<'_>, limits: &Limits) -> Re
         },
         conjuncts: false,
     };
-    let result = source_model(manager, request, Box::new(Base), &plan, limits);
-    match result {
-        Err(error) => match error {
-            Error::NeedsValuePermutation(_) => symmetry::permuted::bind(manager, request, limits),
-            error => Err(error),
-        },
-        model => model,
+    match build_model(manager, request, &Base, plan, limits, answered) {
+        Err(Error::NeedsValuePermutation(_)) => {
+            let plan = (SEARCH_BIT_LIMIT, false);
+            symmetry::permuted::bind_capped(manager, request, limits, plan, answered)
+        }
+        model => Ok(Bound {
+            model: model?,
+            dialect: Box::new(Base),
+        }),
     }
 }
 

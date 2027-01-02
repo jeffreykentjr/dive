@@ -340,5 +340,7 @@ mod symbolic_violation_depth;
 mod symbolic_whole_layout;
 #[path = "../symbolic_wide_integers.rs"]
 mod symbolic_wide_integers;
+#[path = "../symbolic_wide_layout.rs"]
+mod symbolic_wide_layout;
 #[path = "../symbolic_zero_based.rs"]
 mod symbolic_zero_based;

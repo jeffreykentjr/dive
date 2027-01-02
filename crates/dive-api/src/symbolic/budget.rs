@@ -21,7 +21,8 @@
 //! reported as `time limit` and an interrupt as `interrupted`; a diagram
 //! that outgrows its node budget is `memory exhausted`, as the Python
 //! worker reports its `MemoryError`. [`Watch::bitset`] is the check before
-//! the packed search allocates its membership bitset.
+//! the packed search allocates its membership bitset, which gives way to rows
+//! when it does not fit.
 //!
 //! Ported from `scripts/symbolic/check.py` (`supervise`, auto's default
 //! memory cap), `worker_process.py` (`limit_memory`) and the `Stopped` and
@@ -85,6 +86,16 @@ impl Watch {
     pub(super) fn without_large_values(mut self) -> Self {
         self.limits = self.limits.with_large_values(0);
         self
+    }
+
+    /// The same budget with half of the memory, for an attempt that the
+    /// declared layout's diagrams are kept beside.
+    pub(super) fn attempt(&self) -> Self {
+        Self {
+            limits: self.limits.clone(),
+            timed_out: Arc::clone(&self.timed_out),
+            max_memory: self.max_memory.map(|bytes| bytes / 2),
+        }
     }
 
     /// Whether the deadline has passed.

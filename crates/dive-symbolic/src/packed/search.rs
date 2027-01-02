@@ -814,6 +814,8 @@ impl<W: Packed> CheckedProgram<W> {
         let program = &self.weighted.program;
         let searched = search_inner(program, self.row_checks(), workers, rows, cx.limits);
         searched.or_else(|mut stop| {
+            let actions = program.actions.len() + self.checks.excluded.len();
+            cx.limits.left_after(stop.expanded, actions);
             if matches!(stop.error, Error::LeavesLayout(_)) && path::grows_by_reached(cx) {
                 let mut order: Vec<_> = (0_u32..).zip(program.bits.iter().copied()).collect();
                 order.sort_unstable_by_key(|&(_, bit)| bit);
@@ -863,6 +865,8 @@ struct Stop<W> {
     /// The rows of the layer that leave the layout, for
     /// [`Error::LeavesLayout`].
     leaving: Vec<W>,
+    /// The states expanded by then, for the same error.
+    expanded: u64,
 }
 
 impl<W> From<Error> for Stop<W> {
@@ -870,6 +874,7 @@ impl<W> From<Error> for Stop<W> {
         Self {
             error,
             leaving: Vec::new(),
+            expanded: 0,
         }
     }
 }
@@ -941,6 +946,7 @@ fn search_inner<W: Packed>(
             return Err(Stop {
                 error: Error::LeavesLayout(LayoutExit::Reached),
                 leaving: current,
+                expanded: distinct,
             });
         }
         if wave.rank_error {

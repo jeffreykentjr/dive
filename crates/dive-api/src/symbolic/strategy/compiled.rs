@@ -39,8 +39,8 @@ use dive_symbolic::report::Ending;
 use dive_symbolic::temporal::{self, Explicit};
 use dive_symbolic::witness::Trace;
 use dive_symbolic::{
-    Error, InputFormat, Json, LAYOUT_TRIALS, Row, Status, StopReason, Unanswered, formats,
-    over_packed_layouts, over_reached_packed_layouts, pyjson,
+    Ahead, Error, InputFormat, Json, LAYOUT_TRIALS, Limits, Row, Status, StopReason, Unanswered,
+    formats, over_packed_layouts, over_reached_packed_layouts, pyjson,
 };
 
 use super::super::budget::{self, Watch};
@@ -59,6 +59,9 @@ const NOT_VALIDATED: &str =
 /// length than the layer the search reported.
 const OTHER_LAYER: &str =
     "RuntimeError: compiled witness search returned a path at a different layer";
+
+/// The row of a check before its envelope, its status and its staged trace.
+type Checked = (Row, Status, Option<files::TraceStage>);
 
 /// The compiled worker's single result and any staged counterexample file.
 pub(in crate::symbolic) struct Completion {
@@ -227,27 +230,56 @@ fn check_source(
     workers: u8,
     watch: &Watch,
     source: &BoundInput,
-) -> Result<(Row, Status, Option<files::TraceStage>), Error> {
+) -> Result<Checked, Error> {
+    // The states a wide layout is reached in may fit in a far smaller one.
+    let ahead = Ahead::new(watch.limits());
+    let checked = after_attempt(request, revision, workers, watch, source, &ahead);
+    ahead.or_violation(checked)
+}
+
+/// The check that makes the attempt `ahead` when its declared layout is wide.
+fn after_attempt(
+    request: &CheckRequest,
+    revision: &Revision,
+    workers: u8,
+    watch: &Watch,
+    source: &BoundInput,
+    ahead: &Ahead<Checked>,
+) -> Result<Checked, Error> {
     let limits = watch.limits();
     let input = &source.input;
     // Without a named layout the bind reads TypeInvariant, or else the
     // first configured invariant that declares one.
     let mut manager = Manager::new(limits)?;
-    let mut bound = match lower::bind_checked(
+    let infers = names_an_invariant(request, source);
+    let answered = || {
+        let share = watch.attempt();
+        ahead.answers(|limits| inferred(request, revision, workers, &share, source, limits))
+    };
+    let bound = lower::bind_checked(
         &mut manager,
         input,
         request.type_invariant.as_deref(),
         limits,
-    ) {
+        if infers { Some(&answered) } else { None },
+    );
+    if let Some(answer) = ahead.answer() {
+        return answer;
+    }
+    let inferred = || match ahead.refusal() {
+        Some(refused) => Err(refused),
+        None => inferred(request, revision, workers, watch, source, limits),
+    };
+    let mut bound = match bound {
         Err(refusal) if refusal.is_unsupported() => {
             if let Some(row) = super::assumption(source, &refusal) {
                 limits.check()?;
                 return Ok((row, Status::Violation, None));
             }
-            if !names_an_invariant(request, source) {
+            if !infers {
                 return Err(refusal);
             }
-            return inferred(request, revision, workers, watch, source).map_err(|unanswered| {
+            return inferred().map_err(|unanswered| {
                 match unanswered.error {
                     // The layout bound successfully. Keep the reached layer for
                     // independent confirmation of this failure in the source model.
@@ -267,7 +299,7 @@ fn check_source(
         // If the destination cannot be represented, the packed search can
         // still prove no reached row ever emits it. A reached source stops
         // that search before its incomplete successors can affect a result.
-        match inferred(request, revision, workers, watch, source) {
+        match inferred() {
             Err(refused) if refused.error.is_unsupported() => unanswered = Some(refused),
             result => return result.map_err(|unanswered| unanswered.error),
         }
@@ -310,17 +342,20 @@ fn lowered(
         0..=63 => {
             let program = CheckedProgram::<u64>::lower_within(cx, nodes)?;
             searching.set(true);
-            search_bound(request, revision, source, workers, watch, cx, &program)
+            cx.limits.searching(true);
+            search_bound(request, revision, source, workers, watch, cx, program)
         }
         64..=128 => {
             let program = CheckedProgram::<u128>::lower_within(cx, nodes)?;
             searching.set(true);
-            search_bound(request, revision, source, workers, watch, cx, &program)
+            cx.limits.searching(true);
+            search_bound(request, revision, source, workers, watch, cx, program)
         }
         _ => {
             let program = CheckedProgram::<Wide>::lower_within(cx, nodes)?;
             searching.set(true);
-            search_bound(request, revision, source, workers, watch, cx, &program)
+            cx.limits.searching(true);
+            search_bound(request, revision, source, workers, watch, cx, program)
         }
     }
 }
@@ -333,6 +368,7 @@ fn inferred(
     workers: u8,
     watch: &Watch,
     source: &BoundInput,
+    limits: &Limits,
 ) -> Result<(Row, Status, Option<files::TraceStage>), Unanswered> {
     // The layouts a reached state left, whether the last search refused for
     // another reason, and the decision nodes a program may have.
@@ -349,7 +385,7 @@ fn inferred(
         refused_state.set(search_refused && !leaves);
         result
     };
-    let mut answered = over_packed_layouts(&source.input, watch.limits(), &mut attempt);
+    let mut answered = over_packed_layouts(&source.input, limits, &mut attempt);
     // Growing by the values of every encodable state takes the fewest layouts,
     // and a small one holds most models. Where that is refused, the values that
     // reached states need may fit in a larger one, unless the search ran out
@@ -362,7 +398,7 @@ fn inferred(
     {
         nodes.set(CHECKED_NODE_LIMIT);
         left.set(0);
-        answered = over_reached_packed_layouts(&source.input, watch.limits(), &mut attempt);
+        answered = over_reached_packed_layouts(&source.input, limits, &mut attempt);
     }
     answered.map(|(mut row, status, trace)| {
         row.insert("layout", INFERRED_LAYOUT);
@@ -371,8 +407,9 @@ fn inferred(
 }
 
 /// Searches an already lowered program with its bound source for witness
-/// replay, once its membership bitset fits the memory budget. `source` is what
-/// the model was bound from, for one with temporal properties: an error of one
+/// replay. A membership bitset that does not fit the memory budget gives way to
+/// the rows of the states reached, where it can. `source` is what the model was
+/// bound from, for one with temporal properties: an error of one
 /// on an initial state comes before a finding.
 pub(super) fn search_bound<W: Packed>(
     request: &CheckRequest,
@@ -381,9 +418,15 @@ pub(super) fn search_bound<W: Packed>(
     workers: u8,
     watch: &Watch,
     cx: &mut Cx<'_>,
-    program: &CheckedProgram<W>,
+    program: CheckedProgram<W>,
 ) -> Result<(Row, Status, Option<files::TraceStage>), Error> {
+    let program = if watch.bitset(program.bitset_bytes()).is_err() {
+        program.in_rows()
+    } else {
+        program
+    };
     watch.bitset(program.bitset_bytes())?;
+    let program = &program;
     let searched = Instant::now();
     match decided(request, revision, source, watch, cx)? {
         Some(Decided::Violated(mut row, trace)) => {
@@ -794,7 +837,6 @@ mod tests {
     use super::super::super::request::{CheckRequest, Outcome, Replay, Revision, Status, Strategy};
     use super::super::super::{budget, check, core_search, validate};
     use super::{NOT_VALIDATED, OTHER_LAYER, finding, on_engine_stack, same_layer};
-    use dive_symbolic::packed::search;
 
     type Checked = Result<(), Box<dyn std::error::Error>>;
 
@@ -1377,7 +1419,7 @@ Next == x < 5 /\ x' = x + 1
     }
 
     /// `--max-memory` gives the packed bitset half of the budget, as
-    /// `docs/user/symbolic.md` says, before the search allocates it.
+    /// `docs/user/symbolic.md` says. A larger one gives way to rows.
     #[test]
     fn the_bitset_gets_half_of_the_memory_budget() -> Checked {
         let ids = (1..=22).map(|i| format!("i{i}")).collect::<Vec<_>>();
@@ -1400,18 +1442,16 @@ Next == x < 5 /\ x' = x + 1
             let mut budgeted = request.clone();
             budgeted.budget.max_memory = Some(max_memory);
             let watch = budget::limits(&budgeted.budget)?;
-            let checked = on_engine_stack(|| super::check(&budgeted, &model.revision, 1, &watch))
-                .and_then(|checked| checked);
-            match checked {
-                Ok((row, status, _)) => {
-                    assert!(fits, "{max_memory}: {row:?}");
-                    assert_eq!(status, Status::Success);
-                }
-                Err(error) => {
-                    assert!(!fits, "{max_memory}: {error}");
-                    assert_eq!(error.to_string(), search::BITSET_EXHAUSTED);
-                }
-            }
+            let (row, status, _) =
+                on_engine_stack(|| super::check(&budgeted, &model.revision, 1, &watch))
+                    .and_then(|checked| checked)?;
+            assert_eq!(status, Status::Success, "{max_memory}: {row:?}");
+            let kept = if fits { bits } else { 0 };
+            assert_eq!(
+                row.get("membership_bits"),
+                Some(&Json::from(kept)),
+                "{max_memory}: {row:?}"
+            );
         }
         Ok(())
     }

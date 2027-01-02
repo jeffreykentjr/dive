@@ -130,7 +130,7 @@ fn check(
                     workers,
                     watch,
                     &mut cx,
-                    &CheckedProgram::from(program),
+                    CheckedProgram::from(program),
                 )?;
                 return Ok(Checked::Finite("compiled", row, status));
             }

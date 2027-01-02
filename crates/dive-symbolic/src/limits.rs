@@ -7,7 +7,7 @@
 
 use std::fmt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 pub use dive_bdd::{CancelHook, Config};
 
@@ -68,6 +68,45 @@ const FIELD_UNITS: u64 = 1 << 15;
 /// its share of the alternative's key and table entry. One value may hold
 /// [`Limits::memory_estimate`] of them.
 const COMPONENT_BYTES: usize = 64;
+
+/// The work the inference of a layout may take before the declared one is used
+/// instead, when that one has a field of more than
+/// [`FIELD_LIMIT`](crate::property::infer::FIELD_LIMIT) alternatives: a unit for
+/// each diagram operation, for each node it adds, and for each state and each
+/// action tried on it in a packed search that left its layout.
+pub const INFERENCE_WORK: u64 = 1 << 21;
+
+/// The units each further layout takes, so that a field which gains one value
+/// at a time, as a counter does, ends the attempt after 32 of them.
+const LAYOUT_WORK: u64 = INFERENCE_WORK >> 5;
+
+/// How an attempt that used all its work stops. Its caller goes on with the
+/// declared layout, so no report carries it.
+const WORK_SPENT: &str = "the work of inferring a layout";
+
+/// The work of one attempt, shared by the managers it makes. It reads no clock, so an attempt repeats from run to run.
+#[derive(Clone)]
+pub(crate) struct Work {
+    used: Arc<AtomicU64>,
+    searching: Arc<AtomicBool>,
+    budget: u64,
+}
+
+impl Work {
+    /// Counts `units`. A search in progress is counted and not stopped: it may
+    /// be the one that answers.
+    ///
+    /// # Errors
+    ///
+    /// A stop once the budget is used.
+    pub(crate) fn charge(&self, units: u64) -> Result<(), Error> {
+        let used = self.used.fetch_add(units, Ordering::Relaxed);
+        if used.saturating_add(units) > self.budget && !self.searching.load(Ordering::Relaxed) {
+            return Err(Error::Stopped(StopReason::Budget(WORK_SPENT.to_owned())));
+        }
+        Ok(())
+    }
+}
 
 /// How the refusal of a value past [`Limits::large_values`] ends.
 pub const LARGE_VALUES_SPENT: &str = " and the budget for larger values";
@@ -226,6 +265,8 @@ pub struct Limits {
     pub large_values: u64,
     /// The units used, shared by clones.
     large_used: Arc<AtomicU64>,
+    /// What the managers of one attempt may do.
+    pub(crate) work: Option<Work>,
     pub(crate) search_progress: Option<crate::search::Progress>,
     pub(crate) path_progress: Option<crate::path::Progress>,
 }
@@ -241,6 +282,7 @@ impl Default for Limits {
             meeting_nodes: 1 << 24,
             large_values: LARGE_VALUES,
             large_used: Arc::default(),
+            work: None,
             search_progress: None,
             path_progress: None,
         }
@@ -342,6 +384,52 @@ impl Limits {
     #[must_use]
     pub fn large_values_used(&self) -> u64 {
         self.large_used.load(Ordering::Relaxed)
+    }
+
+    /// These limits for an attempt over an inferred layout that the declared
+    /// one can replace. What it uses of the larger values is its own. The
+    /// declared layout's manager is kept beside it, so it plans for half of the
+    /// memory.
+    pub(crate) fn inference(&self) -> Self {
+        let mut inference = self.clone();
+        inference.node_budget = self.node_budget.map(|nodes| nodes / 2);
+        inference.memory_estimate = self.memory_estimate / 2;
+        inference.large_used = Arc::default();
+        inference.work = Some(Work {
+            used: Arc::default(),
+            searching: Arc::default(),
+            budget: INFERENCE_WORK,
+        });
+        inference
+    }
+
+    /// Starts or ends a search, which the attempt's work does not stop.
+    pub fn searching(&self, searching: bool) {
+        if let Some(work) = &self.work {
+            work.searching.store(searching, Ordering::Relaxed);
+        }
+    }
+
+    /// Counts one more layout of the attempt.
+    ///
+    /// # Errors
+    ///
+    /// A stop once the attempt's work is used.
+    pub(crate) fn layout_grows(&self) -> Result<(), Error> {
+        self.work
+            .as_ref()
+            .map_or(Ok(()), |work| work.charge(LAYOUT_WORK))
+    }
+
+    /// Counts a packed search that expanded `states` states of a layout the
+    /// attempt leaves, each with `actions` actions. The search is over, so the
+    /// next layout is the one that stops.
+    pub(crate) fn left_after(&self, states: u64, actions: usize) {
+        if let Some(work) = &self.work {
+            let each = u64::try_from(actions).unwrap_or(u64::MAX).saturating_add(1);
+            let units = states.saturating_mul(each).min(work.budget);
+            work.used.fetch_add(units, Ordering::Relaxed);
+        }
     }
 
     /// Starts a new check's count.
@@ -572,6 +660,30 @@ impl fmt::Debug for Limits {
             .field("meeting_nodes", &self.meeting_nodes)
             .field("large_values", &self.large_values)
             .field("large_used", &self.large_used)
+            .field("work", &self.work.is_some())
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{INFERENCE_WORK, Limits};
+
+    #[test]
+    fn an_attempt_stops_once_its_work_is_used_but_not_in_a_search() {
+        let limits = Limits::default();
+        assert!(limits.work.is_none());
+        let attempt = limits.inference();
+        let Some(work) = &attempt.work else {
+            unreachable!("an attempt has a budget of work");
+        };
+        assert!(work.charge(INFERENCE_WORK).is_ok());
+        attempt.searching(true);
+        assert!(work.charge(1).is_ok());
+        attempt.searching(false);
+        assert!(work.charge(1).is_err());
+        // The next attempt has its own budget.
+        let next = limits.inference();
+        assert!(next.work.is_some_and(|work| work.charge(1).is_ok()));
     }
 }

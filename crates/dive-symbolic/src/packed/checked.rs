@@ -160,6 +160,27 @@ impl<W: Packed> CheckedProgram<W> {
         search::bitset_bytes(&self.weighted.program)
     }
 
+    /// Keeps the states the search reaches in rows instead of the dense table,
+    /// for one that does not fit in memory. Orbits numbered by rank need the
+    /// table.
+    ///
+    /// ```
+    /// # use dive_symbolic::{Error, model::Cx, packed::checked::CheckedProgram};
+    /// # fn run(cx: &mut Cx<'_>) -> Result<(), Error> {
+    /// let program = CheckedProgram::lower(cx)?.in_rows();
+    /// let result = program.search_within(1, 100_000, cx.limits)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn in_rows(mut self) -> Self {
+        let program = &mut self.weighted.program;
+        if program.ranks.is_none() {
+            program.membership_bits = 0;
+        }
+        self
+    }
+
     pub(crate) fn program(&self) -> &Program<W> {
         &self.weighted.program
     }

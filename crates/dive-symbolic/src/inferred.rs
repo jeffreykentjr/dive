@@ -9,13 +9,13 @@
 //! recorded alternatives. A search that ends without that refusal is exact.
 //! The packed strategy runs the same loop ([`over_packed_layouts`]).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::bdd::{Bdd, Manager};
 use crate::bind::SEARCH_BIT_LIMIT;
-use crate::error::{Error, LayoutExit, require};
+use crate::error::{Error, LayoutExit, StopReason, require};
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
 use crate::model::{Bound, Cx, Path, paired};
@@ -120,6 +120,17 @@ pub struct Unanswered {
 }
 
 impl Unanswered {
+    /// Whether the declared layout may still answer: this is a refusal that
+    /// depends on the layout, or the attempt used all its work or memory. A
+    /// deadline and an interrupt both stop as [`StopReason::Canceled`].
+    fn declares(&self) -> bool {
+        match &self.error {
+            Error::Stopped(reason) => *reason != StopReason::Canceled,
+            Error::ReachedPartial { .. } | Error::FalseAssumption { .. } => false,
+            error => error.is_unsupported(),
+        }
+    }
+
     /// The refusal of a check whose configured layout failed with `declared`
     /// and whose inferred layout failed with this. When no invariant declares
     /// a layout, the inference is what the user has to know about. Otherwise
@@ -177,6 +188,91 @@ impl Unanswered {
     }
 }
 
+/// The least memory estimate of a check that makes an attempt. In less, what the
+/// two managers take at the start can be all that the declared layout needs.
+const LEAST_MEMORY: usize = 16 << 20;
+
+/// A search over an inferred layout that comes before a declared one with a
+/// field of more than [`FIELD_LIMIT`](infer::FIELD_LIMIT) alternatives. The
+/// states a model reaches often take a few of them, and the layout is then far
+/// smaller. The attempt has a fixed budget of work and half of the check's
+/// memory; once one is used, the bind of the declared layout goes on. A check
+/// with less than 16 MiB for its diagrams makes none.
+#[derive(Debug)]
+pub struct Ahead<T> {
+    limits: Limits,
+    tried: Cell<bool>,
+    answer: RefCell<Option<Result<T, Error>>>,
+    refusal: RefCell<Option<Unanswered>>,
+    violation: RefCell<Option<Error>>,
+}
+
+impl<T> Ahead<T> {
+    /// An attempt under `limits` that has not been made, unless they leave too
+    /// little memory for one.
+    #[must_use]
+    pub fn new(limits: &Limits) -> Self {
+        Self {
+            limits: limits.clone(),
+            tried: Cell::new(limits.memory_estimate < LEAST_MEMORY),
+            answer: RefCell::new(None),
+            refusal: RefCell::new(None),
+            violation: RefCell::new(None),
+        }
+    }
+
+    /// Makes the attempt the first time it is asked. Whether it ended the check:
+    /// with its result, or with an error that no layout changes.
+    pub fn answers(&self, attempt: impl FnOnce(&Limits) -> Result<T, Unanswered>) -> bool {
+        if self.tried.replace(true) {
+            return false;
+        }
+        let answer = match attempt(&self.limits.inference()) {
+            Err(unanswered) if unanswered.declares() => {
+                self.limits.discard_bounds();
+                if unanswered.error.is_unsupported() {
+                    self.refusal.replace(Some(unanswered));
+                } else if let Error::Stopped(StopReason::LongCounterexample { .. }) =
+                    unanswered.error
+                {
+                    self.violation.replace(Some(unanswered.error));
+                }
+                return false;
+            }
+            done => done.map_err(|unanswered| unanswered.error),
+        };
+        self.answer.replace(Some(answer));
+        true
+    }
+
+    /// The answer, if the attempt gave one.
+    pub fn answer(&self) -> Option<Result<T, Error>> {
+        self.answer.take()
+    }
+
+    /// The refusal of the attempt, which another search over an inferred layout
+    /// would only repeat.
+    pub fn refusal(&self) -> Option<Unanswered> {
+        self.refusal.take()
+    }
+
+    /// The result `declared` of the check after the attempt. Where that stops
+    /// or is refused, the attempt may have found a violation with a
+    /// counterexample too long for its memory, and its stop names it.
+    ///
+    /// # Errors
+    ///
+    /// That stop, or the error of `declared`.
+    pub fn or_violation(&self, declared: Result<T, Error>) -> Result<T, Error> {
+        declared.map_err(|error| match &error {
+            Error::Stopped(_) | Error::Refusal(_) | Error::LeavesLayout(_) => {
+                self.violation.take().unwrap_or(error)
+            }
+            _ => error,
+        })
+    }
+}
+
 /// Searches `input` over an inferred layout.
 ///
 /// # Errors
@@ -190,6 +286,7 @@ pub fn search(
 ) -> Result<(Row, Option<(Trace, bool)>), Unanswered> {
     located(input, (SEARCH_BIT_LIMIT, false), limits, true, |cx| {
         cx.image_threads = image_threads;
+        cx.limits.searching(true);
         let (mut row, trace) = temporal::search(cx, &input.temporal)?;
         let found = temporal::finish(cx, &input.temporal, &mut row, trace)?;
         Ok((row, found))
@@ -352,8 +449,9 @@ fn trials<T>(
             let mut cx = Cx::new(&ir, &mut manager, &mut bound.model, &*bound.dialect, limits);
             attempt(&mut cx)
         };
+        limits.searching(false);
         match outcome {
-            Err(Error::LeavesLayout(_)) => {}
+            Err(Error::LeavesLayout(_)) => limits.layout_grows()?,
             done => return done,
         }
         escaped = bound
