@@ -119,6 +119,32 @@ pub fn membership<'a>(
                 inside = cx.manager.or(&inside, &holds)?;
             }
         }
+        Value::Sparse(map) => {
+            // Where its keys are `1..n` it is a sequence of that length.
+            let mut outside = cx.manager.constant(true);
+            for length in 0..=map.0.len() {
+                let Some(mut holds) = super::sparse::on_positions(cx, map, length)? else {
+                    break;
+                };
+                let absent = cx.manager.not(&holds)?;
+                outside = cx.manager.and(&outside, &absent)?;
+                if arity.is_some_and(|arity| arity != length) {
+                    continue;
+                }
+                for index in 0..length {
+                    if cx.manager.is_false(&holds) {
+                        break;
+                    }
+                    let Some((_, item)) = map.0.get(&super::sparse::position(index + 1)?) else {
+                        return Err(Error::Bug("a position without its entry".to_owned()));
+                    };
+                    let term = ops::narrowed(cx, &holds, |cx| element(cx, index, item))?;
+                    holds = cx.manager.and(&holds, &term)?;
+                }
+                inside = cx.manager.or(&inside, &holds)?;
+            }
+            ops::partial(cx, &outside, NOT_A_SEQUENCE)?;
+        }
         _ => {
             let anywhere = cx.manager.constant(true);
             ops::partial(cx, &anywhere, NOT_A_SEQUENCE)?;

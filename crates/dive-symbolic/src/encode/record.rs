@@ -55,12 +55,15 @@ pub(super) fn split(
             })
             .map(|(key, when)| (key.clone(), when.clone()))
             .collect();
-        // Over an inferred layout a tuple can still get a wider layout: the
+        // Over an inferred layout a function can still get a wider layout: the
         // caller asks for one when it is told that this layout cannot hold
-        // the value. Ask only for a tuple that an enabled step assigns.
+        // the value. Ask only for a value that an enabled step assigns.
         if let Some(guard) = guard
             && InferredPathDialect::can_retry(cx, path)
-            && atom.0.keys().all(|key| matches!(key, Key::Tuple(_)))
+            && atom
+                .0
+                .keys()
+                .all(|key| matches!(key, Key::Tuple(_) | Key::Record(_)))
         {
             let assigned = cx.manager.any(outside.values())?;
             let mut taken = cx.manager.and(guard, &assigned)?;

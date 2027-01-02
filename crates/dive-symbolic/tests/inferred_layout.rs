@@ -269,9 +269,9 @@ fn every_inference_refusal_carries_python_text() -> Outcome<()> {
             "inconsistent shapes in inferred layout",
         ),
         (
-            "y = 0 /\\ (x = [i \\in {1} |-> 0] \\/ x = [i \\in {1, 2} |-> 0])",
+            "y = 0 /\\ (x = [i \\in {1} |-> 0] \\/ x = [a : {0}])",
             same,
-            "changing function domain in inferred layout",
+            "inconsistent shapes in inferred layout",
         ),
     ];
     for (init, next, expected) in cases {

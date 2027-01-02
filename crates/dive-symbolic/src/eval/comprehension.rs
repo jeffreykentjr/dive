@@ -261,6 +261,18 @@ pub fn let_scope(
                     local.bind_lazy(slot, function);
                     continue;
                 }
+                // Most uses read one entry, whose value then need not be one
+                // of a table.
+                Ok(Some(Value::Sparse(map)))
+                    if map.0.keys().any(|key| key.as_integer().is_none())
+                        && matches!(ir.expr(definition.body), Expr::FcnCons { .. }) =>
+                {
+                    let mut function = Lazy::new(definition.body, local.clone());
+                    function.by_argument = true;
+                    local.mark_stale(slot, core::stale(cx, definition.body, before));
+                    local.bind_lazy(slot, function);
+                    continue;
+                }
                 value => value?,
             }
         };

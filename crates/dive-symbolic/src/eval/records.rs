@@ -172,6 +172,28 @@ pub(crate) fn record_element(cx: &mut Cx<'_>, function: &Function) -> Result<Opt
     {
         return Ok(None);
     }
+    Ok(whole_record(cx, function)?.map(Value::from))
+}
+
+/// `index` as the key of a function: one on `1..n` is the tuple it equals and
+/// one on strings the record, so a key is the same however it is written.
+/// Any other value, and every value under a symmetry, stays as it is.
+pub(crate) fn index(cx: &mut Cx<'_>, index: Value) -> Result<Value, Error> {
+    let Value::Function(function) = &index else {
+        return Ok(index);
+    };
+    if cx.model.doc.symmetry.is_some() {
+        return Ok(index);
+    }
+    let scalar = match function_tuple(cx, function)? {
+        None if !function.0.is_empty() => whole_record(cx, function)?,
+        tuple => tuple,
+    };
+    Ok(scalar.map_or(index, Value::from))
+}
+
+/// The record `function` as one scalar, with the records in its fields.
+fn whole_record(cx: &mut Cx<'_>, function: &Function) -> Result<Option<Atom>, Error> {
     let mut fields = Vec::with_capacity(function.0.len());
     for (key, value) in function.0.iter() {
         let Key::Str(name) = key else {
@@ -180,10 +202,14 @@ pub(crate) fn record_element(cx: &mut Cx<'_>, function: &Function) -> Result<Opt
         let item = match value {
             Value::Members(set) => set_alternatives(cx, set, SET_FIELD)?.into(),
             Value::Function(function) => {
-                let Some(tuples) = function_tuple(cx, function)? else {
+                let whole = match function_tuple(cx, function)? {
+                    None if !function.0.is_empty() => cx.nested(|cx| whole_record(cx, function))?,
+                    tuples => tuples,
+                };
+                let Some(whole) = whole else {
                     return Ok(None);
                 };
-                tuples.into()
+                whole.into()
             }
             Value::Bool(flag) => ops::boolean_atom(cx, flag)?,
             Value::Atom(_) => value.clone(),
@@ -205,7 +231,7 @@ pub(crate) fn record_element(cx: &mut Cx<'_>, function: &Function) -> Result<Opt
                 .collect(),
         )
     })?;
-    Ok(Some(Atom(items).into()))
+    Ok(Some(Atom(items)))
 }
 
 /// `[f : S, ...]` (`RecordSet`): a set with one candidate per combination of
@@ -287,7 +313,11 @@ pub(crate) fn record_choices(cx: &mut Cx<'_>, space: &Value) -> Result<Option<Va
     combinations(cx, &names, &values).map(Some)
 }
 
-fn combinations(cx: &mut Cx<'_>, names: &[String], values: &[Value]) -> Result<Value, Error> {
+pub(super) fn combinations(
+    cx: &mut Cx<'_>,
+    names: &[String],
+    values: &[Value],
+) -> Result<Value, Error> {
     let mut sets = Vec::with_capacity(values.len());
     for value in values {
         match value {
@@ -341,6 +371,10 @@ pub fn record_select(
             .get(&Key::Str(field.to_owned()))
             .cloned()
             .ok_or_else(|| Error::refusal(format!("record lacks field {field}")));
+    }
+    if let Value::Sparse(map) = &records {
+        let lacks = format!("record lacks field {field}");
+        return super::sparse::entry(cx, map, &Key::Str(field.to_owned()), &lacks);
     }
     let Value::Atom(records) = records else {
         return Err(Error::refusal("field selection on a non-record"));

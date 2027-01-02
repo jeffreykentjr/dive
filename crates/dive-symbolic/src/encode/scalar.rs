@@ -6,6 +6,7 @@ use crate::bdd::{Bdd, Bit};
 use crate::branches::legal_codes;
 use crate::dialect;
 use crate::error::Error;
+use crate::eval::structural;
 use crate::model::{Bits, Cx, Path};
 use crate::ops;
 use crate::ordered::OrderedMap;
@@ -44,6 +45,13 @@ pub(super) fn scalar_field(
                     .any(|key| matches!(key, Key::Subset(_) | Key::Model(_))) =>
         {
             scalar = set_alternatives(cx, value, &alphabet, guard)?;
+            &scalar
+        }
+        // A record or function where the layout has seen other values only,
+        // such as a marker for an entry not made yet.
+        Value::Function(_) | Value::Sequence(_) if cx.model.doc.symmetry.is_none() => {
+            let whole = structural::whole(cx, value)?;
+            scalar = Value::Atom(structural::component(cx, &whole)?);
             &scalar
         }
         other => other,

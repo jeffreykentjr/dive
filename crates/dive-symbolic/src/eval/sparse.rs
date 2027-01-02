@@ -1,20 +1,21 @@
-//! Integer functions whose domains depend on the state. Missing keys
+//! Functions whose domains depend on the state. Missing keys
 //! are distinct from any result the function can return.
 
 use std::rc::Rc;
 
 use crate::bdd::Bdd;
 use crate::error::{Error, require};
+use crate::input::Profile;
 use crate::model::Cx;
 use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::property::infer::FIELD_LIMIT;
 use crate::pyrepr::Key;
-use crate::value::{Atom, Members, SparseFunction, SparseSpace, Value};
+use crate::value::{
+    Atom, Enumeration, Function, FunctionSpace, Members, SparseFunction, SparseSpace, Value,
+};
 
-use super::structural;
-
-const NON_INTEGER: &str = "varying function domain with noninteger keys";
+use super::{records, structural};
 
 /// Whether a function operand needs to retain a condition per key.
 pub(super) fn varies(value: &Value) -> bool {
@@ -22,32 +23,59 @@ pub(super) fn varies(value: &Value) -> bool {
         Value::Sparse(_) => true,
         Value::Sequence(sequence) => sequence.len.0.len() > 1,
         Value::Atom(atom) => {
-            let mut lengths = atom.0.keys().filter_map(|key| match key {
-                Key::Tuple(items) => Some(items.len()),
-                _ => None,
-            });
-            lengths
+            let mut domains = atom.0.keys().filter_map(domain_of);
+            domains
                 .next()
-                .is_some_and(|first| lengths.any(|len| len != first))
+                .is_some_and(|first| domains.any(|domain| domain != first))
         }
         _ => false,
     }
 }
 
+/// The entries of a tuple or a record; `None` for another key.
+fn fields(key: &Key) -> Option<Vec<(Key, &Key)>> {
+    match key {
+        Key::Tuple(items) => items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| Some((Key::Int(i64::try_from(index + 1).ok()?), item)))
+            .collect(),
+        Key::Record(items) => Some(
+            items
+                .iter()
+                .map(|(name, item)| (Key::Str(name.clone()), item))
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+fn domain_of(key: &Key) -> Option<Vec<Key>> {
+    Some(fields(key)?.into_iter().map(|(name, _)| name).collect())
+}
+
 /// Each alternative of the index gives a single present key.
-pub(super) fn singleton(keys: Vec<(Key, Bdd)>, value: &Value) -> Result<Value, Error> {
+pub(super) fn singleton(keys: Vec<(Key, Bdd)>, value: &Value) -> Value {
     let mut entries = OrderedMap::new();
     for (key, when) in keys {
-        require(key.as_integer().is_some(), NON_INTEGER)?;
         entries.insert(key, (when, value.clone()));
     }
-    Ok(Value::Sparse(Rc::new(SparseFunction(entries))))
+    Value::Sparse(Rc::new(SparseFunction(entries)))
 }
 
 /// A read under the condition of one index. A value chosen for a
 /// missing key can matter only where the partial operation fails.
 pub(super) fn read(cx: &mut Cx<'_>, map: &SparseFunction, key: &Key) -> Result<Value, Error> {
-    require(key.as_integer().is_some(), NON_INTEGER)?;
+    entry(cx, map, key, "index outside finite function domain")
+}
+
+/// [`read`] with the refusal `outside` where the key is missing.
+pub(super) fn entry(
+    cx: &mut Cx<'_>,
+    map: &SparseFunction,
+    key: &Key,
+    outside: &str,
+) -> Result<Value, Error> {
     let (missing, result) = match map.0.get(key) {
         Some((present, value)) => (cx.manager.not(present)?, value.clone()),
         // An absent index still records a partial read. Match the
@@ -61,9 +89,12 @@ pub(super) fn read(cx: &mut Cx<'_>, map: &SparseFunction, key: &Key) -> Result<V
         {
             (cx.manager.constant(true), Members::default().into())
         }
-        None => (cx.manager.constant(true), Atom::default().into()),
+        None => {
+            let any = super::core::any_of(map.0.values().next().map(|(_, value)| value));
+            (cx.manager.constant(true), any)
+        }
     };
-    ops::partial(cx, &missing, "index outside finite function domain")?;
+    ops::partial(cx, &missing, outside)?;
     Ok(result)
 }
 
@@ -76,15 +107,19 @@ pub(crate) fn entries(cx: &mut Cx<'_>, value: &Value) -> Result<SparseFunction, 
     let mut out = SparseFunction::default();
     if let Value::Function(map) = value {
         for (key, item) in &map.0 {
-            require(key.as_integer().is_some(), NON_INTEGER)?;
             out.0
                 .insert(key.clone(), (cx.manager.constant(true), item.clone()));
         }
         return Ok(out);
     }
+    if let Value::Atom(atom) = value
+        && atom.0.keys().any(|key| matches!(key, Key::Record(_)))
+    {
+        return of_records(cx, atom);
+    }
     let Some(sequence) = structural::as_sequence(cx, value)? else {
         return Err(Error::refusal(
-            "a varying domain requires functions on integers",
+            "a varying domain requires functions, records or sequences",
         ));
     };
     let Value::Members(domain) = structural::domain(cx, &sequence)? else {
@@ -97,6 +132,35 @@ pub(crate) fn entries(cx: &mut Cx<'_>, value: &Value) -> Result<SparseFunction, 
     }
     for ((key, when), item) in domain.items.iter().zip(&sequence.slots) {
         out.0.insert(key.clone(), (when.clone(), item.clone()));
+    }
+    Ok(out)
+}
+
+/// The entries of a choice among records and tuples. A field is there under
+/// the alternatives that have it.
+fn of_records(cx: &mut Cx<'_>, atom: &Atom) -> Result<SparseFunction, Error> {
+    let mut found: OrderedMap<Key, Atom> = OrderedMap::new();
+    for (key, when) in &atom.0 {
+        if key.is_padding() || cx.manager.is_false(when) {
+            continue;
+        }
+        let entries = fields(key).ok_or_else(|| {
+            Error::refusal("a varying domain requires functions, records or sequences")
+        })?;
+        for (name, item) in entries {
+            let values = found.get_or_insert_with(name, Atom::default);
+            let joined = match values.0.get(item) {
+                Some(before) => cx.manager.or(before, when)?,
+                None => when.clone(),
+            };
+            values.0.insert(item.clone(), joined);
+        }
+    }
+    ops::comparable([found.keys()])?;
+    let mut out = SparseFunction::default();
+    for (name, values) in found {
+        let present = cx.manager.any(values.0.values())?;
+        out.0.insert(name, (present, values.into()));
     }
     Ok(out)
 }
@@ -132,14 +196,78 @@ fn merge(cx: &mut Cx<'_>, mut out: SparseFunction, right: SparseFunction) -> Res
     for (key, (also, item)) in right.0 {
         if let Some((present, old)) = out.0.get_mut(&key) {
             if !cx.manager.is_true(present) {
-                *old = cx.nested(|cx| ops::select(cx, present, old, &item))?;
+                *old = cx.nested(|cx| select_entry(cx, present, old, &item))?;
                 *present = cx.manager.or(present, &also)?;
             }
         } else {
             out.0.insert(key, (also, item));
         }
     }
+    ops::comparable([out.0.keys()])?;
     Ok(Value::Sparse(Rc::new(out)))
+}
+
+pub(super) fn position(index: usize) -> Result<Key, Error> {
+    i64::try_from(index)
+        .map(Key::Int)
+        .map_err(|_| Error::refusal(FULL))
+}
+
+/// Where the keys of `map` are exactly `1..length`. `None` when one of them
+/// is never there, as then for every greater length.
+pub(super) fn on_positions(
+    cx: &mut Cx<'_>,
+    map: &SparseFunction,
+    length: usize,
+) -> Result<Option<Bdd>, Error> {
+    let mut wanted = Vec::with_capacity(length);
+    for index in 1..=length {
+        let key = position(index)?;
+        if !map.0.contains_key(&key) {
+            return Ok(None);
+        }
+        wanted.push(key);
+    }
+    let mut holds = cx.manager.constant(true);
+    for (key, (present, _)) in &map.0 {
+        let here = if wanted.contains(key) {
+            present.clone()
+        } else {
+            cx.manager.not(present)?
+        };
+        holds = cx.manager.and(&holds, &here)?;
+    }
+    Ok(Some(holds))
+}
+
+/// `value` as a function on a fixed domain, when every key is always there.
+pub(crate) fn fixed(cx: &Cx<'_>, value: Value) -> Value {
+    let Value::Sparse(map) = &value else {
+        return value;
+    };
+    for (_, (present, _)) in &map.0 {
+        if !cx.manager.is_true(present) {
+            return value;
+        }
+    }
+    let entries = map
+        .0
+        .iter()
+        .map(|(key, (_, item))| (key.clone(), item.clone()));
+    Function(entries.collect()).into()
+}
+
+/// One side can hold a record as one scalar and the other field by field.
+fn select_entry(cx: &mut Cx<'_>, present: &Bdd, old: &Value, item: &Value) -> Result<Value, Error> {
+    if matches!(
+        (old, item),
+        (Value::Atom(_), Value::Function(_)) | (Value::Function(_), Value::Atom(_))
+    ) {
+        let old = Value::Atom(structural::component(cx, old)?);
+        let item = Value::Atom(structural::component(cx, item)?);
+        return ops::select(cx, present, &old, &item);
+    }
+    ops::select(cx, present, old, item)
 }
 
 /// Compare domains first. A slot absent from both functions has no
@@ -148,6 +276,7 @@ fn merge(cx: &mut Cx<'_>, mut out: SparseFunction, right: SparseFunction) -> Res
 pub(crate) fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> {
     let left = entries(cx, left)?;
     let right = entries(cx, right)?;
+    one_empty(cx, &left, &right)?;
     let domain = members(&right);
     test(cx, &left, &domain, |cx, key, item| {
         let Some((_, other)) = right.0.get(key) else {
@@ -157,12 +286,33 @@ pub(crate) fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, 
     })
 }
 
+/// TLC compares the tuple `<<>>` with a function on other keys than `1..n` by
+/// failing. An empty function here may be that tuple.
+fn one_empty(cx: &mut Cx<'_>, left: &SparseFunction, right: &SparseFunction) -> Result<(), Error> {
+    let keys = || left.0.keys().chain(right.0.keys());
+    if cx.model.doc.profile != Profile::Tlc || keys().all(|key| key.as_integer().is_some()) {
+        return Ok(());
+    }
+    let present = |map: &SparseFunction| -> Vec<Bdd> {
+        map.0.values().map(|(present, _)| present.clone()).collect()
+    };
+    let (left, right) = (present(left), present(right));
+    let left = cx.manager.any(&left)?;
+    let right = cx.manager.any(&right)?;
+    let differ = cx.manager.xor(&left, &right)?;
+    ops::partial(
+        cx,
+        &differ,
+        "an equality between an empty function and one with entries under --compat=tlc",
+    )
+}
+
 fn members(map: &SparseFunction) -> Value {
     let keys = map
         .0
         .iter()
         .map(|(key, (present, _))| (key.clone(), present.clone()));
-    crate::value::Members::new(keys, crate::value::Enumeration::Unique).into()
+    Members::new(keys, Enumeration::Unique).into()
 }
 
 /// Test the domain and precisely the entries the function has there.
@@ -192,6 +342,9 @@ const FULL: &str = "inferred map exceeds 256 indices or alternatives at an index
 /// Initially use all existing choices at each position. Further trials
 /// add only specific keys and results that previous assignments escaped to.
 pub(crate) fn layout(cx: &mut Cx<'_>, source: &Value) -> Result<Value, Error> {
+    if let Value::SparseSpace(_) = source {
+        return Ok(source.clone());
+    }
     let (domain, results): (Vec<Key>, _) = match source {
         Value::FunctionSpace(space) => (
             crate::dialect::static_set(cx, &space.domain)?,
@@ -199,11 +352,7 @@ pub(crate) fn layout(cx: &mut Cx<'_>, source: &Value) -> Result<Value, Error> {
         ),
         Value::SeqSpace(space) => {
             let domain = (1..=space.capacity)
-                .map(|i| {
-                    i64::try_from(i)
-                        .map(Key::Int)
-                        .map_err(|_| Error::refusal(FULL))
-                })
+                .map(position)
                 .collect::<Result<_, _>>()?;
             (domain, &space.element)
         }
@@ -214,13 +363,138 @@ pub(crate) fn layout(cx: &mut Cx<'_>, source: &Value) -> Result<Value, Error> {
         }
     };
     require(domain.len() <= FIELD_LIMIT, FULL)?;
-    let values = crate::dialect::static_set(cx, results)?;
+    let values = scalars(cx, results)?;
+    let values = crate::dialect::static_set(cx, &values)?;
     require(values.len() < FIELD_LIMIT, FULL)?;
     let mut space = SparseSpace::default();
     for key in domain {
-        require(key.as_integer().is_some(), NON_INTEGER)?;
         space.0.insert(key, values.clone());
     }
+    Ok(Value::SparseSpace(Rc::new(space)))
+}
+
+/// The values of a layout as scalars, which is how an entry is stored.
+fn scalars(cx: &mut Cx<'_>, layout: &Value) -> Result<Value, Error> {
+    cx.nested(|cx| match layout {
+        Value::PowerSet(power) => {
+            let small = matches!(&power.domain, Value::Members(set)
+                if set.items.len() < FIELD_LIMIT.ilog2() as usize);
+            require(small, FULL)?;
+            ops::subset_choices(cx, &power.domain)
+        }
+        Value::RecordSpace(space) => {
+            let mut names = Vec::with_capacity(space.0.len());
+            let mut values = Vec::with_capacity(space.0.len());
+            for (name, field) in &space.0 {
+                let Key::Str(name) = name else {
+                    return Err(Error::refusal(UNLISTED));
+                };
+                names.push(name.clone());
+                values.push(scalars(cx, field)?);
+            }
+            records::combinations(cx, &names, &values)
+        }
+        Value::FunctionSpace(space) => {
+            let values = scalars(cx, &space.codomain)?;
+            let domain = crate::dialect::static_set(cx, &space.domain)?;
+            let names: Option<Vec<String>> = domain
+                .iter()
+                .map(|key| match key {
+                    Key::Str(name) => Some(name.clone()),
+                    _ => None,
+                })
+                .collect();
+            if let Some(mut names) = names
+                && !names.is_empty()
+            {
+                names.sort();
+                let values = vec![values; names.len()];
+                return records::combinations(cx, &names, &values);
+            }
+            let space = FunctionSpace {
+                domain: space.domain.clone(),
+                codomain: values,
+            };
+            match records::function_tuples(cx, &space)? {
+                Some(tuples) => Ok(tuples.into()),
+                None => Err(Error::refusal(UNLISTED)),
+            }
+        }
+        Value::SeqSpace(space) => {
+            let element = scalars(cx, &space.element)?;
+            let element = crate::dialect::static_set(cx, &element)?;
+            let mut sequences = vec![Vec::new()];
+            let mut listed = vec![Key::Tuple(Vec::new())];
+            for _ in 0..space.capacity {
+                let mut longer = Vec::new();
+                for start in &sequences {
+                    for item in &element {
+                        let mut sequence = start.clone();
+                        sequence.push(item.clone());
+                        listed.push(Key::Tuple(sequence.clone()));
+                        longer.push(sequence);
+                    }
+                    require(listed.len() < FIELD_LIMIT, FULL)?;
+                }
+                sequences = longer;
+            }
+            let always = cx.manager.constant(true);
+            let listed = listed.into_iter().map(|key| (key, always.clone()));
+            Ok(Members::new(listed, Enumeration::Unique).into())
+        }
+        Value::SparseSpace(_) => Err(Error::refusal(UNLISTED)),
+        other => Ok(other.clone()),
+    })
+}
+
+const UNLISTED: &str = "a function with a changing domain inside another";
+
+/// The layout of the functions of both `left` and `right`, whose domains
+/// differ.
+pub(crate) fn join(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Value, Error> {
+    let (left, right) = (layout(cx, left)?, layout(cx, right)?);
+    let (Value::SparseSpace(left), Value::SparseSpace(right)) = (&left, &right) else {
+        return Err(Error::Bug("a sparse layout changed shape".to_owned()));
+    };
+    let mut joined = (**left).clone();
+    for (key, more) in &right.0 {
+        let values = joined.0.get_or_insert_with(key.clone(), Vec::new);
+        for value in more {
+            if !values.contains(value) {
+                values.push(value.clone());
+            }
+        }
+        require(values.len() < FIELD_LIMIT, FULL)?;
+    }
+    require(joined.0.len() <= FIELD_LIMIT, FULL)?;
+    Ok(Value::SparseSpace(Rc::new(joined)))
+}
+
+/// The layout of a value that `Init` gives in the states `within`.
+pub(crate) fn value_layout(
+    cx: &mut Cx<'_>,
+    map: &SparseFunction,
+    within: Option<&Bdd>,
+) -> Result<Value, Error> {
+    let mut space = SparseSpace::default();
+    for (key, (present, value)) in &map.0 {
+        let mut values = Vec::new();
+        let whole = structural::whole(cx, value)?;
+        for (item, when) in &structural::component(cx, &whole)?.0 {
+            let mut when = cx.manager.and(present, when)?;
+            if let Some(within) = within {
+                when = cx.manager.and(&when, within)?;
+            }
+            if !item.is_padding() && !cx.manager.is_false(&when) {
+                values.push(item.clone());
+            }
+        }
+        require(values.len() < FIELD_LIMIT, FULL)?;
+        if !values.is_empty() {
+            space.0.insert(key.clone(), values);
+        }
+    }
+    require(space.0.len() <= FIELD_LIMIT, FULL)?;
     Ok(Value::SparseSpace(Rc::new(space)))
 }
 
@@ -239,7 +513,6 @@ pub(crate) fn grow(space: &SparseSpace, escapes: &[Key]) -> Result<Value, Error>
         let [item] = slot.as_slice() else {
             return Err(Error::Bug("missing map value in layout growth".to_owned()));
         };
-        require(key.as_integer().is_some(), NON_INTEGER)?;
         let alphabet = next.0.get_or_insert_with(key.clone(), Vec::new);
         if !alphabet.contains(item) {
             alphabet.push(item.clone());

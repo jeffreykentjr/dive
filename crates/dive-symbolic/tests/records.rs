@@ -433,7 +433,7 @@ Scalars == [a |-> {1}] \in [a : {1}]
             // looked up among scalar records.
             ("Mixed", "mixed-type equality"),
             ("SetOfFunction", "set of nonscalars"),
-            ("Indexed", "expected a ground model value"),
+            ("Indexed", "index outside finite function domain"),
             ("Scalars", "mixed-type equality"),
         ],
     )

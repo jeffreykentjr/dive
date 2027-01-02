@@ -1,4 +1,4 @@
-//! Assigning a function with a changing integer domain. A present key
+//! Assigning a function with a changing domain. A present key
 //! has its own scalar result. An omitted key always writes absence,
 //! including on a step that deletes a previously present entry.
 
@@ -37,7 +37,7 @@ pub(super) fn sparse_field(
         // its length and entries correlated, including the empty tuple,
         // which is a present value distinct from an absent key.
         let whole = structural::whole(cx, value)?;
-        let atom = structural::scalar(cx, &whole)?;
+        let atom = structural::component(cx, &whole)?;
         let mut codes = Atom::default();
         for (item, when) in &atom.0 {
             if !item.is_padding() {

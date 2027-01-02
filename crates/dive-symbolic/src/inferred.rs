@@ -18,11 +18,11 @@ use crate::bind::SEARCH_BIT_LIMIT;
 use crate::error::{Error, LayoutExit, StopReason, require};
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
-use crate::model::{Bound, Cx, Path, paired};
+use crate::model::{Bound, Cx, Path, Types, paired};
 use crate::ordered::OrderedMap;
 use crate::packed::lower::{CHECKED_BIT_LIMIT, STATE_BIT_LIMIT};
 use crate::path::{self, InferredPathDialect, Refused, Trial};
-use crate::property::infer;
+use crate::property::{infer, rebuild};
 use crate::pyrepr::Key;
 use crate::report::Row;
 use crate::symmetry::permuted::Renamings;
@@ -431,12 +431,16 @@ fn trials<T>(
     for _ in 0..TRIALS {
         limits.check()?;
         let mut manager = Manager::new(limits)?;
+        let known = layout
+            .take()
+            .map(|types: Types| rebuild::rebuilt(&manager, &types))
+            .transpose()?;
         let mut bound = path::bind_inferred(
             &mut manager,
             input,
             Trial {
                 renamings: renamings.as_ref(),
-                layout: layout.take(),
+                layout: known,
                 reached_only,
                 state_bits,
                 conjuncts,
