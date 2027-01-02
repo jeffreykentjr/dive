@@ -68,8 +68,10 @@ An answer that `auto` gets from its explicit fallback is not a symbolic answer.
 | `PROPERTY` in a configuration | Checked. Only a run that asks for safety alone may leave it out, and its report names each unchecked property. No run reports success after silently skipping one |
 
 Two language features are out of scope, reals and unbounded `CHOOSE`, which the
-other TLA+ symbolic checkers also lack. Each gets a clear refusal. A type
-checker, a server mode and format converters are also out of scope.
+other TLA+ symbolic checkers also lack. Reals get a clear refusal. An unbounded
+`CHOOSE` or quantifier that a check reaches is reported as TLC's evaluation
+error, with the behavior that leads to it. A type checker, a server mode and
+format converters are also out of scope.
 
 ## Oracles
 
