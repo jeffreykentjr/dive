@@ -41,6 +41,7 @@
 
 mod choice;
 mod composition;
+mod determined;
 mod forms;
 mod guard;
 mod image;
