@@ -41,7 +41,7 @@ fn empty_conversions_require_defined_operands_and_proved_emptiness() -> Checked 
     use dive_api::symbolic::Json;
     for (name, predicate, expected) in [
         ("dynamic", "SetToSeqs(1..x) = {<<>>}", Status::Unsupported),
-        ("nonempty", "SetToBag({x}) = <<>>", Status::Unsupported),
+        ("nonempty", "SetToBag({x}) = <<>>", Status::Violation),
         (
             "union",
             r"x=0 \/ BagUnion({} \X {x}) # <<>>",

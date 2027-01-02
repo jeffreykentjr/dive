@@ -586,6 +586,51 @@ fn keys_change_after_the_values_have_grown() -> Checked {
     Ok(())
 }
 
+/// `SetToBag` and `EmptyBag` give functions, which a step can store and
+/// change.
+#[test]
+fn bags_are_functions_on_their_elements() -> Checked {
+    let module = |claim: &str| {
+        r#"---- MODULE Model ----
+EXTENDS Integers, TLC, Bags
+VARIABLES s, b
+Mail == {[to |-> "a", n |-> 1], [to |-> "b", n |-> 1]}
+Init == s \in SUBSET Mail /\ b = [i \in 1..2 |-> IF i = 1 THEN SetToBag(s) ELSE EmptyBag]
+Put(i, m) == b' = [b EXCEPT ![i] = (m :> (IF m \in DOMAIN @ THEN @[m] + 1 ELSE 1)) @@ @]
+Next == UNCHANGED s /\ \E i \in 1..2, m \in Mail : (m \in DOMAIN b[i] => b[i][m] < 2) /\ Put(i, m)
+Inv == CLAIM
+====
+"#
+        .replace("CLAIM", claim)
+    };
+    for claim in [
+        r"s \subseteq DOMAIN b[1] /\ \A m \in DOMAIN b[1] : b[1][m] \in 1..2",
+        r"DOMAIN SetToBag(s) = s /\ \A m \in s : SetToBag(s)[m] = 1",
+        r"(SetToBag(s) = EmptyBag) <=> (s = {})",
+        r"(b[2] = EmptyBag) <=> (DOMAIN b[2] = {})",
+        r"s # {} => (CHOOSE m \in DOMAIN SetToBag(s) : TRUE).n = 1",
+    ] {
+        for (claim, holds) in [(claim.to_owned(), true), (format!("~({claim})"), false)] {
+            let source = module(&claim);
+            let (core, status, row) = symbolic_golden::inline("function-bags", &source, CONFIG)?;
+            assert_eq!(core["verdict"] == "success", holds, "{claim}: {core}");
+            let expected = if holds {
+                Status::Success
+            } else {
+                Status::Violation
+            };
+            assert_eq!(status, expected, "{claim}: {row:?}");
+            if holds {
+                for key in ["distinct", "generated"] {
+                    let counted = core["statistics"][key].as_u64();
+                    assert_eq!(number(&row, key), counted, "{claim}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// A tuple in a record field or an entry can grow from `<<>>`, and a
 /// function with gaps is in `Seq(S)` only where its keys are `1..n`.
 #[test]

@@ -452,6 +452,24 @@ fn empty_conversion(cx: &Cx<'_>, op: StdOp, args: &[Value]) -> Option<Value> {
     }
 }
 
+/// `Cardinality(S)`, `EmptyBag` and `SetToBag(S)`: a bag is the function from
+/// its elements to how often each is in it. `None` for another operator, or
+/// for a bag of a set that is not finite.
+fn counted(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Option<Value>, Error> {
+    match (op, args) {
+        (StdOp::FiniteSetsCardinality, [members]) => cardinality(cx, members).map(Some),
+        (StdOp::FiniteSetsCardinality, _) => Err(arity(op)),
+        (StdOp::BagsEmptyBag, []) => Ok(Some(crate::value::Function::default().into())),
+        (StdOp::BagsSetToBag, [set]) => {
+            let Value::Members(set) = eval::core::binder_domain(cx, set.clone())? else {
+                return Ok(None);
+            };
+            eval::core::ones(cx, &set).map(Some)
+        }
+        _ => Ok(None),
+    }
+}
+
 /// `op` on evaluated operands: the Python engine's `numeric`.
 ///
 /// `Cardinality(S)` is the scalar of each possible member count with the
@@ -471,11 +489,8 @@ fn empty_conversion(cx: &Cx<'_>, op: StdOp, args: &[Value]) -> Option<Value> {
 /// [`CORE_INTERVAL`], and of a result outside the profile's range
 /// ([`ops::integer`]).
 pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Error> {
-    if op == StdOp::FiniteSetsCardinality {
-        let [members] = args else {
-            return Err(arity(op));
-        };
-        return cardinality(cx, members);
+    if let Some(counted) = counted(cx, op, args)? {
+        return Ok(counted);
     }
     let name = python_name(op);
     if let Some(bitwise) = Bitwise::of(op) {
