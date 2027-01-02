@@ -1203,7 +1203,13 @@ impl<'a> Run<'a> {
                     }
                 }
                 (_, Some(step), _) => {
+                    // A step the behavior takes without `Next`.
+                    let stutters = constrained_step.is_none();
                     for p in &m.implied_actions {
+                        if stutters && self.allows_stuttering(&p.pred) {
+                            self.passed += 1;
+                            continue;
+                        }
                         self.require(&p.pred, step, k, Check::ImpliedAction, || {
                             format!("action property {} is false on this step, so the search would have stopped here", p.name)
                         })?;
@@ -1538,23 +1544,13 @@ impl<'a> Run<'a> {
             }
         }
         for p in &self.model.implied_actions {
-            let detail = || format!("action property {} is false on the closing step", p.name);
-            let checked = self.require(&p.pred, &step, last, Check::ImpliedAction, detail);
-            // `[A]_v` is TRUE on a stutter whatever `A` is, also where `A` or
-            // `v` has no value.
-            if checked.is_err()
-                && stutter
-                && self.raised.is_some()
-                && matches!(
-                    self.model.ir.expr(p.pred.expr),
-                    dive_ir::Expr::StepBox { .. }
-                )
-            {
-                self.raised = None;
+            if stutter && self.allows_stuttering(&p.pred) {
                 self.passed += 1;
                 continue;
             }
-            checked?;
+            self.require(&p.pred, &step, last, Check::ImpliedAction, || {
+                format!("action property {} is false on the closing step", p.name)
+            })?;
         }
         // The closing step passed on the word; now every pass of the loop.
         match closing_shift {
@@ -1568,6 +1564,12 @@ impl<'a> Run<'a> {
             }
             None => self.periodic_properties(trace, back, None),
         }
+    }
+
+    /// Whether `pred` is a `[A]_v`, which a step that changes no variable
+    /// satisfies whatever `A` and `v` are.
+    fn allows_stuttering(&self, pred: &Pred) -> bool {
+        matches!(self.model.ir.expr(pred.expr), dive_ir::Expr::StepBox { .. })
     }
 
     /// Checks the names of the properties that the producer did not evaluate:
