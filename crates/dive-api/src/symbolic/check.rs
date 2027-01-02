@@ -209,26 +209,35 @@ fn run_check(
         if let Some(status) = report_held(&fallback, &error, rows) {
             return Outcome::Done(status);
         }
-        let mut row = Row::terminal(&error);
-        if matches!(error.status(), Status::Stopped | Status::Unsupported)
-            && let Some(progress) = &request.budget.path_progress
-        {
-            let completed = progress.completed();
-            if !completed.is_empty() {
-                row.insert("completed_bounds", Json::Array(completed))
-                    .insert("model_proved", false);
-            }
+        if let Some(row) = strategy::path::held(&request, &error) {
+            rows(&row);
+            return Outcome::Done(Status::Violation);
         }
-        if matches!(error.status(), Status::Stopped | Status::Unsupported)
-            && !matches!(request.strategy, Strategy::SymbolicPath { .. })
-            && let Some(progress) = &request.budget.search_progress
-            && let Some(sample) = progress.latest()
-        {
-            row.insert("progress", sample);
-        }
-        rows(&row);
+        rows(&unfinished(&request, &error));
         Outcome::Done(error.status())
     }))
+}
+
+/// The last row of a check that `error` ended, with what it had answered.
+fn unfinished(request: &CheckRequest, error: &Error) -> Row {
+    let mut row = Row::terminal(error);
+    if matches!(error.status(), Status::Stopped | Status::Unsupported)
+        && let Some(progress) = &request.budget.path_progress
+    {
+        let completed = progress.completed();
+        if !completed.is_empty() {
+            row.insert("completed_bounds", Json::Array(completed))
+                .insert("model_proved", false);
+        }
+    }
+    if matches!(error.status(), Status::Stopped | Status::Unsupported)
+        && !matches!(request.strategy, Strategy::SymbolicPath { .. })
+        && let Some(progress) = &request.budget.search_progress
+        && let Some(sample) = progress.latest()
+    {
+        row.insert("progress", sample);
+    }
+    row
 }
 
 /// Delivers the finding held in `fallback` if `error` is a time or memory

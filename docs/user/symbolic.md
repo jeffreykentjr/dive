@@ -1488,6 +1488,11 @@ longer than N, since a behavior can visit the same states more than once.
 If a step from a state at depth N back to one of these states breaks an action
 property, the violation of that property is reported instead.
 
+When a time or memory limit, a refusal or Ctrl-C ends the check while it looks for
+that step or for a smaller bound, the violation already found is reported, and
+`search_stopped` names what ended the check. A second Ctrl-C ends it at once without
+a result.
+
 The check ends at the smallest bound with a violation, so a small bound before a
 large one finds a violation near the initial states early. It is reported even if
 a deeper state violates an invariant or is a deadlock. The bounds share their

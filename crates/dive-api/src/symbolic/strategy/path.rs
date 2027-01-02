@@ -13,7 +13,7 @@
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use dive_symbolic::bdd::Manager;
 use dive_symbolic::limits::on_engine_stack;
@@ -92,6 +92,58 @@ fn check(
         k_induction,
     };
     solve(request, revision, &bound, &query, &sources, receipt, &watch).map_err(stop)
+}
+
+/// How long the replay of a violation that a stop left behind may take.
+const REPLAY: Duration = Duration::from_secs(10);
+
+/// The temporal violation that the search had already found when `error`, a
+/// refusal, a limit or an interrupt, ended it: its row, once the validator
+/// confirms it. Every other error stands. The interrupt has done its work, so
+/// its flag does not stop the replay; on the command line, a second signal
+/// ends the process.
+pub(in crate::symbolic) fn held(request: &CheckRequest, error: &Error) -> Option<Row> {
+    if !error.is_unsupported() && !matches!(error, Error::Stopped(_)) {
+        return None;
+    }
+    let progress = request.budget.path_progress.as_ref()?;
+    let held = progress.take_held()?;
+    let completed = progress.completed();
+    let mut budget = request.budget.clone();
+    budget.time_limit = Some(REPLAY);
+    budget.memory_base = None;
+    budget.cancel = None;
+    let stopped = error.to_string();
+    let request = request.clone();
+    let mut rows = Vec::new();
+    let ended = budget::supervise_job(
+        budget,
+        &mut |row: &Row| rows.push(row.clone()),
+        None,
+        move || {
+            Ok(move |_, _: Output<'_>| {
+                let revision = request
+                    .revisions
+                    .first()
+                    .ok_or_else(|| Error::Bug("a check without a revision".to_owned()))?;
+                let mut row = held.row;
+                let trace = validated(&request, revision, held.trace, Some(&held.ending))?;
+                let output = placed(&request, &mut row, trace, true)?;
+                row.insert("completed_bounds", Json::Array(completed))
+                    .insert("model_proved", false)
+                    .insert("strategy", engine::STRATEGY)
+                    .insert("search_stopped", stopped);
+                Ok((row, output))
+            })
+        },
+    );
+    let Ok(budget::Ended::Returned((row, output))) = ended else {
+        return None;
+    };
+    if let Some(output) = output {
+        output.commit().ok()?;
+    }
+    Some(row)
 }
 
 /// Core supplies the diagnostic. Only the symbolic worker can report
@@ -636,6 +688,104 @@ Admitted == x # 3
         };
         assert!(engine::check(&mut fresh, &input, &query, &next, &mut || 0.0).is_err());
         assert_eq!(progress.completed(), Vec::<Json>::new());
+    }
+
+    /// Stops the search at every poll after it has found a violation: in the
+    /// search for an action property that the closing step breaks, and in the
+    /// search for a smaller bound.
+    #[test]
+    fn a_stop_does_not_lose_a_temporal_violation() {
+        use super::{Manager, Query, engine};
+        use dive_symbolic::{Error, Limits, StopReason};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        let source = r"---- MODULE PathControls ----
+EXTENDS Integers
+VARIABLE x
+Init == x = 0
+Next == x' = (x + 1) % 4
+Spec == Init /\ [][Next]_x /\ WF_x(Next)
+Near == [][x' > x - 4]_x
+Up == [][x' > x]_x
+Seven == <>(x = 7)
+TypeOK == x \in 0..3
+====
+";
+        let folder = Folder::new("held-violation");
+        for (properties, bounds, interrupted) in [
+            ("Near Seven", &[3][..], false),
+            ("Near Seven", &[3], true),
+            ("Seven", &[3, 4, 5], false),
+            ("Seven", &[3, 4, 5], true),
+            ("Up Seven", &[3], false),
+            ("Up Seven", &[3], true),
+        ] {
+            folder.write(
+                source,
+                &format!("SPECIFICATION Spec\nINVARIANT TypeOK\nPROPERTIES {properties}\n"),
+            );
+            let mut request = CheckRequest::new(
+                folder.file("PathControls.tla"),
+                folder.file("PathControls.cfg"),
+                Strategy::symbolic_path(bounds.to_vec(), None, PathReceipt::default()),
+            );
+            let progress = engine::Progress::default();
+            request.budget.path_progress = Some(progress.clone());
+            let input = super::export(&request, &request.revisions[0])
+                .expect("input")
+                .input;
+            let query = Query {
+                type_invariant: Some("TypeOK"),
+                bounds,
+                k_induction: None,
+            };
+            let mut stops = 0;
+            for after in 0.. {
+                let polls = Arc::new(AtomicUsize::new(0));
+                let watcher = progress.clone();
+                let limits = Limits::default()
+                    .with_path_progress(progress.clone())
+                    .with_cancel(Arc::new(move || {
+                        watcher.holds() && polls.fetch_add(1, Ordering::Relaxed) >= after
+                    }));
+                let mut manager = Manager::new(&limits).expect("manager");
+                let result = engine::check(&mut manager, &input, &query, &limits, &mut || 0.0);
+                let Err(error) = result else {
+                    assert!(!progress.holds());
+                    break;
+                };
+                assert!(matches!(error, Error::Stopped(_)), "{error:?}");
+                stops += 1;
+                let bug = Error::Bug("a fault".to_owned());
+                assert!(super::held(&request, &bug).is_none());
+                assert!(progress.holds());
+                // After an interrupt the caller's flag stays set.
+                request.budget.cancel = Some(Arc::new(AtomicBool::new(interrupted)));
+                let (stop, reason) = if interrupted {
+                    (StopReason::Canceled, "interrupted")
+                } else {
+                    (StopReason::Budget("time limit".to_owned()), "time limit")
+                };
+                let row = super::held(&request, &Error::Stopped(stop));
+                if properties == "Up Seven" {
+                    // The loop is no counterexample: its last step breaks `Up`.
+                    assert!(row.is_none(), "{row:?}");
+                    continue;
+                }
+                let row = row.expect("the violation");
+                assert_eq!(
+                    row.get("verdict").and_then(Json::as_str),
+                    Some("liveness-violation")
+                );
+                assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+                assert_eq!(
+                    row.get("search_stopped").and_then(Json::as_str),
+                    Some(reason)
+                );
+            }
+            assert!(stops > 0, "{properties}");
+        }
     }
 
     #[test]
