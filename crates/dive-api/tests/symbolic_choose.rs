@@ -133,6 +133,13 @@ impl Folder {
     }
 
     fn confirms_missing_witness(&self, generated: u64, distinct: u64, depth: u64) -> Checked {
+        let reason = "CHOOSE with no element satisfying its predicate";
+        self.confirms_error(reason, [generated, distinct, depth])
+    }
+
+    /// Every strategy reports Core's error, met where `reason` is recorded,
+    /// with Core's counts and a word that replays.
+    fn confirms_error(&self, reason: &str, [generated, distinct, depth]: [u64; 3]) -> Checked {
         let core = self.core()?;
         assert_eq!(core["verdict"], "evaluation-error", "{core}");
         for strategy in [
@@ -159,11 +166,7 @@ impl Folder {
                     assert_eq!(row.get(name), Some(&Json::from(expected)), "{row:?}");
                 }
                 assert_eq!(text(&row, "error_class"), "TLC_NESTED_EXPRESSION");
-                assert!(
-                    text(&row, "reason")
-                        .contains("CHOOSE with no element satisfying its predicate"),
-                    "{row:?}"
-                );
+                assert!(text(&row, "reason").contains(reason), "{row:?}");
                 let word = json(&serde_json::from_slice(&std::fs::read(
                     self.file("word.json"),
                 )?)?);
@@ -419,23 +422,75 @@ fn a_choice_between_names_is_refused_in_the_tlc_profile() -> Checked {
         .refuses("CHOOSE over names in TLC's intern order", true)
 }
 
-/// Members whose order is not ported, and an unbounded binder.
+/// Members whose order is not ported. The set itself is refused before the
+/// choice reads it.
 #[test]
 fn unported_choices_are_refused_by_name() -> Checked {
-    for (name, choice, reason) in [
-        // The set itself is refused before the choice reads it.
+    let module = "---- MODULE Model ----\nVARIABLE x\nTypeOK == x \\in {0, 1}\nInit == x = 0\n\
+         Next == x' = IF (CHOOSE v \\in {1, TRUE} : TRUE) = 0 THEN 0 ELSE 1\n====\n";
+    Folder::new("mixed", module, CFG)?.refuses("incomparable finite values", false)
+}
+
+/// A `CHOOSE`, `\A` or `\E` without a domain stops a strategy only where the
+/// search reads it.
+#[test]
+fn an_unbounded_expression_counts_where_it_is_reached() -> Checked {
+    for (name, step, reason) in [
         (
-            "mixed",
-            r"CHOOSE v \in {1, TRUE} : TRUE",
-            "incomparable finite values",
+            "choose",
+            r"x' = IF x = @ THEN None ELSE (x + 1) % 3",
+            "unbounded CHOOSE",
         ),
-        ("unbounded", r"CHOOSE v : v = 1", "unbounded CHOOSE"),
+        (
+            "guard",
+            r"(x = @ => \E v : v = 1) /\ x' = (x + 1) % 3",
+            "unbounded binder",
+        ),
+        (
+            "arm",
+            r"(x # @ /\ x' = (x + 1) % 3) \/ (x = @ /\ (\A v : v = v) /\ x' = 0)",
+            "unbounded binder",
+        ),
+        (
+            "action",
+            r"IF x = @ THEN \E v : x' = v ELSE x' = (x + 1) % 3",
+            "unbounded binder",
+        ),
     ] {
         let module = format!(
-            "---- MODULE Model ----\nVARIABLE x\nTypeOK == x \\in {{0, 1}}\nInit == x = 0\n\
-             Next == x' = IF ({choice}) = 0 THEN 0 ELSE 1\n====\n"
+            "---- MODULE Model ----\nEXTENDS Naturals\nVARIABLE x\nNone == CHOOSE v : v \\notin Nat\n\
+             TypeOK == x \\in 0..5\nInit == x = 0\nNext == {step}\n====\n"
         );
-        Folder::new(name, &module, CFG)?.refuses(reason, false)?;
+        let unreached = module.replace('@', "5");
+        Folder::new(&format!("unbounded-{name}"), &unreached, CFG)?.agrees_with_core(4)?;
+        let reached = module.replace('@', "2");
+        Folder::new(&format!("unbounded-{name}-reached"), &reached, CFG)?
+            .confirms_error(reason, [3, 3, 3])?;
+    }
+    Ok(())
+}
+
+/// The same in an invariant.
+#[test]
+fn an_unbounded_expression_in_an_invariant_counts_where_it_is_reached() -> Checked {
+    for (at, expected) in [(5, "success"), (2, "evaluation-error")] {
+        let module = format!(
+            "---- MODULE Model ----\nEXTENDS Naturals\nVARIABLE x\nTypeOK == x \\in 0..5\n\
+             Init == x = 0\nNext == x' = (x + 1) % 3\nInv == x = {at} => \\A v : v = x\n====\n"
+        );
+        let folder = Folder::new(
+            &format!("unbounded-invariant-{at}"),
+            &module,
+            &format!("{CFG}INVARIANT Inv\n"),
+        )?;
+        assert_eq!(folder.core()?["verdict"], expected);
+        if at == 5 {
+            folder.agrees_with_core(4)?;
+        } else {
+            let (status, row) = folder.whole(false)?;
+            assert_ne!(status, Status::Success, "{row:?}");
+            assert!(text(&row, "reason").contains("unbounded binder"), "{row:?}");
+        }
     }
     Ok(())
 }

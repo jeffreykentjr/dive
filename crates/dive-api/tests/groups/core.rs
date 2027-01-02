@@ -198,6 +198,8 @@ mod core_trace_ablation;
 mod core_traces;
 #[path = "../core_typed_model_sets.rs"]
 mod core_typed_model_sets;
+#[path = "../core_unbounded.rs"]
+mod core_unbounded;
 #[path = "../core_union_identity.rs"]
 mod core_union_identity;
 #[path = "../core_view_liveness.rs"]

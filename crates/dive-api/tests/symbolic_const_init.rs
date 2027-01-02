@@ -198,11 +198,10 @@ fn a_member_without_initial_states_adds_nothing_to_the_family() {
     );
 }
 
-/// `N = 0` takes an unbounded `CHOOSE`, which no strategy evaluates. TLC
-/// stops there with an evaluation error.
+/// `N = 0` takes a choice among members of two kinds, which no strategy orders.
 const ONE_REFUSED: &str = "ConstInit == N \\in 0..1
 Init == x = 1
-Next == x' = IF N = 0 THEN (CHOOSE v : v \\notin 0..1) ELSE x
+Next == x' = IF N = 0 THEN (CHOOSE v \\in {1, TRUE} : TRUE) ELSE x
 TypeOK == x \\in 0..1";
 
 #[test]
@@ -211,7 +210,10 @@ fn a_refused_member_keeps_the_family_from_succeeding() {
     let (status, row) = check_source("Refused", &body, Mode::Search);
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(row.get("verdict"), Some(&Json::from("unsupported")));
-    assert_eq!(row.get("reason"), Some(&Json::from("unbounded CHOOSE")));
+    assert_eq!(
+        row.get("reason"),
+        Some(&Json::from("incomparable finite values"))
+    );
     assert_eq!(
         row.get("constants").and_then(|c| c.get("N")),
         Some(&Json::from(0_u64))
@@ -221,6 +223,27 @@ fn a_refused_member_keeps_the_family_from_succeeding() {
     let (status, row) = check_source("RefusedAndViolated", &body, Mode::Search);
     assert_eq!(status, Status::Violation, "{row:?}");
     assert_eq!(row.get("shortest"), Some(&Json::from(false)));
+}
+
+/// `N = 0` takes an unbounded `CHOOSE`, where TLC stops with an evaluation
+/// error. `N = 1` never reads it.
+#[test]
+fn a_member_that_reads_an_unbounded_choice_gives_its_error() {
+    let choice = "(CHOOSE v : v \\notin 0..1)";
+    let body = ONE_REFUSED.replace("(CHOOSE v \\in {1, TRUE} : TRUE)", choice);
+    assert!(body.contains(choice));
+    let (status, row) = check_source("Unbounded", &format!("{body}\nInv == TRUE"), Mode::Search);
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(row.get("verdict"), Some(&Json::from("evaluation-error")));
+    assert_eq!(row.get("tlc_exit_status"), Some(&Json::from(75_u64)));
+    assert_eq!(row.get("reason"), Some(&Json::from("unbounded CHOOSE")));
+    assert_eq!(
+        row.get("constants").and_then(|c| c.get("N")),
+        Some(&Json::from(0_u64))
+    );
+    let body = body.replace("0..1\nInit", "1..1\nInit");
+    let (status, row) = check_source("Bounded", &format!("{body}\nInv == TRUE"), Mode::Search);
+    assert_eq!(status, Status::Success, "{row:?}");
 }
 
 /// With `N = 3` the unreachable state 2 steps to a state that breaks `Inv`.

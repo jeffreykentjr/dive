@@ -44,6 +44,7 @@ fn report(tlc: bool, capture: Option<bool>) -> CheckReport {
         view_liveness: None,
         replay: None,
         temporal_error_position: None,
+        temporal_error_hint: None,
     }
 }
 

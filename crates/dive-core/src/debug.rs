@@ -256,7 +256,8 @@ pub(crate) fn reachable(plan: &crate::plan::Plan) -> Vec<Instruction> {
                         | Node::Slot(_)
                         | Node::Late { .. }
                         | Node::Var(_)
-                        | Node::Primed(_) => {}
+                        | Node::Primed(_)
+                        | Node::Unbounded { .. } => {}
                         Node::Not(a)
                         | Node::Neg(a)
                         | Node::Powerset(a)

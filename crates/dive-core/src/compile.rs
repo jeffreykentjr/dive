@@ -532,6 +532,7 @@ fn push_operands(n: &Node, out: &mut Vec<P>) {
         | Node::Late { .. }
         | Node::Var(_)
         | Node::Primed(_)
+        | Node::Unbounded { .. }
         | Node::Enabled { .. }
         | Node::Composition { .. } => {}
         Node::Lazy { body, .. }
@@ -1845,7 +1846,7 @@ impl Compiler<'_> {
                 }
             };
         match n {
-            Node::Const(_) => {}
+            Node::Const(_) | Node::Unbounded { .. } => {}
             Node::Slot(s) => i.free.push(*s),
             // The operand reads what its caller gave it.
             Node::Late { slot, .. } => {
@@ -3551,6 +3552,7 @@ impl Compiler<'_> {
                 | Node::Late { .. }
                 | Node::Var(_)
                 | Node::Primed(_)
+                | Node::Unbounded { .. }
                 | Node::Memo { .. }
         );
         #[allow(clippy::cast_possible_truncation, reason = "bounded by MAX_NODES")]
@@ -5431,15 +5433,19 @@ impl Compiler<'_> {
                 {
                     return self.prefix_function(equation, env, mode);
                 }
-                let (mut binds, saved) = self.binds(bounds, env, mode)?;
-                let b = self.p(*body, env, mode);
-                self.unbind_bounds(saved);
-                let b = b?;
                 let kind = match kind {
                     QuantKind::Exists => Quant::Exists,
                     QuantKind::Forall => Quant::Forall,
                     QuantKind::Choose => Quant::Choose,
                 };
+                if bounds.iter().any(|bound| bound.domain.is_none()) {
+                    let hint = self.ir.unbounded_hint(self.envs[env].def).map(Into::into);
+                    return self.push(Node::Unbounded { kind, hint });
+                }
+                let (mut binds, saved) = self.binds(bounds, env, mode)?;
+                let b = self.p(*body, env, mode);
+                self.unbind_bounds(saved);
+                let b = b?;
                 if matches!(kind, Quant::Exists) {
                     self.eligible_subset(&mut binds, b)?;
                 }

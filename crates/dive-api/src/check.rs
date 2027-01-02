@@ -382,6 +382,8 @@ pub struct CheckReport {
     replay: Option<replay::Replay>,
     /// Where the expression is whose error ended temporal checking.
     temporal_error_position: Option<String>,
+    /// The definition of that expression, when it has no domain.
+    temporal_error_hint: Option<String>,
 }
 
 /// Names the first coordinator option that distributed safety does not admit,
@@ -829,6 +831,7 @@ fn check_file_on_stack(
         view_liveness: None,
         replay: None,
         temporal_error_position: None,
+        temporal_error_hint: None,
     };
     // TLC's Spec constructor parses ModelConfig before creating SpecProcessor
     // (tlaplus 94d0c50). Keep the file API's existing module-first order.
@@ -1051,6 +1054,9 @@ fn check_file_on_stack(
                     2132 | 2179 | 2178
                 )
         )
+        // The ordered replay starts from a step. An error on an initial state
+        // has none, and ordinary validation decides it below.
+        && result.counterexample.as_ref().is_some_and(|word| word.states.len() > 1)
     {
         let site = match site {
             dive_runtime::ErrorSite::Constraint => Some(dive_trace::CandidateErrorSite::Constraint),
@@ -1084,6 +1090,7 @@ fn check_file_on_stack(
                     2132 | 2179 | 2178
                 )
         )
+        && result.counterexample.is_some()
     {
         report.view_error_endpoint =
             dive_trace::ViewSourceEndpoint::from_error(&ir, cause, *reported, *code);
@@ -1209,8 +1216,11 @@ fn check_file_on_stack(
     match &mut report.phase {
         Phase::Checked(result) => dive_runtime::locate_error(result, &ir),
         Phase::TemporalError(failure) => {
+            let error = temporal_evaluation(failure);
             report.temporal_error_position =
-                temporal_evaluation(failure).and_then(|error| dive_runtime::position(error, &ir));
+                error.and_then(|error| dive_runtime::position(error, &ir));
+            report.temporal_error_hint =
+                error.and_then(|error| dive_runtime::unbounded_hint(error, &ir));
         }
         _ => {}
     }
@@ -2373,6 +2383,13 @@ impl CheckReport {
                         "The finite behavior and first ordered temporal demand error were independently reconstructed and validated on a fresh source-bound runtime. No BFS counters, lasso or violated-property claim is certified by endpoint validation."
                     ]);
                 }
+                if let Some(hint) = &self.temporal_error_hint {
+                    if let Some(notes) = doc["notes"].as_array_mut() {
+                        notes.push(json!(hint));
+                    } else {
+                        doc["notes"] = json!([hint]);
+                    }
+                }
             }
             Phase::Checked(r) => {
                 if let Some(storage) = &r.seen {
@@ -2765,6 +2782,9 @@ impl CheckReport {
                     && !headline.contains(position)
                 {
                     let _ = writeln!(out, "The error occurred at {position}.");
+                }
+                if let Some(hint) = &self.temporal_error_hint {
+                    let _ = writeln!(out, "{hint}");
                 }
                 let _ = writeln!(out, "Execution stage: {}", e.stage().name());
                 if let Some(explanation) = crate::diagnostics::explain(e.error().code()) {

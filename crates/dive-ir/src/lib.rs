@@ -60,6 +60,7 @@ pub mod specialize;
 pub mod std_op;
 pub mod subscript;
 pub mod tables;
+mod unbounded;
 pub mod validate;
 
 pub use dive_sema::hashtable;

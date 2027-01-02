@@ -23,8 +23,8 @@ The equality fixes the domain and induction over its ascending order
 fixes each defined entry.
 
 Core and independent trace evaluation use the same shape admission and
-construct the value independently. The TLC comparison profile keeps its
-unbounded CHOOSE refusal. See [D-046](../tlc-differences.md#d-046-finite-function-equations-with-strict-predecessors).
+construct the value independently. The TLC comparison profile reports
+TLC's unbounded CHOOSE error. See [D-046](../tlc-differences.md#d-046-finite-function-equations-with-strict-predecessors).
 
 ## Consequences
 

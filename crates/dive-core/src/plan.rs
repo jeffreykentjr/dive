@@ -378,6 +378,14 @@ pub enum Node {
     /// definition. There is no successor to read: TLC reports an error when
     /// the evaluation gets to that variable.
     StateOnly(P),
+    /// A `CHOOSE`, `\A` or `\E` without a domain. TLC has no value for it, so
+    /// evaluating it always raises TLC's error. It is never folded.
+    Unbounded {
+        /// Which of the three it is.
+        kind: Quant,
+        /// The definition it stands in, for the report.
+        hint: Option<std::sync::Arc<str>>,
+    },
     /// `a \in S` (or `a \notin S` with `neg`) with `S` a set TLC keeps
     /// lazy: a filter or a binary set operation, possibly behind thunks.
     /// Membership is decided on the structure, as TLC's `SetPredValue`,

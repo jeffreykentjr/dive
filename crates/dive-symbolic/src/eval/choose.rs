@@ -150,10 +150,10 @@ pub fn choose(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    require(
-        bounds.iter().all(|bound| bound.domain.is_some()),
-        "unbounded CHOOSE",
-    )?;
+    if bounds.iter().any(|bound| bound.domain.is_none()) {
+        unbounded(cx, "unbounded CHOOSE")?;
+        return Ok(Atom(OrderedMap::new()).into());
+    }
     let binder = Binder {
         bounds,
         multiple: false,
@@ -215,7 +215,29 @@ pub fn choose(
         }
         taken = cx.manager.or(&taken, &satisfied)?;
     }
-    let mut none = cx.manager.not(&taken)?;
+    let none = cx.manager.not(&taken)?;
+    without_value(cx, none, NO_WITNESS)?;
+    // In a dead context nothing may be chosen. That leaves no value rather
+    // than the empty set, which an integer or tuple operator would refuse.
+    if result.is_empty() && !of_sets {
+        return Ok(Atom(result).into());
+    }
+    crate::eval::families::sets::set_operand(cx, Atom(result).into())
+}
+
+/// A `CHOOSE`, `\A` or `\E` without a domain: TLC has no value for it in any
+/// state, so it is refused as `reason` wherever a search reads it.
+///
+/// # Errors
+///
+/// The refusal `reason`; a stop.
+pub(crate) fn unbounded(cx: &mut Cx<'_>, reason: &str) -> Result<(), Error> {
+    let everywhere = cx.manager.constant(true);
+    without_value(cx, everywhere, reason)
+}
+
+/// Refuses `reason` where an expression has no value, in the states `none`.
+fn without_value(cx: &mut Cx<'_>, mut none: Bdd, reason: &str) -> Result<(), Error> {
     if let Some(path) = cx.model.choose_guard.clone() {
         none = cx.manager.and(&none, &path)?;
     }
@@ -225,11 +247,5 @@ pub fn choose(
     }
     // Under the evaluation context too, as every partial operator: a
     // choice in a `LET` definition that can fail is read at each use.
-    crate::ops::partial(cx, &none, NO_WITNESS)?;
-    // In a dead context nothing may be chosen. That leaves no value rather
-    // than the empty set, which an integer or tuple operator would refuse.
-    if result.is_empty() && !of_sets {
-        return Ok(Atom(result).into());
-    }
-    crate::eval::families::sets::set_operand(cx, Atom(result).into())
+    crate::ops::partial(cx, &none, reason)
 }
