@@ -53,6 +53,8 @@ state already reached, one that leaves the `CONSTRAINT` and one an
 "action-property-violation"`, exit 13, with a validated trace that ends on the
 violating step. `PROPERTY []P` for a state predicate `P` is checked as an
 invariant. The other strategies refuse action properties, and `auto` runs Core.
+A state predicate alone, `PROPERTY P`, is checked on the initial states only, as
+in TLC, which the check says in a warning.
 
 A specification used as a property, `PROPERTY Abs!Spec` of an `INSTANCE` or a
 formula `Init /\ [][A]_v`, is checked the same way: its initial predicate on

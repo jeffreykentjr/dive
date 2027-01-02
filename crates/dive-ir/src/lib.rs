@@ -574,6 +574,38 @@ impl Ir {
         Some((out, id))
     }
 
+    /// A copy of this IR with one more expression: the quantifier or `LET`
+    /// `binder` with `body` for its own. `None` when `binder` is neither or an
+    /// expression is not of this IR.
+    ///
+    /// A consumer that takes `\A k \in S : P /\ Q` apart, as TLC does for a
+    /// property, gives each part its bound variables this way. The caller
+    /// knows that `binder` binds them where it finds `body`.
+    #[must_use]
+    pub fn with_binder(&self, binder: ExprId, body: ExprId) -> Option<(Self, ExprId)> {
+        let node = self.exprs.get(binder.index())?;
+        self.exprs.get(body.index())?;
+        let mut expr = node.expr.clone();
+        match &mut expr {
+            Expr::Quant { body: own, .. } | Expr::Let { body: own, .. } => *own = body,
+            _ => return None,
+        }
+        let mut out = self.clone();
+        let id = ExprId::from_index(out.exprs.len());
+        out.exprs.push(Node {
+            expr,
+            origin: node.origin,
+            level: node.level,
+            effects: node.effects,
+        });
+        if let Some(&sema) = self.sema_nodes.get(binder.index()) {
+            out.sema_nodes.push(sema);
+        }
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        Some((out, id))
+    }
+
     /// A copy of this IR with one more expression, the conjunction of
     /// `e = e` for each `e` of `items`. It holds in every state where they
     /// all have values and fails to evaluate where one does not. `None` when

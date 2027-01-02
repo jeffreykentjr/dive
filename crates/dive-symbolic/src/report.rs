@@ -308,8 +308,12 @@ impl Row {
     /// no path, the trace itself. Only `dive-api` calls this, after the
     /// replay. A strategy that writes these keys elsewhere than at the end
     /// reserves them; [`Options::trace_file`](crate::Options::trace_file)
-    /// tells it which of the two the caller will assign.
+    /// tells it which of the two the caller will assign. The row's `ending`
+    /// becomes the trace's: the replay can name another part of a property.
     pub fn validated(&mut self, trace_file: Option<&str>, trace: Json) -> &mut Self {
+        if let (Some(_), Some(ending)) = (self.get("ending"), trace.get("ending")) {
+            self.insert("ending", ending.clone());
+        }
         self.insert("trace_validated", true);
         match trace_file {
             Some(path) => self.insert("trace_file", path),

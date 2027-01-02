@@ -1674,3 +1674,11 @@ id = "symbolic-function-sets"
 path = "conformance/corpus/symbolic-function-sets"
 license = "MIT"
 layout = "examples-manifest"
+
+# State predicates named under `PROPERTY`, which only the initial states have
+# to satisfy.
+[[corpus]]
+id = "symbolic-state-property"
+path = "conformance/corpus/symbolic-state-property"
+license = "MIT"
+layout = "examples-manifest"

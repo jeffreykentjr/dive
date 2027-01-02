@@ -111,6 +111,7 @@ pub mod finite;
 mod fold;
 mod guidance;
 mod human;
+mod initial;
 mod keyfile;
 mod obligations;
 mod request;
@@ -417,6 +418,7 @@ struct Refined {
 /// instances around it.
 fn refined(m: &dive_model::Model, specification: Option<&str>) -> Result<Refined, ExportError> {
     let mut ir = (*m.ir).clone();
+    let implied_inits = initial::parts(m, &mut ir, &m.implied_inits)?;
     let mut around = |pred: &mut dive_model::Pred, what: &str| {
         let named = m.evaluator.scope_instances(&pred.scope);
         let inside = pred.scope.has_substitutions();
@@ -459,7 +461,7 @@ fn refined(m: &dive_model::Model, specification: Option<&str>) -> Result<Refined
     };
     // `[]P` of a property is one of them.
     let invariants = wrap(&m.invariants)?;
-    let inits = wrap(&m.implied_inits)?;
+    let inits = wrap(&implied_inits)?;
     let actions = wrap(&m.implied_actions)?;
     let mixed = temporal::mixed(m, specification, &mut ir)?;
     Ok(Refined {
@@ -1503,15 +1505,17 @@ fn check_output(m: &dive_model::Model, applies: Applies) -> Result<(), ExportErr
 
 /// Whether `message` is a warning after which TLC checks the model as it
 /// would without it: of an invariant that is the constant TRUE, of a
-/// `SYMMETRY` set too small to permute, or of a variable that the subscript of `[][Next]_v` leaves out or may leave out,
-/// since TLC takes its steps from `Next` alone. Anything else the binder
-/// prints is refused.
+/// `PROPERTY` that is a state predicate, which only the initial states have
+/// to satisfy, of a `SYMMETRY` set too small to permute, or of a variable that
+/// the subscript of `[][Next]_v` leaves out or may leave out, since TLC takes
+/// its steps from `Next` alone. Anything else the binder prints is refused.
 fn is_startup_warning(message: &dive_model::Message) -> bool {
     is_subscript_warning(message)
         || matches!(
             message,
             dive_model::Message::Warning {
                 code: dive_model::Ec::TlcInvariantConstantLevel
+                    | dive_model::Ec::TlcLiveFormulaStateLevel
                     | dive_model::Ec::TlcSymmetrySetTooSmall,
                 ..
             }
@@ -1536,6 +1540,7 @@ fn is_subscript_warning(message: &dive_model::Message) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Startup {
     /// TLC's warnings for invariants that are the constant TRUE, for
+    /// properties that are state predicates, for
     /// `SYMMETRY` sets too small to permute and for variables the subscript of `[][Next]_v` leaves out.
     Warnings(Vec<String>),
     /// A configured name is undefined or has an invalid constant value.

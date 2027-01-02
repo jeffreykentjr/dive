@@ -351,8 +351,11 @@ pub(super) fn replay_report(
     if let Some(candidate) = generated {
         // Use the same split predicates and labels as Core. The word may
         // admit more than one decomposition. Prefer declaration order.
-        crate::trace::on_big_stack(|| label_steps(&model, &mut document, candidate))
-            .map_err(|e| e.to_string())?;
+        crate::trace::on_big_stack(|| {
+            name_initial(&model, &mut document, candidate);
+            label_steps(&model, &mut document, candidate);
+        })
+        .map_err(|e| e.to_string())?;
     }
     let report = model
         .try_validate(&document)
@@ -367,6 +370,60 @@ pub(super) fn accepted(report: &Report) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("{}\n", report_json(report)))
+    }
+}
+
+/// Names the part of a property that an initial state breaks first in TLC's
+/// order. Of `\A k \in S : P /\ Q` TLC checks `P` and `Q` for one `k` after the
+/// other, and a search reads `P` for all of them before `Q`. Only a part of the
+/// same definition takes the name, and only where the part that the search
+/// named is false too: the validator rejects every other claim.
+fn name_initial(spec: &SpecModel, doc: &mut TraceDoc, candidate: &mut Json) {
+    use dive_eval::St;
+    use dive_value::Value::Bool;
+
+    let model = spec.model();
+    let Some(dive_trace::Ending::Property(name)) = &doc.ending else {
+        return;
+    };
+    if doc.states.len() != 1 || model.implied_inits.len() < 2 {
+        return;
+    }
+    let Ok(trace) = dive_trace::Trace::decode(model, doc) else {
+        return;
+    };
+    let Some(state) = trace.states.first() else {
+        return;
+    };
+    if state.iter().any(Option::is_none) {
+        return;
+    }
+    let state = St::state(state.clone());
+    let breaks =
+        |part: &dive_model::Named| matches!(model.eval(&part.pred, &state), Ok(Bool(false)));
+    let Some(claimed) = model
+        .implied_inits
+        .iter()
+        .find(|part| part.name == *name && breaks(part))
+    else {
+        return;
+    };
+    let Some(first) = model
+        .implied_inits
+        .iter()
+        .find(|part| !matches!(model.eval(&part.pred, &state), Ok(Bool(true))))
+    else {
+        return;
+    };
+    if first.name == *name || first.pred.scope.def() != claimed.pred.scope.def() || !breaks(first) {
+        return;
+    }
+    let first = first.name.clone();
+    if let Json::Object(members) = candidate
+        && let Some(Json::Object(ending)) = members.get_mut(&"ending".to_owned())
+    {
+        ending.insert("name".to_owned(), Json::from(first.as_str()));
+        doc.ending = Some(dive_trace::Ending::Property(first));
     }
 }
 
