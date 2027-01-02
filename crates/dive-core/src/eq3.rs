@@ -29,6 +29,8 @@
 //!   memberships (foundation); the chain does not enter functions;
 //! - every other pair of kinds is a silly atom.
 
+use std::collections::HashMap;
+
 use crate::Error;
 use crate::compare::{Class, class, mv_comparable, mv_error};
 use crate::handle::{Handle, Tag};
@@ -210,6 +212,9 @@ pub(crate) struct Kernel<'h> {
     /// Whether a typed model value outside its type is an atom, not TLC's
     /// error ([`Self::within`]).
     typed_atoms: bool,
+    /// Whether two parts are equal where that is certain: two values built
+    /// from shared parts have 2^n paths to a pair of them.
+    known: HashMap<(Handle, Handle), bool>,
 }
 
 /// Whether every point of a dense integer domain has an inline handle.
@@ -334,6 +339,7 @@ impl<'h> Kernel<'h> {
             steps: 0,
             unmet: Vec::new(),
             typed_atoms: false,
+            known: HashMap::new(),
         }
     }
 
@@ -346,6 +352,7 @@ impl<'h> Kernel<'h> {
             steps: 0,
             unmet: Vec::new(),
             typed_atoms: false,
+            known: HashMap::new(),
         }
     }
 
@@ -356,6 +363,7 @@ impl<'h> Kernel<'h> {
     pub(crate) fn within(heap: &'h Heap) -> Self {
         Self {
             typed_atoms: true,
+            known: HashMap::new(),
             ..Self::new(heap)
         }
     }
@@ -497,7 +505,21 @@ impl<'h> Kernel<'h> {
     /// TLC's error for a typed model value outside its type, an unsupported
     /// symbolic operand, the step bound, or a stop.
     pub(crate) fn eq(&mut self, a: Handle, b: Handle) -> Result<Form, Error> {
+        // The pairs of a small query are not kept.
+        const SMALL: usize = 1 << 12;
         self.step()?;
+        let keeps = self.steps > SMALL && a.is_compound() && b.is_compound();
+        if keeps && let Some(&same) = self.known.get(&(a, b)) {
+            return Ok(Form::of(same));
+        }
+        let form = self.eq_parts(a, b)?;
+        if keeps && let Some(same) = form.constant() {
+            self.known.insert((a, b), same);
+        }
+        Ok(form)
+    }
+
+    fn eq_parts(&mut self, a: Handle, b: Handle) -> Result<Form, Error> {
         let heap = self.heap;
         if heap.eq(a, b) {
             return Ok(Form::T);

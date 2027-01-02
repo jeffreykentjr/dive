@@ -40,6 +40,17 @@ struct Inner {
     ranks: Arc<[u32]>,
 }
 
+impl Inner {
+    /// The id of `text`. One longer than every text is not looked for, which
+    /// would read all of it.
+    fn id(&self, text: &str) -> Option<u32> {
+        if text.len() > self.longest_bytes {
+            return None;
+        }
+        self.ids.get(text).copied()
+    }
+}
+
 /// Up to this many strings, [`Strings::ranks`] ranks every new string at
 /// once; past it, only once the unranked ids reach an eighth of the ranked
 /// ones, so ranking a table that grows one string at a time costs a
@@ -156,17 +167,16 @@ impl Strings {
     /// More than `u32::MAX` strings; a new string after [`Strings::seal`]
     /// (unsupported).
     pub fn intern(&self, text: &str) -> Result<u32, crate::Error> {
-        if let Some(&id) = self
+        if let Some(id) = self
             .inner
             .read()
             .unwrap_or_else(PoisonError::into_inner)
-            .ids
-            .get(text)
+            .id(text)
         {
             return Ok(id);
         }
         let mut inner = self.inner.write().unwrap_or_else(PoisonError::into_inner);
-        if let Some(&id) = inner.ids.get(text) {
+        if let Some(id) = inner.id(text) {
             return Ok(id);
         }
         if self.sealed.load(AtomicOrdering::Acquire) {

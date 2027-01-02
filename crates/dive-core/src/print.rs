@@ -74,6 +74,30 @@ pub fn to_value(
     ctx: Ctx,
     conv: Conversion,
 ) -> Result<Value, String> {
+    value_of(heap, names, h, ctx, conv, &mut Shared::default())
+}
+
+/// The values of the handles one conversion met. A value built from shared
+/// parts has far more paths than parts, so a conversion past its first
+/// [`Shared::PLAIN`] values converts each part once and shares it too.
+#[derive(Default)]
+struct Shared {
+    entered: usize,
+    values: std::collections::HashMap<Handle, Value>,
+}
+
+impl Shared {
+    const PLAIN: usize = 64;
+}
+
+fn value_of(
+    heap: &mut Heap,
+    names: &Interner,
+    h: Handle,
+    ctx: Ctx,
+    conv: Conversion,
+    shared: &mut Shared,
+) -> Result<Value, String> {
     if let Some(b) = h.as_bool() {
         return Ok(Value::Bool(b));
     }
@@ -102,6 +126,26 @@ pub fn to_value(
     if heap.view(h).is_lazy() {
         return Err("printing a function or set the core keeps lazy (M1 core)".into());
     }
+    shared.entered += 1;
+    if shared.entered <= Shared::PLAIN {
+        return compound_value(heap, names, h, ctx, conv, shared);
+    }
+    if let Some(value) = shared.values.get(&h) {
+        return Ok(value.clone());
+    }
+    let value = compound_value(heap, names, h, ctx, conv, shared)?;
+    shared.values.insert(h, value.clone());
+    Ok(value)
+}
+
+fn compound_value(
+    heap: &mut Heap,
+    names: &Interner,
+    h: Handle,
+    ctx: Ctx,
+    conv: Conversion,
+    shared: &mut Shared,
+) -> Result<Value, String> {
     let kind = heap.view(h).kind;
     if conv == Conversion::Graph && kind.is_symbolic() {
         return Err(format!(
@@ -125,11 +169,11 @@ pub fn to_value(
                 | Kind::Product
         );
     if keep || !heap.is_finite(h) {
-        return symbolic_value(heap, names, h, ctx, conv);
+        return symbolic_value(heap, names, h, ctx, conv, shared);
     }
     if kind.is_symbolic() {
         let m = heap.materialize(h).map_err(|e| e.message().to_owned())?;
-        return to_value(heap, names, m, ctx, conv);
+        return value_of(heap, names, m, ctx, conv, shared);
     }
     if conv == Conversion::Print
         && let Some(why) = ambiguous(heap, h)
@@ -142,14 +186,14 @@ pub fn to_value(
         Kind::Set | Kind::SetEnum => {
             let mut elems = Vec::with_capacity(vals.len());
             for e in vals {
-                elems.push(to_value(heap, names, e, ctx, conv)?);
+                elems.push(value_of(heap, names, e, ctx, conv, shared)?);
             }
             Value::set_canonical(elems, ctx).map_err(|error| error.to_string())
         }
         Kind::IntFcn => {
             let mut elems = Vec::with_capacity(vals.len());
             for e in vals {
-                elems.push(to_value(heap, names, e, ctx, conv)?);
+                elems.push(value_of(heap, names, e, ctx, conv, shared)?);
             }
             if lo == 1 {
                 return Ok(
@@ -171,8 +215,8 @@ pub fn to_value(
             let mut pairs = Vec::with_capacity(keys.len());
             for (k, x) in keys.into_iter().zip(vals) {
                 pairs.push((
-                    to_value(heap, names, k, ctx, conv)?,
-                    to_value(heap, names, x, ctx, conv)?,
+                    value_of(heap, names, k, ctx, conv, shared)?,
+                    value_of(heap, names, x, ctx, conv, shared)?,
                 ));
             }
             function_value(pairs, ctx, conv, view_flags)
@@ -411,6 +455,7 @@ fn symbolic_value(
     h: Handle,
     ctx: Ctx,
     conv: Conversion,
+    shared: &mut Shared,
 ) -> Result<Value, String> {
     let v = heap.view(h);
     let (kind, lo, data) = (v.kind, v.lo, v.data.to_vec());
@@ -441,7 +486,7 @@ fn symbolic_value(
     };
     for (i, &d) in data.iter().enumerate() {
         // A record set's field names are strings, which convert as they are.
-        parts.push(to_value(heap, names, d, ctx, conv).map_err(|e| {
+        parts.push(value_of(heap, names, d, ctx, conv, shared).map_err(|e| {
             if i < n {
                 format!("a record set's field name: {e}")
             } else {
@@ -524,8 +569,14 @@ fn print_with(
             None => Error::unsupported(why),
         }
     })?;
-    f(&v, p.ctx)
-        .map_err(|e| Error::unsupported(format!("an error while printing a value (M1 core): {e}")))
+    heap.stop_unit(|| {
+        f(&v, p.ctx).map_err(|e| {
+            if e.is_memory_cap() {
+                return Error::no_room();
+            }
+            Error::unsupported(format!("an error while printing a value (M1 core): {e}"))
+        })
+    })
 }
 
 #[cfg(test)]

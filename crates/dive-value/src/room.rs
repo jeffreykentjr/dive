@@ -218,13 +218,89 @@ fn grow(built: u64, out: &mut Vec<Value>) -> bool {
     })
 }
 
-/// Checks that the memory limit leaves `bytes` for storage of a set, when
-/// they are enough to matter.
-pub(crate) fn require_bytes(bytes: u64) -> Result<()> {
+/// Checks that the memory limit leaves `bytes` for storage of a set or a
+/// sequence, when they are enough to matter.
+///
+/// # Errors
+/// [`MEMORY_CAP`].
+///
+/// ```
+/// assert!(dive_value::sequence_room(1 << 20).is_ok());
+/// ```
+pub fn sequence_room(bytes: u64) -> Result<()> {
     if bytes >= LARGE_ALLOCATION as u64 && memory_allows(bytes) == Some(false) {
         return Err(out_of_room());
     }
     Ok(())
+}
+
+/// The most bytes of a text. A string of TLC's has at most this many
+/// characters.
+pub const MAX_TEXT_BYTES: usize = (1 << 31) - 1;
+
+pub(crate) fn long_text() -> ValueError {
+    ValueError::new(
+        ErrorKind::DiveLimit,
+        "a string of more than 2^31 - 1 bytes".to_owned(),
+    )
+}
+
+/// Checks that a text of `bytes` may be built and kept: what joins it and what
+/// stores it each hold a copy.
+///
+/// # Errors
+/// [`MEMORY_CAP`] when the memory limit does not leave that, or, without one,
+/// when it is more than a set may take; another refusal for a text longer than
+/// any of TLC's ([`MAX_TEXT_BYTES`]).
+///
+/// ```
+/// assert!(dive_value::text_room(1 << 20).is_ok());
+/// assert!(dive_value::text_room(1 << 40).is_err());
+/// ```
+pub fn text_room(bytes: u64) -> Result<()> {
+    if bytes < LARGE_ALLOCATION as u64 {
+        return Ok(());
+    }
+    if bytes > MAX_TEXT_BYTES as u64 {
+        return Err(long_text());
+    }
+    let needed = bytes.saturating_mul(2);
+    if memory_allows(needed).unwrap_or(needed <= MAX_SET_BYTES) {
+        Ok(())
+    } else {
+        Err(out_of_room())
+    }
+}
+
+/// Checks that `value` may be written out, with about `each` bytes for each
+/// part. A value built from shared parts, as `<<v, v>>` of such a tuple is, is
+/// written as 2^n parts, but the parts are counted in one pass over the value.
+///
+/// # Errors
+/// As [`text_room`] for the memory, and for a value nested too deeply.
+///
+/// ```
+/// use dive_value::{Value, written_room};
+/// let mut v = Value::Int(1);
+/// for _ in 0..10 {
+///     v = Value::tuple(vec![v.clone(), v]);
+/// }
+/// assert!(written_room(&v, 16).is_ok());
+/// for _ in 0..50 {
+///     v = Value::tuple(vec![v.clone(), v]);
+/// }
+/// assert!(written_room(&v, 16).is_err());
+/// ```
+pub fn written_room(value: &Value, each: u64) -> Result<()> {
+    let parts = crate::walk::parts(value)?;
+    let bytes = u64::try_from(parts)
+        .unwrap_or(u64::MAX)
+        .saturating_mul(each);
+    if bytes < STEP || memory_allows(bytes).unwrap_or(bytes <= MAX_SET_BYTES) {
+        Ok(())
+    } else {
+        Err(out_of_room())
+    }
 }
 
 pub(crate) fn out_of_room() -> ValueError {

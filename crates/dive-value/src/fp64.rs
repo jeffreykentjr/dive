@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use crate::atom::{Atom, mix64};
 use crate::ctx::{Ctx, IntMode, ValueOrder};
 use crate::error::{ErrorKind, Result, ValueError};
-use crate::print::{ppr, to_tlc_string_lenient};
+use crate::print::describe;
 use crate::stream::{Elems, elems_in, slice_stream, stream};
 use crate::value::{FcnRepr, SetRepr, Value};
 
@@ -595,7 +595,7 @@ pub(crate) fn not_fingerprintable(v: &Value, ctx: Ctx) -> ValueError {
         ErrorKind::NotFingerprintable,
         format!(
             "TLC has found a state in which the value of a variable contains {}",
-            ppr(&to_tlc_string_lenient(v, ctx))
+            describe(v, ctx)
         ),
     )
 }

@@ -358,6 +358,7 @@ Within == {i + 1 : i \in 1..100000} \subseteq 1..200000
     let polls = |name: &str| {
         let (ev, control) = (fresh(), Control::new(false));
         let scope = ev.host_control(Some(control.clone())).expect("owner");
+        ev.restart_work_count();
         let value = run(&ev, name);
         drop(scope);
         (value, control.calls.load(Ordering::Relaxed))
@@ -407,6 +408,7 @@ Within == {i + 1 : i \in 1..100000} \subseteq 1..200000
             let ev = fresh();
             let control = Arc::new(StopAt(AtomicUsize::new(at)));
             let _scope = ev.host_control(Some(control)).expect("owner");
+            ev.restart_work_count();
             let error = run(&ev, name).map_or_else(
                 |error| error,
                 |value| panic!("{name}, {at} of {polls}: {value:?}"),

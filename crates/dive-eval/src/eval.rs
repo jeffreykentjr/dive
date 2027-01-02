@@ -83,8 +83,7 @@ fn admit_bulk_set(set: &Set, ctx: dive_value::Ctx) -> Result<()> {
             ..ctx
         };
         let value = Value::Set(set.clone());
-        let printed =
-            dive_value::print::ppr(&dive_value::print::to_tlc_string_lenient(&value, ctx));
+        let printed = dive_value::print::describe(&value, ctx);
         return Err(dive_value::ValueError::new(
             dive_value::ErrorKind::TooLarge,
             format!(
@@ -2847,11 +2846,12 @@ impl Core {
             {
                 // Only members of the domain are tried; a hint that cannot
                 // be compared with it is not one.
-                let members: Vec<Value> = hints
-                    .iter()
-                    .filter(|hint| self.member(hint, &set).unwrap_or(false))
-                    .cloned()
-                    .collect();
+                let mut members = Vec::new();
+                for hint in hints {
+                    if crate::core::unless_stopped(self.member(hint, &set))?.unwrap_or(false) {
+                        members.push(hint.clone());
+                    }
+                }
                 hinted.get_or_insert_with(|| self.non_enumerable_bound(&set, dom));
                 let column = ContextColumn::Stored {
                     values: members.into(),

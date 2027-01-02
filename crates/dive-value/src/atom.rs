@@ -7,7 +7,7 @@
 //! order of strings, model values and record fields.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -279,17 +279,16 @@ struct AtomInner {
 
 impl Atom {
     fn new(text: &str, tok: u32) -> Self {
-        let units: Vec<u16> = text.encode_utf16().collect();
-        let mv_type = if units.len() > 2 && units[1] == u16::from(b'_') {
-            units[0]
-        } else {
-            0
+        let mut units = text.encode_utf16();
+        let mv_type = match (units.next(), units.next(), units.next()) {
+            (Some(first), Some(second), Some(_)) if second == u16::from(b'_') => first,
+            _ => 0,
         };
         Self(Arc::new(AtomInner {
             text: text.into(),
             tok,
             hash: text_hash(text),
-            utf16_len: u32::try_from(units.len()).unwrap_or(u32::MAX),
+            utf16_len: u32::try_from(text.encode_utf16().count()).unwrap_or(u32::MAX),
             mv_type,
         }))
     }
@@ -407,9 +406,45 @@ pub struct Interner {
 
 #[derive(Default)]
 struct Table {
-    by_text: HashMap<Box<str>, Atom>,
+    by_text: HashSet<ByText>,
     /// `by_tok[t]` is the atom with token `t`.
     by_tok: Vec<Atom>,
+    /// The bytes of the longest text.
+    longest: usize,
+}
+
+impl Table {
+    /// The atom for `text`. One longer than every text is not looked for,
+    /// which would read all of it.
+    fn get(&self, text: &str) -> Option<&Atom> {
+        if text.len() > self.longest {
+            return None;
+        }
+        self.by_text.get(text).map(|atom| &atom.0)
+    }
+}
+
+/// An atom that is found by its text.
+struct ByText(Atom);
+
+impl std::borrow::Borrow<str> for ByText {
+    fn borrow(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+impl PartialEq for ByText {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.as_str() == other.0.as_str()
+    }
+}
+
+impl Eq for ByText {}
+
+impl std::hash::Hash for ByText {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.as_str().hash(state);
+    }
 }
 
 impl Interner {
@@ -422,12 +457,13 @@ impl Interner {
     /// Returns the atom for `text`, interning it with the next token if it is new.
     pub fn intern(&self, text: &str) -> Atom {
         let mut table = self.table.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(atom) = table.by_text.get(text) {
+        if let Some(atom) = table.get(text) {
             return atom.clone();
         }
         let tok = u32::try_from(table.by_tok.len()).unwrap_or(u32::MAX);
         let atom = Atom::new(text, tok);
-        table.by_text.insert(text.into(), atom.clone());
+        table.longest = table.longest.max(text.len());
+        table.by_text.insert(ByText(atom.clone()));
         table.by_tok.push(atom.clone());
         atom
     }
@@ -457,7 +493,7 @@ impl Interner {
     #[must_use]
     pub fn get(&self, text: &str) -> Option<Atom> {
         let table = self.table.lock().unwrap_or_else(PoisonError::into_inner);
-        table.by_text.get(text).cloned()
+        table.get(text).cloned()
     }
 
     /// The number of interned names.

@@ -31,6 +31,7 @@ use crate::heap::{Heap, fcn_key};
 use crate::node::{Kind, View};
 use crate::strings::StringOrder;
 use crate::symmetry::KeyHasher;
+use crate::walk::Question;
 use crate::{Error, Handle};
 
 /// The error of an operator that reads the order of a set without one: TLC's
@@ -290,9 +291,24 @@ fn plain_set(heap: &Heap, h: Handle) -> Result<bool, Error> {
             Ok(plain)
         }
         // Its elements are told apart where those of a part are.
-        Kind::Subset | Kind::FcnSet | Kind::Product | Kind::SeqSet => all_plain(heap, v.data),
-        Kind::RecSet => all_plain(heap, &v.data[v.data.len() / 2..]),
-        Kind::Minus | Kind::SetPred => plain_set(heap, v.data[0]),
+        Kind::Subset
+        | Kind::FcnSet
+        | Kind::Product
+        | Kind::SeqSet
+        | Kind::RecSet
+        | Kind::Minus
+        | Kind::SetPred => {
+            if let Some(plain) = heap.walks.enter(Question::Plain, h) {
+                return Ok(plain);
+            }
+            let plain = match v.kind {
+                Kind::RecSet => all_plain(heap, &v.data[v.data.len() / 2..]),
+                Kind::Minus | Kind::SetPred => plain_set(heap, v.data[0]),
+                _ => all_plain(heap, v.data),
+            };
+            heap.walks.leave(Question::Plain, h, plain.as_ref().ok());
+            plain
+        }
         _ => Ok(integers(heap, h, 0)),
     }
 }

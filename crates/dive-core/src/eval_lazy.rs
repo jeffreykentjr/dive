@@ -918,7 +918,7 @@ impl Machine {
             Built::Filter(_, domain) => self.built_shape(code, domain, known),
             Built::Functions(domain, range) => self
                 .built_shape(code, range, known)
-                .and_then(|range| compare::functions_shape(&self.heap, *domain, range)),
+                .and_then(|range| compare::functions_shape(&self.heap, *domain, &range)),
             Built::Union(sets) => sets.iter().try_fold(Shape::Hole, |all, s| {
                 all.unify(self.built_shape(code, s, known)?)
             }),

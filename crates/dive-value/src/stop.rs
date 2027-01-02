@@ -29,6 +29,7 @@ const STEPS: u32 = 1 << 18;
 
 thread_local! {
     static ASK: RefCell<Option<Arc<dyn Ask>>> = const { RefCell::new(None) };
+    static HOSTS: RefCell<Vec<(u64, Arc<dyn Ask>)>> = const { RefCell::new(Vec::new()) };
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
     static LEFT: Cell<u32> = const { Cell::new(STEPS) };
 }
@@ -87,6 +88,70 @@ pub fn stoppable<T>(ask: &Arc<dyn Ask>, run: impl FnOnce() -> T) -> Option<T> {
     }
 }
 
+/// While it lives, the sort of a large set on this thread asks its host, in a
+/// unit or not.
+#[must_use]
+#[derive(Debug)]
+pub struct Host {
+    token: u64,
+    /// Of this thread.
+    _thread: std::marker::PhantomData<*const ()>,
+}
+
+/// Makes `ask` the host of this thread until the result is dropped.
+///
+/// ```
+/// use std::sync::Arc;
+/// use dive_value::{Ctx, Value, stop::{Ask, host}};
+/// #[derive(Debug)]
+/// struct Now;
+/// impl Ask for Now {
+///     fn stop(&self) -> bool { true }
+/// }
+/// let values = (0..300_000).map(Value::Int).collect();
+/// let Value::Set(set) = Value::set_raw(values, Ctx::tlc()) else {
+///     unreachable!()
+/// };
+/// let now = host(Arc::new(Now));
+/// assert!(set.elements(Ctx::tlc()).is_err());
+/// drop(now);
+/// assert!(set.elements(Ctx::tlc()).is_ok());
+/// ```
+pub fn host(ask: Arc<dyn Ask>) -> Host {
+    let token = HOSTS.with(|hosts| {
+        let mut hosts = hosts.borrow_mut();
+        let token = hosts.last().map_or(0, |(last, _)| last + 1);
+        hosts.push((token, ask));
+        token
+    });
+    Host {
+        token,
+        _thread: std::marker::PhantomData,
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        let ended = HOSTS.with(|hosts| {
+            let mut hosts = hosts.borrow_mut();
+            let at = hosts.iter().position(|(token, _)| *token == self.token);
+            at.map(|at| hosts.remove(at))
+        });
+        drop(ended);
+    }
+}
+
+/// Runs `run` as a unit of this thread's host, if it has one.
+pub(crate) fn hosted<T>(
+    run: impl FnOnce() -> Result<T, crate::ConstructionError>,
+) -> Result<T, crate::ConstructionError> {
+    let host = HOSTS.with(|hosts| hosts.borrow().last().map(|(_, ask)| Arc::clone(ask)));
+    match host {
+        Some(ask) => stoppable(&ask, run).ok_or_else(|| ask.error())?,
+        None => run(),
+    }
+}
+
 /// Runs `run`, which may hold state of its own, outside the unit around it.
 fn apart<T>(run: impl FnOnce() -> T) -> T {
     if !ACTIVE.with(Cell::get) {
@@ -105,11 +170,13 @@ pub(crate) fn of_source<T>(
     source: &dyn crate::DeferredSet,
     run: impl FnOnce(&dyn crate::DeferredSet) -> T,
 ) -> T {
-    if ACTIVE.with(Cell::get) && source.ask().is_none() {
-        apart(|| run(source))
-    } else {
-        run(source)
-    }
+    crate::walk::apart(|| {
+        if ACTIVE.with(Cell::get) && source.ask().is_none() {
+            apart(|| run(source))
+        } else {
+            run(source)
+        }
+    })
 }
 
 /// Starts this thread's count of the steps before the next question again.
@@ -120,13 +187,25 @@ pub fn restart() {
 /// One step of a walk through a value.
 #[inline]
 pub fn tick() {
+    ticks(1);
+}
+
+/// The checkpoint of a walk that has no other: a [`tick`], and go on.
+pub(crate) fn counted() -> bool {
+    tick();
+    true
+}
+
+/// `steps` steps at once, for work that reads much in one of them.
+#[inline]
+pub fn ticks(steps: u32) {
     if ACTIVE.with(Cell::get) {
-        step();
+        step(steps);
     }
 }
 
-fn step() {
-    let left = LEFT.with(Cell::get) - 1;
+fn step(steps: u32) {
+    let left = LEFT.with(Cell::get).saturating_sub(steps);
     if left > 0 {
         LEFT.with(|slot| slot.set(left));
         return;

@@ -21,10 +21,14 @@
 //!   compares only with model values of its own type or untyped ones; any
 //!   other comparison is TLC's error.
 
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
 use crate::Error;
 use crate::handle::{Handle, Tag};
 use crate::heap::Heap;
 use crate::node::Kind;
+use crate::walk::Question;
 
 /// The materialized-tree invariant required by mathematical identity consumers.
 pub(crate) fn materialized(heap: &Heap, value: Handle, depth: u8) -> Result<bool, Error> {
@@ -60,12 +64,24 @@ fn materialized_in(heap: &Heap, value: Handle, depth: u8, unbuilt: bool) -> Resu
     if view.kind == Kind::BigInt {
         return Ok(true);
     }
+    let deep = view.data.iter().any(|child| child.is_compound());
+    let question = Question::Materialized(unbuilt);
+    if deep && let Some(known) = heap.walks.enter(question, value) {
+        return Ok(known);
+    }
+    let mut all = Ok(true);
     for &child in view.data {
-        if !materialized_in(heap, child, depth + 1, unbuilt)? {
-            return Ok(false);
+        all = materialized_in(heap, child, depth + 1, unbuilt);
+        if !matches!(all, Ok(true)) {
+            break;
         }
     }
-    Ok(true)
+    if deep {
+        // A value too deep at one place need not be at another.
+        let known = all.as_ref().ok().filter(|&&all| all);
+        heap.walks.leave(question, value, known);
+    }
+    all
 }
 
 /// [`require_materialized`], except that the default profile also accepts
@@ -969,46 +985,72 @@ pub(crate) enum Shape {
     /// A typed model value of the given type.
     Typed(u16),
     /// A finite set, with its elements' unified shape.
-    Set(Box<Shape>),
+    Set(Arc<Shape>),
     /// The empty function (`<<>>`).
     EmptyFcn,
     /// A function over strings (a record), by field.
-    Rec(std::collections::BTreeMap<u32, Shape>),
+    Rec(BTreeMap<u32, Arc<Shape>>),
     /// A function over integers (a tuple or sequence), by index.
-    IntKeyed(std::collections::BTreeMap<i64, Shape>),
+    IntKeyed(BTreeMap<i64, Arc<Shape>>),
     /// Any other function: its keys' and its values' unified shapes.
-    Gen(Box<Shape>, Box<Shape>),
+    Gen(Arc<Shape>, Arc<Shape>),
 }
 
+/// The nodes of a value that are read along every path to them. Past these,
+/// the value's shared parts are looked for: `<<v, v>>`, repeated, has 2^n.
+const PLAIN_TREE: usize = 1 << 18;
+
+/// As [`PLAIN_TREE`] for one value added to a shape. A set of sets, and so on,
+/// adds its elements at each level.
+const PLAIN_PART: usize = 1 << 15;
+
 /// The shape of `h`, or `None` for a value whose comparisons the guard
-/// does not model (a symbolic set or a lazy value).
+/// does not model (a symbolic set or a lazy value). Parts that the value
+/// shares, its shape shares.
 fn shape(heap: &Heap, h: Handle) -> Option<Shape> {
+    shared_shape(heap, h).map(Arc::unwrap_or_clone)
+}
+
+fn shared_shape(heap: &Heap, h: Handle) -> Option<Arc<Shape>> {
     match h.tag() {
-        Tag::Bool => return Some(Shape::Bool),
-        Tag::Int => return Some(Shape::Int),
-        Tag::Str => return Some(Shape::Str),
-        Tag::Model => return Some(mv_type(heap, h).map_or(Shape::Hole, Shape::Typed)),
+        Tag::Bool => return Some(Arc::new(Shape::Bool)),
+        Tag::Int => return Some(Arc::new(Shape::Int)),
+        Tag::Str => return Some(Arc::new(Shape::Str)),
+        Tag::Model => {
+            let shape = mv_type(heap, h).map_or(Shape::Hole, Shape::Typed);
+            return Some(Arc::new(shape));
+        }
         Tag::Persistent | Tag::Transient | Tag::Empty => {}
     }
     if !h.is_compound() {
-        return Some(Shape::Set(Box::new(Shape::Hole)));
+        return Some(Arc::new(Shape::Set(Arc::new(Shape::Hole))));
     }
+    if let Some(known) = heap.walks.enter(Question::Shape, h) {
+        return Some(known);
+    }
+    let found = compound_shape(heap, h).map(Arc::new);
+    heap.walks.leave(Question::Shape, h, found.as_ref());
+    found
+}
+
+fn compound_shape(heap: &Heap, h: Handle) -> Option<Shape> {
     let v = heap.view(h);
     match v.kind {
         Kind::BigInt => Some(Shape::Int),
         Kind::Set => {
-            let mut acc = Shape::Hole;
+            let mut acc = Arc::new(Shape::Hole);
             for &e in v.data {
-                acc = unify(acc, shape(heap, e)?)?;
+                let mut left = PLAIN_PART;
+                include_part(heap, &mut acc, e, &mut left)?;
             }
-            Some(Shape::Set(Box::new(acc)))
+            Some(Shape::Set(acc))
         }
-        Kind::Interval | Kind::BigRange => Some(Shape::Set(Box::new(Shape::Int))),
+        Kind::Interval | Kind::BigRange => Some(Shape::Set(Arc::new(Shape::Int))),
         Kind::IntFcn if v.data.is_empty() => Some(Shape::EmptyFcn),
         Kind::IntFcn => {
-            let mut m = std::collections::BTreeMap::new();
+            let mut m = BTreeMap::new();
             for (i, &e) in (v.lo..).zip(v.data) {
-                m.insert(i, shape(heap, e)?);
+                m.insert(i, shared_shape(heap, e)?);
             }
             Some(Shape::IntKeyed(m))
         }
@@ -1018,70 +1060,150 @@ fn shape(heap: &Heap, h: Handle) -> Option<Shape> {
                 return Some(Shape::EmptyFcn);
             }
             if keys.iter().all(|k| k.as_str_id().is_some()) {
-                let mut m = std::collections::BTreeMap::new();
+                let mut m = BTreeMap::new();
                 for (k, &e) in keys.iter().zip(vals) {
-                    m.insert(k.as_str_id()?, shape(heap, e)?);
+                    m.insert(k.as_str_id()?, shared_shape(heap, e)?);
                 }
                 return Some(Shape::Rec(m));
             }
             if keys.iter().all(|k| k.as_int().is_some()) {
-                let mut m = std::collections::BTreeMap::new();
+                let mut m = BTreeMap::new();
                 for (k, &e) in keys.iter().zip(vals) {
-                    m.insert(k.as_int()?, shape(heap, e)?);
+                    m.insert(k.as_int()?, shared_shape(heap, e)?);
                 }
                 return Some(Shape::IntKeyed(m));
             }
-            let (mut ks, mut vs) = (Shape::Hole, Shape::Hole);
+            let (mut ks, mut vs) = (Arc::new(Shape::Hole), Arc::new(Shape::Hole));
             for (&k, &e) in keys.iter().zip(vals) {
-                ks = unify(ks, shape(heap, k)?)?;
-                vs = unify(vs, shape(heap, e)?)?;
+                let mut left = PLAIN_PART;
+                include_part(heap, &mut ks, k, &mut left)?;
+                include_part(heap, &mut vs, e, &mut left)?;
             }
-            Some(Shape::Gen(Box::new(ks), Box::new(vs)))
+            Some(Shape::Gen(ks, vs))
         }
         _ => None,
     }
 }
 
-fn unify_maps<K: Ord>(
-    mut a: std::collections::BTreeMap<K, Shape>,
-    b: std::collections::BTreeMap<K, Shape>,
-) -> Option<std::collections::BTreeMap<K, Shape>> {
-    for (k, y) in b {
-        let x = a.remove(&k).unwrap_or(Shape::Hole);
-        a.insert(k, unify(x, y)?);
+/// The pairs of parts that one [`unify`] has joined, by address. Its operands
+/// hold the parts for as long.
+#[derive(Default)]
+struct Joined {
+    pairs: HashMap<(usize, usize), Arc<Shape>>,
+    read: u32,
+}
+
+impl Joined {
+    /// The pairs joined before any is kept.
+    const PLAIN: u32 = 64;
+
+    /// [`unify`]; an operand that is the result is returned itself.
+    fn join(&mut self, a: &Arc<Shape>, b: &Arc<Shape>) -> Option<Arc<Shape>> {
+        use Shape as S;
+        if Arc::ptr_eq(a, b) {
+            return Some(Arc::clone(a));
+        }
+        let key = (Arc::as_ptr(a) as usize, Arc::as_ptr(b) as usize);
+        let either = |joined: &[Arc<Shape>], left: &[&Arc<Shape>], right: &[&Arc<Shape>]| {
+            let is = |side: &[&Arc<Shape>]| {
+                joined.len() == side.len()
+                    && joined.iter().zip(side).all(|(x, y)| Arc::ptr_eq(x, y))
+            };
+            if is(left) {
+                Some(Arc::clone(a))
+            } else if is(right) {
+                Some(Arc::clone(b))
+            } else {
+                None
+            }
+        };
+        let joined = match (&**a, &**b) {
+            // `<<>>` against a record is TLC's asymmetric case, so the empty
+            // function unifies with the other non-record functions only.
+            (_, S::Hole)
+            | (S::EmptyFcn | S::IntKeyed(_) | S::Gen(..), S::EmptyFcn)
+            | (S::Bool, S::Bool)
+            | (S::Int, S::Int)
+            | (S::Str, S::Str) => return Some(Arc::clone(a)),
+            (S::Hole, _) | (S::EmptyFcn, S::IntKeyed(_) | S::Gen(..)) => {
+                return Some(Arc::clone(b));
+            }
+            (S::Typed(x), S::Typed(y)) => return (x == y).then(|| Arc::clone(a)),
+            _ if self.read > Self::PLAIN && self.pairs.contains_key(&key) => {
+                return self.pairs.get(&key).cloned();
+            }
+            (S::Set(x), S::Set(y)) => {
+                self.read += 1;
+                let part = self.join(x, y)?;
+                either(std::slice::from_ref(&part), &[x], &[y])
+                    .unwrap_or_else(|| Arc::new(S::Set(part)))
+            }
+            (S::Gen(k1, v1), S::Gen(k2, v2)) => {
+                self.read += 1;
+                let parts = [self.join(k1, k2)?, self.join(v1, v2)?];
+                either(&parts, &[k1, v1], &[k2, v2]).unwrap_or_else(|| {
+                    let [keys, values] = parts;
+                    Arc::new(S::Gen(keys, values))
+                })
+            }
+            (S::Rec(x), S::Rec(y)) => {
+                self.read += 1;
+                let (map, same) = self.join_maps(x, y)?;
+                if same {
+                    Arc::clone(a)
+                } else {
+                    Arc::new(S::Rec(map))
+                }
+            }
+            (S::IntKeyed(x), S::IntKeyed(y)) => {
+                self.read += 1;
+                let (map, same) = self.join_maps(x, y)?;
+                if same {
+                    Arc::clone(a)
+                } else {
+                    Arc::new(S::IntKeyed(map))
+                }
+            }
+            _ => return None,
+        };
+        if self.read > Self::PLAIN {
+            self.pairs.insert(key, Arc::clone(&joined));
+        }
+        Some(joined)
     }
-    Some(a)
+
+    /// The fields of both, joined where both have one, and whether they are
+    /// those of `a`.
+    fn join_maps<K: Ord + Copy>(
+        &mut self,
+        a: &BTreeMap<K, Arc<Shape>>,
+        b: &BTreeMap<K, Arc<Shape>>,
+    ) -> Option<(BTreeMap<K, Arc<Shape>>, bool)> {
+        let (mut map, mut same) = (a.clone(), true);
+        for (k, y) in b {
+            let part = if let Some(x) = a.get(k) {
+                let part = self.join(x, y)?;
+                same &= Arc::ptr_eq(&part, x);
+                part
+            } else {
+                same = false;
+                Arc::clone(y)
+            };
+            map.insert(*k, part);
+        }
+        Some((map, same))
+    }
 }
 
 /// The most specific shape compatible with both, or `None` when TLC could
 /// fail comparing values of the two shapes.
 fn unify(a: Shape, b: Shape) -> Option<Shape> {
-    use Shape as S;
-    Some(match (a, b) {
-        // `<<>>` against a record is TLC's asymmetric case, so the empty
-        // function unifies with the other non-record functions only.
-        (S::Hole, x)
-        | (x, S::Hole)
-        | (S::EmptyFcn, x @ (S::IntKeyed(_) | S::Gen(..)))
-        | (x @ (S::IntKeyed(_) | S::Gen(..)), S::EmptyFcn) => x,
-        (S::Bool, S::Bool) => S::Bool,
-        (S::Int, S::Int) => S::Int,
-        (S::Str, S::Str) => S::Str,
-        (S::Typed(x), S::Typed(y)) if x == y => S::Typed(x),
-        (S::Set(x), S::Set(y)) => S::Set(Box::new(unify(*x, *y)?)),
-        (S::EmptyFcn, S::EmptyFcn) => S::EmptyFcn,
-        (S::Rec(x), S::Rec(y)) => S::Rec(unify_maps(x, y)?),
-        (S::IntKeyed(x), S::IntKeyed(y)) => S::IntKeyed(unify_maps(x, y)?),
-        (S::Gen(k1, v1), S::Gen(k2, v2)) => {
-            S::Gen(Box::new(unify(*k1, *k2)?), Box::new(unify(*v1, *v2)?))
-        }
-        _ => return None,
-    })
+    let (a, b) = (Arc::new(a), Arc::new(b));
+    let joined = Joined::default().join(&a, &b)?;
+    drop((a, b));
+    Some(Arc::unwrap_or_clone(joined))
 }
 
-/// Adds a value's comparison constraints to one accumulated shape. This is
-/// `unify(acc, shape(value))` without constructing a second tree or removing
-/// and reinserting keys already present in the accumulator.
 /// How the elements of a set fall into groups by domain size
 /// ([`sized_groups`]).
 #[derive(PartialEq, Eq)]
@@ -1136,14 +1258,68 @@ fn sized_groups(heap: &Heap, elems: &[Handle]) -> Sized {
     Sized::Apart
 }
 
+/// Whether `a` is `b`: each already has every constraint of the other.
+fn same_shape(a: Shape, b: &Arc<Shape>) -> bool {
+    let a = Arc::new(a);
+    let adds = |x: &Arc<Shape>, y: &Arc<Shape>| {
+        Joined::default()
+            .join(x, y)
+            .is_none_or(|joined| !Arc::ptr_eq(&joined, x))
+    };
+    !adds(&a, b) && !adds(b, &a)
+}
+
+/// Adds a value's comparison constraints to one accumulated shape. This is
+/// `unify(acc, shape(value))` without constructing a second tree or removing
+/// and reinserting keys already present in the accumulator.
 fn include_shape(heap: &Heap, acc: &mut Shape, h: Handle) -> Option<()> {
+    let mut left = PLAIN_PART;
+    heap.walks
+        .whole(|| include(heap, acc, h, &mut left).is_some())
+        .then_some(())
+}
+
+/// [`include_shape`] for a part of the accumulator. `left` counts the nodes
+/// still read without regard to sharing; after them, and in a part that is
+/// itself shared, the two shapes are joined.
+fn include_part(heap: &Heap, acc: &mut Arc<Shape>, h: Handle, left: &mut usize) -> Option<()> {
+    let scalar = match h.tag() {
+        Tag::Bool => Some(Shape::Bool),
+        Tag::Int => Some(Shape::Int),
+        Tag::Str => Some(Shape::Str),
+        _ => None,
+    };
+    if let Some(scalar) = scalar
+        && !matches!(**acc, Shape::Hole)
+    {
+        return (**acc == scalar).then_some(());
+    }
+    if *left > 0
+        && let Some(own) = Arc::get_mut(acc)
+    {
+        *left -= 1;
+        return include(heap, own, h, left);
+    }
+    if *left == 0 {
+        heap.walks.keep_all();
+    }
+    *acc = Joined::default().join(acc, &shared_shape(heap, h)?)?;
+    Some(())
+}
+
+fn include(heap: &Heap, acc: &mut Shape, h: Handle, left: &mut usize) -> Option<()> {
     use Shape as S;
+    let hole = || Arc::new(S::Hole);
     // The first value supplies the tree. An empty function can acquire the
     // shape of a non-record function, exactly as in `unify`.
     if matches!(acc, S::Hole | S::EmptyFcn) {
         let incoming = shape(heap, h)?;
         let old = std::mem::replace(acc, S::Hole);
-        *acc = unify(old, incoming)?;
+        *acc = if old == S::Hole {
+            incoming
+        } else {
+            unify(old, incoming)?
+        };
         return Some(());
     }
     match h.tag() {
@@ -1164,7 +1340,7 @@ fn include_shape(heap: &Heap, acc: &mut Shape, h: Handle) -> Option<()> {
                 return None;
             };
             for &e in v.data {
-                include_shape(heap, inner, e)?;
+                include_part(heap, inner, e, left)?;
             }
             Some(())
         }
@@ -1173,7 +1349,7 @@ fn include_shape(heap: &Heap, acc: &mut Shape, h: Handle) -> Option<()> {
                 return None;
             };
             if **inner == S::Hole {
-                **inner = S::Int;
+                *inner = Arc::new(S::Int);
             }
             matches!(**inner, S::Int).then_some(())
         }
@@ -1185,7 +1361,7 @@ fn include_shape(heap: &Heap, acc: &mut Shape, h: Handle) -> Option<()> {
                 return None;
             };
             for (i, &e) in (v.lo..).zip(v.data) {
-                include_shape(heap, fields.entry(i).or_insert(S::Hole), e)?;
+                include_part(heap, fields.entry(i).or_insert_with(hole), e, left)?;
             }
             Some(())
         }
@@ -1199,7 +1375,8 @@ fn include_shape(heap: &Heap, acc: &mut Shape, h: Handle) -> Option<()> {
                     return None;
                 };
                 for (k, &e) in keys.iter().zip(vals) {
-                    include_shape(heap, fields.entry(k.as_str_id()?).or_insert(S::Hole), e)?;
+                    let field = fields.entry(k.as_str_id()?).or_insert_with(hole);
+                    include_part(heap, field, e, left)?;
                 }
                 return Some(());
             }
@@ -1208,7 +1385,8 @@ fn include_shape(heap: &Heap, acc: &mut Shape, h: Handle) -> Option<()> {
                     return None;
                 };
                 for (k, &e) in keys.iter().zip(vals) {
-                    include_shape(heap, fields.entry(k.as_int()?).or_insert(S::Hole), e)?;
+                    let field = fields.entry(k.as_int()?).or_insert_with(hole);
+                    include_part(heap, field, e, left)?;
                 }
                 return Some(());
             }
@@ -1216,8 +1394,8 @@ fn include_shape(heap: &Heap, acc: &mut Shape, h: Handle) -> Option<()> {
                 return None;
             };
             for (&k, &e) in keys.iter().zip(vals) {
-                include_shape(heap, ks, k)?;
-                include_shape(heap, vs, e)?;
+                include_part(heap, ks, k, left)?;
+                include_part(heap, vs, e, left)?;
             }
             Some(())
         }
@@ -1236,9 +1414,11 @@ fn include_shape(heap: &Heap, acc: &mut Shape, h: Handle) -> Option<()> {
 fn member_witness(heap: &Heap, elems: &[Handle]) -> Option<Handle> {
     let aggregate = elems
         .iter()
-        .try_fold(Shape::Hole, |acc, &e| unify(acc, shape(heap, e)?))?;
+        .try_fold(Shape::Hole, |acc, &e| unify(acc, shape(heap, e)?))
+        .map(Arc::new)?;
     elems.iter().copied().find(|&e| {
-        e.is_persistent() && shape(heap, e).is_some_and(|candidate| candidate == aggregate)
+        e.is_persistent()
+            && shape(heap, e).is_some_and(|candidate| same_shape(candidate, &aggregate))
     })
 }
 
@@ -1253,6 +1433,11 @@ fn member_witness(heap: &Heap, elems: &[Handle]) -> Option<Handle> {
 /// false to request the original witness/full guards, never a refusal or a
 /// membership result.
 fn tuple_proof(heap: &Heap, query: Handle, witness: Handle) -> bool {
+    let mut left = PLAIN_TREE;
+    bounded_tuple_proof(heap, query, witness, &mut left)
+}
+
+fn bounded_tuple_proof(heap: &Heap, query: Handle, witness: Handle, left: &mut usize) -> bool {
     if query == witness {
         return true;
     }
@@ -1273,6 +1458,10 @@ fn tuple_proof(heap: &Heap, query: Handle, witness: Handle) -> bool {
     if !query.is_compound() || !witness.is_compound() {
         return false;
     }
+    let Some(rest) = left.checked_sub(1) else {
+        return false;
+    };
+    *left = rest;
     let (a, b) = (heap.view(query), heap.view(witness));
     if a.kind != Kind::IntFcn || b.kind != Kind::IntFcn || a.lo != 1 || b.lo != 1 {
         return false;
@@ -1282,14 +1471,14 @@ fn tuple_proof(heap: &Heap, query: Handle, witness: Handle) -> bool {
             && a.data
                 .iter()
                 .zip(b.data)
-                .all(|(&x, &y)| tuple_proof(heap, x, y)))
+                .all(|(&x, &y)| bounded_tuple_proof(heap, x, y, left)))
 }
 
-/// Whether the value contains only inline scalars and tuples. Used for
-/// membership certificates and when a witness model value adds no shape
+/// Whether the value contains only inline scalars and tuples, when it is no
+/// larger than [`PLAIN_TREE`]. Used when a witness model value adds no shape
 /// constraints.
 fn tuple_tree_valid(heap: &Heap, query: Handle) -> bool {
-    let mut remaining = usize::MAX;
+    let mut remaining = PLAIN_TREE;
     bounded_tuple_tree(heap, query, &mut remaining)
 }
 
@@ -1640,7 +1829,7 @@ fn short_elements(heap: &Heap, h: Handle) -> Option<Vec<Handle>> {
 }
 
 /// The shape of the functions from the set `domain` to a set of shape `range`.
-pub(crate) fn functions_shape(heap: &Heap, domain: Handle, range: Shape) -> Option<Shape> {
+pub(crate) fn functions_shape(heap: &Heap, domain: Handle, range: &Shape) -> Option<Shape> {
     let Shape::Set(value) = range else {
         return None;
     };
@@ -1650,51 +1839,73 @@ pub(crate) fn functions_shape(heap: &Heap, domain: Handle, range: Shape) -> Opti
     } else if keys.iter().all(|k| k.as_str_id().is_some()) {
         let fields = keys
             .iter()
-            .map(|k| Some((k.as_str_id()?, (*value).clone())));
+            .map(|k| Some((k.as_str_id()?, Arc::clone(value))));
         Shape::Rec(fields.collect::<Option<_>>()?)
     } else if keys.iter().all(|k| k.as_int().is_some()) {
-        let fields = keys.iter().map(|k| Some((k.as_int()?, (*value).clone())));
+        let fields = keys.iter().map(|k| Some((k.as_int()?, Arc::clone(value))));
         Shape::IntKeyed(fields.collect::<Option<_>>()?)
     } else {
-        let Shape::Set(key) = set_shape(heap, domain)? else {
-            return None;
-        };
-        Shape::Gen(key, value)
+        Shape::Gen(element_shape(heap, domain)?, Arc::clone(value))
     };
-    Some(Shape::Set(Box::new(functions)))
+    Some(Shape::Set(Arc::new(functions)))
 }
 
 /// The shape of a finite set, also of one that is not enumerated, or `None`.
 pub(crate) fn set_shape(heap: &Heap, h: Handle) -> Option<Shape> {
-    let element = |s: Handle| match set_shape(heap, s)? {
-        Shape::Set(e) => Some(*e),
+    shared_set_shape(heap, h).map(Arc::unwrap_or_clone)
+}
+
+/// The shape of the elements of the set `h`.
+fn element_shape(heap: &Heap, h: Handle) -> Option<Arc<Shape>> {
+    match &*shared_set_shape(heap, h)? {
+        Shape::Set(element) => Some(Arc::clone(element)),
         _ => None,
-    };
-    let set = |e: Shape| Some(Shape::Set(Box::new(e)));
-    if !h.is_compound() || !heap.is_finite(h) {
-        return shape(heap, h).filter(|s| matches!(s, Shape::Set(_)));
     }
+}
+
+fn shared_set_shape(heap: &Heap, h: Handle) -> Option<Arc<Shape>> {
+    if !h.is_compound() || !heap.is_finite(h) {
+        return shared_shape(heap, h).filter(|s| matches!(**s, Shape::Set(_)));
+    }
+    if let Some(known) = heap.walks.enter(Question::SetShape, h) {
+        return Some(known);
+    }
+    let found = finite_set_shape(heap, h);
+    heap.walks.leave(Question::SetShape, h, found.as_ref());
+    found
+}
+
+fn finite_set_shape(heap: &Heap, h: Handle) -> Option<Arc<Shape>> {
+    let set = |e: Arc<Shape>| Some(Arc::new(Shape::Set(e)));
     let v = heap.view(h);
     match v.kind {
-        Kind::Subset => set(Shape::Set(Box::new(element(v.data[0])?))),
+        Kind::Subset => set(shared_set_shape(heap, v.data[0])?),
         Kind::Product => {
-            let items = (1..).zip(v.data).map(|(i, &s)| Some((i, element(s)?)));
-            set(Shape::IntKeyed(items.collect::<Option<_>>()?))
+            let items = (1..)
+                .zip(v.data)
+                .map(|(i, &s)| Some((i, element_shape(heap, s)?)));
+            set(Arc::new(Shape::IntKeyed(items.collect::<Option<_>>()?)))
         }
         Kind::RecSet => {
             let (names, sets) = v.data.split_at(v.data.len() / 2);
             let fields = names
                 .iter()
                 .zip(sets)
-                .map(|(n, &s)| Some((n.as_str_id()?, element(s)?)));
-            set(Shape::Rec(fields.collect::<Option<_>>()?))
+                .map(|(n, &s)| Some((n.as_str_id()?, element_shape(heap, s)?)));
+            set(Arc::new(Shape::Rec(fields.collect::<Option<_>>()?)))
         }
-        Kind::FcnSet => functions_shape(heap, v.data[0], set_shape(heap, v.data[1])?),
-        Kind::Union => v
-            .data
-            .iter()
-            .try_fold(Shape::Hole, |acc, &s| unify(acc, set_shape(heap, s)?)),
-        _ => shape(heap, h).filter(|s| matches!(s, Shape::Set(_))),
+        Kind::FcnSet => {
+            let range = shared_set_shape(heap, v.data[1])?;
+            functions_shape(heap, v.data[0], &range).map(Arc::new)
+        }
+        Kind::Union => {
+            let mut all = Arc::new(Shape::Hole);
+            for &s in v.data {
+                all = Joined::default().join(&all, &shared_set_shape(heap, s)?)?;
+            }
+            Some(all)
+        }
+        _ => shared_shape(heap, h).filter(|s| matches!(**s, Shape::Set(_))),
     }
 }
 

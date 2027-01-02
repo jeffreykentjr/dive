@@ -515,7 +515,7 @@ impl Evaluator {
         Ok(HostControlScope {
             core: self.core.clone(),
             token: self.core.host.push_control(control)?,
-            _thread: ::std::marker::PhantomData,
+            _sorts: dive_value::stop::host(self.core.host.clone()),
         })
     }
 

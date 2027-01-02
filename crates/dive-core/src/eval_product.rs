@@ -8,6 +8,7 @@ use num_traits::{One, ToPrimitive, Zero};
 use super::Machine;
 use crate::handle::Tag;
 use crate::node::Kind;
+use crate::walk::{Kept, Question};
 use crate::{Error, Handle};
 
 /// The most bits an exact composite size may have.
@@ -52,6 +53,21 @@ fn bounded(n: u64) -> Result<u64, Error> {
 }
 
 impl Machine {
+    /// What `run` finds about `h`, asked once in a walk ([`crate::walk`]).
+    pub(super) fn once<T: Kept>(
+        &mut self,
+        question: Question,
+        h: Handle,
+        run: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        if let Some(found) = self.heap.walks.enter(question, h) {
+            return Ok(found);
+        }
+        let found = run(self);
+        self.heap.walks.leave(question, h, found.as_ref().ok());
+        found
+    }
+
     /// Whether an empty factor may decide finiteness before later factors
     /// are proved. TLC's `isFinite` stops at the first empty factor it meets,
     /// so a later non-set factor answers TRUE or fails by encounter order.
@@ -120,6 +136,12 @@ impl Machine {
     /// Known infinite factors never turn an unknown operand into a false answer.
     fn factor_finiteness(&mut self, h: Handle, depth: u8) -> Result<bool, Error> {
         self.charge(1)?;
+        self.once(Question::FactorFinite, h, |m| {
+            m.factor_finiteness_whole(h, depth)
+        })
+    }
+
+    fn factor_finiteness_whole(&mut self, h: Handle, depth: u8) -> Result<bool, Error> {
         if depth >= 64 || !h.is_compound() || self.heap.is_lazy(h) {
             return Err(refused());
         }
@@ -328,6 +350,14 @@ impl Machine {
     /// admitted. No scalar, infinite, deferred or unknown operand is guessed.
     fn finite_factor(&mut self, h: Handle, depth: u8) -> Result<bool, Error> {
         self.charge(1)?;
+        // Too deep here may be admitted nearer the top, so a walk keeps only yes.
+        let admitted = self.once(Question::Admitted, h, |m| {
+            Ok(m.finite_factor_whole(h, depth)?.then_some(true))
+        })?;
+        Ok(admitted.is_some())
+    }
+
+    fn finite_factor_whole(&mut self, h: Handle, depth: u8) -> Result<bool, Error> {
         if depth >= 64 || !h.is_compound() || self.heap.is_lazy(h) {
             return Ok(false);
         }
@@ -378,6 +408,10 @@ impl Machine {
     /// Explicit storage is counted without normalization; short circuits match TLC.
     fn finite_empty(&mut self, h: Handle, depth: u8) -> Result<bool, Error> {
         self.charge(1)?;
+        self.once(Question::Empty, h, |m| m.finite_empty_whole(h, depth))
+    }
+
+    fn finite_empty_whole(&mut self, h: Handle, depth: u8) -> Result<bool, Error> {
         if depth >= 64 {
             return Err(refused());
         }
@@ -430,6 +464,16 @@ impl Machine {
         depth: u8,
     ) -> Result<Option<BigInt>, Error> {
         self.charge(1)?;
+        self.once(Question::ExactSize, h, |m| {
+            m.exact_composite_size_whole(h, depth)
+        })
+    }
+
+    fn exact_composite_size_whole(
+        &mut self,
+        h: Handle,
+        depth: u8,
+    ) -> Result<Option<BigInt>, Error> {
         if depth >= 64 || !h.is_compound() || self.heap.is_lazy(h) {
             return Ok(None);
         }
@@ -539,6 +583,10 @@ impl Machine {
     /// without sizing it; `None` for a shape it does not admit.
     fn exact_empty(&mut self, h: Handle, depth: u8) -> Result<Option<bool>, Error> {
         self.charge(1)?;
+        self.once(Question::ExactEmpty, h, |m| m.exact_empty_whole(h, depth))
+    }
+
+    fn exact_empty_whole(&mut self, h: Handle, depth: u8) -> Result<Option<bool>, Error> {
         if depth >= 64 || !h.is_compound() || self.heap.is_lazy(h) {
             return Ok(None);
         }
@@ -553,9 +601,11 @@ impl Machine {
             Kind::Interval => data.first().and_then(|v| v.as_int()).map(|hi| hi < lo),
             Kind::Subset if data.len() == 1 => self.exact_empty(data[0], depth + 1)?.map(|_| false),
             Kind::FcnSet if data.len() == 2 => {
-                let domain = self.exact_empty(data[0], depth + 1)?;
-                let range = self.exact_empty(data[1], depth + 1)?;
-                domain.zip(range).map(|(d, r)| !d && r)
+                let Some(domain) = self.exact_empty(data[0], depth + 1)? else {
+                    return Ok(None);
+                };
+                self.exact_empty(data[1], depth + 1)?
+                    .map(|range| !domain && range)
             }
             Kind::Product | Kind::RecSet
                 if (kind == Kind::Product && data.len() >= 2)
@@ -637,6 +687,10 @@ impl Machine {
     /// explicit-set size demands normalize owned axes; no Product is interned.
     fn finite_size(&mut self, h: Handle, depth: u8) -> Result<u64, Error> {
         self.charge(1)?;
+        self.once(Question::Size, h, |m| m.finite_size_whole(h, depth))
+    }
+
+    fn finite_size_whole(&mut self, h: Handle, depth: u8) -> Result<u64, Error> {
         if depth >= 64 {
             return Err(refused());
         }

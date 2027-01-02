@@ -7,6 +7,7 @@ use std::borrow::Cow;
 use std::cmp::Ordering;
 
 use crate::value::{Fcn, FcnRepr, Set, SetRepr};
+use crate::walk::{Alike, Both, Listed, Passed, pair};
 use crate::{Atom, Ctx, ErrorKind, Value, ValueError, ValueOrder};
 
 /// Failure while constructing a materialized graph value.
@@ -58,7 +59,7 @@ pub(crate) fn reserve<T>(out: &mut Vec<T>, additional: usize, poll: &mut Poll<'_
 /// [`reserve`] for storage that is filled at once: a large request asks the
 /// memory limit first.
 fn reserve_filled<T>(out: &mut Vec<T>, additional: usize, poll: &mut Poll<'_>) -> Result<()> {
-    crate::room::require_bytes((additional.saturating_mul(std::mem::size_of::<T>())) as u64)?;
+    crate::room::sequence_room((additional.saturating_mul(std::mem::size_of::<T>())) as u64)?;
     reserve(out, additional, poll)
 }
 
@@ -98,7 +99,7 @@ pub(crate) fn merge_runs<T: Clone>(
         return Ok(());
     }
     let mut scratch = Vec::new();
-    crate::room::require_bytes(std::mem::size_of_val(items) as u64)?;
+    crate::room::sequence_room(std::mem::size_of_val(items) as u64)?;
     scratch
         .try_reserve_exact(items.len())
         .map_err(|_| ConstructionError::Allocation)?;
@@ -178,8 +179,12 @@ fn explicit_tree(value: &Value, ctx: Ctx, poll: &mut Poll<'_>, normalized: bool)
     let mut work = Vec::new();
     reserve(&mut work, 1, poll)?;
     work.push(value);
+    let mut passed = Passed::default();
     while let Some(value) = work.pop() {
         checkpoint(poll)?;
+        if passed.again(value, value) {
+            continue;
+        }
         match value {
             Value::Set(set) => {
                 let elements = match set.repr() {
@@ -293,8 +298,18 @@ fn ordered_pairs<'a>(f: &'a Fcn, ctx: Ctx, poll: &mut Poll<'_>) -> Result<Pairs<
 
 /// The order [`crate::order::total_cmp`] gives, of closed values.
 fn total(a: &Value, b: &Value, ctx: Ctx, poll: &mut Poll<'_>) -> Result<Ordering> {
-    let mut tie = Ordering::Equal;
-    Ok(total_into(a, b, ctx, poll, &mut tie)?.then(tie))
+    let mut ties = Ties {
+        first: Ordering::Equal,
+        alike: Alike::default(),
+    };
+    Ok(total_into(a, b, ctx, poll, &mut ties)?.then(ties.first))
+}
+
+/// What one comparison carries through its parts.
+struct Ties {
+    /// Which of two forms of the empty sequence came first.
+    first: Ordering,
+    alike: Alike,
 }
 
 /// [`total`] with the two forms of the empty sequence equal
@@ -304,18 +319,21 @@ fn total_into(
     b: &Value,
     ctx: Ctx,
     poll: &mut Poll<'_>,
-    tie: &mut Ordering,
+    ties: &mut Ties,
 ) -> Result<Ordering> {
     checkpoint(poll)?;
     if let Some(comparison) = crate::order::scalar_cmp(a, b, ctx.order) {
         return Ok(comparison);
     }
-    if let Some(comparison) = crate::order::empty_cmp(a, b, ctx.order, tie) {
+    if let Some(comparison) = crate::order::empty_cmp(a, b, ctx.order, &mut ties.first) {
         return Ok(comparison);
     }
     let kinds = crate::order::rank(a).cmp(&crate::order::rank(b));
     if kinds != Ordering::Equal {
         return Ok(kinds);
+    }
+    if ties.alike.known(a, b) {
+        return Ok(Ordering::Equal);
     }
     let _guard = crate::depth::Guard::enter()?;
     match (a, b) {
@@ -328,7 +346,7 @@ fn total_into(
                 return Ok(s.len().cmp(&t.len()));
             }
             for (a, b) in s.iter().zip(t.iter()) {
-                let comparison = total_into(a, b, ctx, poll, tie)?;
+                let comparison = total_into(a, b, ctx, poll, ties)?;
                 if comparison != Ordering::Equal {
                     return Ok(comparison);
                 }
@@ -344,23 +362,24 @@ fn total_into(
                 for (x, y) in xs.iter().zip(ys.iter()) {
                     let comparison = match crate::order::scalar_cmp(x, y, ctx.order) {
                         Some(comparison) => comparison,
-                        None => total_into(x, y, ctx, poll, tie)?,
+                        None => total_into(x, y, ctx, poll, ties)?,
                     };
                     if comparison != Ordering::Equal {
                         return Ok(comparison);
                     }
                 }
+                ties.alike.keep(a, b);
                 return Ok(Ordering::Equal);
             }
             let (first, second) = (ordered_pairs(f, ctx, poll)?, ordered_pairs(g, ctx, poll)?);
             for at in 0..f.len() {
-                let comparison = total_into(&first.key(at), &second.key(at), ctx, poll, tie)?;
+                let comparison = total_into(&first.key(at), &second.key(at), ctx, poll, ties)?;
                 if comparison != Ordering::Equal {
                     return Ok(comparison);
                 }
             }
             for at in 0..f.len() {
-                let comparison = total_into(first.value(at), second.value(at), ctx, poll, tie)?;
+                let comparison = total_into(first.value(at), second.value(at), ctx, poll, ties)?;
                 if comparison != Ordering::Equal {
                     return Ok(comparison);
                 }
@@ -368,6 +387,7 @@ fn total_into(
         }
         _ => {}
     }
+    ties.alike.keep(a, b);
     Ok(Ordering::Equal)
 }
 
@@ -381,6 +401,12 @@ fn not_closed() -> ConstructionError {
 
 fn checked_compare(a: &Value, b: &Value, ctx: Ctx, poll: &mut Poll<'_>) -> Result<Ordering> {
     checkpoint(poll)?;
+    pair(Both::Checked, ctx, (a, b), Ordering::Equal, || {
+        checked_compare_parts(a, b, ctx, poll)
+    })
+}
+
+fn checked_compare_parts(a: &Value, b: &Value, ctx: Ctx, poll: &mut Poll<'_>) -> Result<Ordering> {
     match (a, b) {
         (Value::Set(s), Value::Set(t)) => {
             let _guard = crate::depth::Guard::enter()?;
@@ -449,7 +475,7 @@ fn duplicate(value: &Value, ctx: Ctx) -> ConstructionError {
         ErrorKind::Duplicate,
         format!(
             "The value\n{}\noccurs multiple times in the function domain.",
-            crate::print::to_tlc_string_lenient(value, ctx)
+            crate::print::brief(|| crate::print::to_tlc_string_lenient(value, ctx))
         ),
     )
     .into()
@@ -505,9 +531,35 @@ pub(crate) fn materialized_identity(
     poll: &mut Poll<'_>,
     depth: usize,
 ) -> Result<Value> {
+    listed_identity(value, ctx, poll, depth, &mut Listed::default())
+}
+
+/// [`materialized_identity`]; a part that `listed` holds is built once.
+fn listed_identity(
+    value: &Value,
+    ctx: Ctx,
+    poll: &mut Poll<'_>,
+    depth: usize,
+    listed: &mut Listed,
+) -> Result<Value> {
+    if let Some(known) = listed.get(value) {
+        return Ok(known);
+    }
     if closed(value, ctx, poll)? {
         return Ok(value.clone());
     }
+    let built = built_identity(value, ctx, poll, depth, listed)?;
+    listed.keep(value, &built);
+    Ok(built)
+}
+
+fn built_identity(
+    value: &Value,
+    ctx: Ctx,
+    poll: &mut Poll<'_>,
+    depth: usize,
+    known: &mut Listed,
+) -> Result<Value> {
     if depth >= 64 {
         return Err(not_materialized());
     }
@@ -562,7 +614,7 @@ pub(crate) fn materialized_identity(
                 if closed(&child, ctx, poll)? {
                     out.push(child);
                 } else {
-                    out.push(materialized_identity(&child, ctx, poll, depth + 1)?);
+                    out.push(listed_identity(&child, ctx, poll, depth + 1, known)?);
                 }
             }
             canonical_set(out, ctx, poll)
@@ -572,8 +624,8 @@ pub(crate) fn materialized_identity(
             reserve(&mut out, function.len(), poll)?;
             for (key, value) in function.iter() {
                 out.push((
-                    materialized_identity(&key, ctx, poll, depth + 1)?,
-                    materialized_identity(value, ctx, poll, depth + 1)?,
+                    listed_identity(&key, ctx, poll, depth + 1, known)?,
+                    listed_identity(value, ctx, poll, depth + 1, known)?,
                 ));
             }
             Ok(match &function.0.repr {

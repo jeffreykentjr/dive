@@ -220,7 +220,7 @@ impl Core {
         let _control = crate::host::HostControlScope {
             core: self.clone(),
             token,
-            _thread: std::marker::PhantomData,
+            _sorts: dive_value::stop::host(self.host.clone()),
         };
         let look = Look {
             core: self,

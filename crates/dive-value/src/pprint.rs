@@ -14,6 +14,13 @@ use std::fmt::Write as _;
 /// TLC's default width (`tlc2.value.Values.width`, 80).
 pub const WIDTH: usize = 80;
 
+/// The most bytes that a layout takes, its indentation included. A text that
+/// would take more stays on one line.
+const MOST: usize = 1 << 28;
+
+/// The bytes that the parsed form takes for one of the text, about.
+const PARSED: usize = 32;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
     Constant,
@@ -288,6 +295,8 @@ impl Parser<'_> {
 
 struct Formatter<'a> {
     s: &'a [u16],
+    /// The bytes it may still write.
+    left: std::cell::Cell<usize>,
 }
 
 fn ulen(s: &str) -> i64 {
@@ -300,7 +309,16 @@ impl Formatter<'_> {
     }
 
     fn format(&self, n: &Node, width: i64, trailer: i64, pad: &str) -> PResult<String> {
-        if n.len() <= width - trailer {
+        let fits = n.len() <= width - trailer;
+        // The text, or the indentation of the lines after the first.
+        let written = match n.kind {
+            _ if fits || n.children.is_empty() => n.last - n.first,
+            Kind::Function | Kind::Record => 2 * n.children.len() * pad.len(),
+            _ => (n.children.len() - 1) * pad.len(),
+        };
+        let left = self.left.get().checked_sub(written);
+        self.left.set(left.ok_or(Fail)?);
+        if fits {
             return Ok(self.text(n));
         }
         match n.kind {
@@ -436,9 +454,17 @@ pub fn ppr(value: &str) -> String {
     ppr_width(value, WIDTH)
 }
 
-/// `PrettyPrint.mypp(value, width)`: returns `value` unchanged when it does not parse.
+/// `PrettyPrint.mypp(value, width)`: returns `value` unchanged when it does not
+/// parse, or when its layout would take more than 2^28 bytes.
 #[must_use]
 pub fn ppr_width(value: &str, width: usize) -> String {
+    laid_out(value, width, MOST)
+}
+
+fn laid_out(value: &str, width: usize, most: usize) -> String {
+    if value.len() > most.saturating_mul(8) / PARSED {
+        return value.to_owned();
+    }
     let units: Vec<u16> = value.encode_utf16().collect();
     let parser = Parser {
         s: &units,
@@ -450,7 +476,26 @@ pub fn ppr_width(value: &str, width: usize) -> String {
     if tree.last + 1 < units.len() {
         return value.to_owned();
     }
-    let f = Formatter { s: &units };
+    let f = Formatter {
+        s: &units,
+        left: std::cell::Cell::new(most),
+    };
     f.format(&tree, i64::try_from(width).unwrap_or(i64::MAX), 0, "")
         .unwrap_or_else(|_| value.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_layout_that_is_too_long_stays_on_one_line() {
+        let text = (0..14).fold("1".to_owned(), |v, _| format!("<<{v}, {v}>>"));
+        let layout = ppr_width(&text, 4);
+        assert!(layout.len() > 6 * text.len());
+        assert_eq!(laid_out(&text, 4, layout.len()), layout);
+        assert_eq!(laid_out(&text, 4, 4 * text.len()), text);
+        // The text alone is too long.
+        assert_eq!(laid_out(&text, 4, text.len()), text);
+    }
 }

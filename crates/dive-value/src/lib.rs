@@ -49,6 +49,7 @@ pub const SOURCE_DIGEST: &str = env!("DIVE_SOURCE_DIGEST");
 
 mod atom;
 pub mod codec;
+mod comparable;
 mod construction;
 pub use construction::ConstructionError;
 mod ctx;
@@ -74,6 +75,8 @@ mod subsets;
 mod text;
 pub mod tlc;
 mod value;
+#[doc(hidden)]
+pub mod walk;
 
 pub use atom::{Atom, Interner};
 pub use ctx::{Ctx, IntMode, ValueOrder};
@@ -84,8 +87,9 @@ pub use int::Int;
 pub use names::NameError;
 pub use receiver::{ReceiverDomain, ReceiverFailure, ReceiverMethod};
 pub use room::{
-    LARGE_ALLOCATION, MAX_SET_BYTES, MemoryLimit, MemoryLimitScope, SetRoom, limit_memory,
-    memory_allows, memory_is_limited, refused_for_memory,
+    LARGE_ALLOCATION, MAX_SET_BYTES, MAX_TEXT_BYTES, MemoryLimit, MemoryLimitScope, SetRoom,
+    limit_memory, memory_allows, memory_is_limited, refused_for_memory, sequence_room, text_room,
+    written_room,
 };
 pub use stream::{ConcreteSubsetStream, SubsetCommit, SubsetScratch};
 pub use subsets::{MAX_SIZED_SUBSET_ELEMENTS, next_sized_subset, sized_subset_count};

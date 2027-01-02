@@ -12,6 +12,9 @@
 //! `unsupported: undecided-unspecified-dependence` when the bounded
 //! enumeration cannot tell.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use dive_value::{Ctx, SetKind, Value, tlc};
 
 use crate::error::{EvalError, Result};
@@ -453,10 +456,13 @@ pub(crate) struct Kernel<'a> {
     /// Whether a typed model value outside its type is an atom, not TLC's
     /// error ([`Self::for_set`]).
     typed_atoms: bool,
+    /// Whether two parts are equal where that is certain: two values built
+    /// from shared parts have 2^n paths to a pair of them.
+    known: dive_value::walk::Known,
 }
 
 impl<'a> Kernel<'a> {
-    pub(crate) const fn new(ctx: Ctx) -> Self {
+    pub(crate) fn new(ctx: Ctx) -> Self {
         Self {
             ctx,
             atoms: Vec::new(),
@@ -464,11 +470,12 @@ impl<'a> Kernel<'a> {
             poll: None,
             unmet: Vec::new(),
             typed_atoms: false,
+            known: dive_value::walk::Known::new(),
         }
     }
 
     /// A query that polls `poll` as it works.
-    pub(crate) const fn with_poll(ctx: Ctx, poll: Poll<'a>) -> Self {
+    pub(crate) fn with_poll(ctx: Ctx, poll: Poll<'a>) -> Self {
         Self {
             ctx,
             atoms: Vec::new(),
@@ -476,6 +483,7 @@ impl<'a> Kernel<'a> {
             poll: Some(poll),
             unmet: Vec::new(),
             typed_atoms: false,
+            known: dive_value::walk::Known::new(),
         }
     }
 
@@ -483,7 +491,7 @@ impl<'a> Kernel<'a> {
     /// of a domain. The spec compares nothing there, so a typed model value
     /// against a value outside its type is open, at any depth, instead of
     /// TLC's error.
-    const fn for_set(ctx: Ctx) -> Self {
+    fn for_set(ctx: Ctx) -> Self {
         let mut kernel = Self::new(ctx);
         kernel.typed_atoms = true;
         kernel
@@ -491,7 +499,7 @@ impl<'a> Kernel<'a> {
 
     /// A query about an identification of this one's atoms, as
     /// [`Self::for_set`].
-    const fn within(&self) -> Self {
+    fn within(&self) -> Self {
         Self {
             ctx: self.ctx,
             atoms: Vec::new(),
@@ -499,6 +507,7 @@ impl<'a> Kernel<'a> {
             poll: self.poll,
             unmet: Vec::new(),
             typed_atoms: true,
+            known: dive_value::walk::Known::new(),
         }
     }
 
@@ -600,6 +609,17 @@ impl<'a> Kernel<'a> {
     /// a symbolic operand or the step bound.
     pub(crate) fn eq(&mut self, a: &Value, b: &Value) -> Result<Form> {
         self.step()?;
+        if let Some(same) = self.known.get(a, b) {
+            return Ok(Form::of(same));
+        }
+        let form = self.eq_parts(a, b)?;
+        if let Some(same) = form.constant() {
+            self.known.keep(a, b, same);
+        }
+        Ok(form)
+    }
+
+    fn eq_parts(&mut self, a: &Value, b: &Value) -> Result<Form> {
         if a == b {
             return Ok(Form::T);
         }
@@ -1322,7 +1342,7 @@ fn cyclic(edges: &[Vec<usize>], state: &mut [u8], i: usize) -> bool {
 
 /// A value as TLC prints it, for messages.
 pub(crate) fn show(v: &Value, ctx: Ctx) -> String {
-    dive_value::print::to_tlc_string(v, ctx).unwrap_or_else(|_| v.kind_name().to_owned())
+    dive_value::print::message_text(v, ctx).unwrap_or_else(|_| v.kind_name().to_owned())
 }
 
 /// Settles `form` about `what` into a Boolean or the `unspecified-value`
@@ -1351,6 +1371,8 @@ const UNDECIDED: &str = "undecided-unspecified-dependence: ";
 /// A reading in progress: the open equalities one run of a judgment has
 /// met, in order, and how it decided them (see [`dive_value::readings`]).
 struct Reading {
+    /// Names the run among all of this process.
+    run: u64,
     prefix: Vec<bool>,
     atoms: Vec<(Value, Value)>,
     decisions: Vec<(bool, bool)>,
@@ -1391,6 +1413,11 @@ pub(crate) fn reading_active() -> bool {
     READING.with(|r| r.borrow().is_some())
 }
 
+/// The run under an assumed reading that this thread is in, or zero.
+pub(crate) fn reading_run() -> u64 {
+    READING.with(|r| r.borrow().as_ref().map_or(0, |st| st.run))
+}
+
 /// Runs `work` with no reading assumed, for an answer that must not depend on
 /// the reading being run.
 pub(crate) fn without_reading<T>(work: impl FnOnce() -> T) -> T {
@@ -1402,8 +1429,11 @@ pub(crate) fn without_reading<T>(work: impl FnOnce() -> T) -> T {
 
 /// Starts a run under the reading that `prefix` begins.
 pub(crate) fn begin_reading(prefix: &[bool]) {
+    static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     READING.with(|r| {
         *r.borrow_mut() = Some(Reading {
+            run,
             prefix: prefix.to_vec(),
             atoms: Vec::new(),
             decisions: Vec::new(),
@@ -1599,6 +1629,7 @@ fn decide_in(ctx: Ctx, st: &mut Reading, a: &Value, b: &Value) -> Result<bool> {
         poll: None,
         unmet: Vec::new(),
         typed_atoms: false,
+        known: dive_value::walk::Known::new(),
     };
     let checked = kernel.consistency(base).and_then(|off| {
         let unmet = std::mem::take(&mut kernel.unmet);
@@ -1847,8 +1878,9 @@ fn holds_any(v: &Value, nodes: &[Value], depth: u8) -> bool {
 /// A determined comparison shape (ADR 0172 rule 8): two distinct values of
 /// one shape are unequal in every model of TLA+, because every position
 /// they share holds scalars of one kind, and positions they do not share
-/// make their domains differ in size or in determined keys.
-#[derive(Clone, PartialEq, Eq)]
+/// make their domains differ in size or in determined keys. Parts that a
+/// value shares, its shape shares.
+#[derive(Clone)]
 pub(crate) enum Shape {
     /// No constraint: an untyped model value, or an element of `{}`.
     Hole,
@@ -1856,88 +1888,226 @@ pub(crate) enum Shape {
     Int,
     Str,
     /// An explicit finite set, with its elements' shape.
-    Set(Box<Shape>),
+    Set(Arc<Shape>),
     /// `<<>>`, which differs from every nonempty function by domain size.
     Empty,
     /// A nonempty tuple, by index.
-    Tuple(Vec<Shape>),
+    Tuple(Arc<Vec<Shape>>),
     /// A nonempty record, by field.
-    Record(Vec<(dive_value::Atom, Shape)>),
+    Record(Arc<Vec<(dive_value::Atom, Shape)>>),
 }
 
-/// The shape of `v`, or `None` where this check does not model it.
-fn shape(v: &Value) -> Option<Shape> {
-    Some(match v {
-        Value::Bool(_) => Shape::Bool,
-        Value::Int(_) | Value::BigInt(_) => Shape::Int,
-        Value::Str(_) => Shape::Str,
-        Value::Model(m) if m.mv_type().is_none() => Shape::Hole,
-        Value::Model(_) => return None,
-        Value::Set(s) => {
-            if s.as_interval().is_some() {
-                return Some(Shape::Set(Box::new(Shape::Int)));
-            }
-            let mut acc = Shape::Hole;
-            for e in s.stored_elements()? {
-                acc = unify(acc, shape(e)?)?;
-            }
-            Shape::Set(Box::new(acc))
+/// The address of a part that has another owner. A part with one owner is met
+/// once for each time its owner is, so nothing is kept for it.
+fn owned<T>(part: &Arc<T>) -> Option<usize> {
+    (Arc::strong_count(part) > 1).then_some(Arc::as_ptr(part) as usize)
+}
+
+impl Shape {
+    /// The address of a shape that another shape, or the walk, has too.
+    fn shared(&self) -> Option<usize> {
+        match self {
+            Self::Set(part) => owned(part),
+            Self::Tuple(items) => owned(items),
+            Self::Record(fields) => owned(fields),
+            _ => None,
         }
-        Value::Fcn(f) if f.is_empty() => Shape::Empty,
-        Value::Fcn(f) => {
-            if let Some(items) = f.as_tuple() {
-                Shape::Tuple(items.iter().map(shape).collect::<Option<_>>()?)
-            } else {
-                let fields = f.as_record()?;
-                let mut out = Vec::with_capacity(fields.len());
-                for (k, x) in fields {
-                    out.push((k.clone(), shape(x)?));
+    }
+
+    /// Whether `x` fits this shape of other values: then it equals one of
+    /// them only if the two are the same value.
+    pub(crate) fn fits(&self, x: &Value, poll: Poll<'_>) -> Result<bool> {
+        let mut shapes = Shapes::new(poll);
+        let Some(x) = shapes.shape(x)? else {
+            return Ok(false);
+        };
+        Ok(shapes.unify(self.clone(), x)?.is_some())
+    }
+}
+
+/// The shapes that one walk found: each shared part of a value, and each pair
+/// of shared parts of two shapes, is read once. The values must outlive it.
+struct Shapes<'p> {
+    poll: Poll<'p>,
+    read: u32,
+    known: HashMap<usize, Option<Shape>>,
+    /// By the addresses of both operands, which it holds, so that no address
+    /// is used again.
+    unified: HashMap<(usize, usize), (Shape, Shape, Option<Shape>)>,
+}
+
+impl<'p> Shapes<'p> {
+    /// The parts read between two polls.
+    const PART: u32 = 1 << 10;
+
+    fn new(poll: Poll<'p>) -> Self {
+        Self {
+            poll,
+            read: 0,
+            known: HashMap::new(),
+            unified: HashMap::new(),
+        }
+    }
+
+    fn step(&mut self) -> Result<()> {
+        self.read += 1;
+        if self.read == Self::PART {
+            self.read = 0;
+            (self.poll)()?;
+        }
+        Ok(())
+    }
+
+    /// The shape of `v`, or `None` where this check does not model it.
+    fn shape(&mut self, v: &Value) -> Result<Option<Shape>> {
+        self.step()?;
+        let address = dive_value::walk::shared(v);
+        if let Some(address) = address
+            && let Some(known) = self.known.get(&address)
+        {
+            return Ok(known.clone());
+        }
+        let shape = self.read_shape(v)?;
+        if let Some(address) = address {
+            self.known.insert(address, shape.clone());
+        }
+        Ok(shape)
+    }
+
+    fn read_shape(&mut self, v: &Value) -> Result<Option<Shape>> {
+        Ok(Some(match v {
+            Value::Bool(_) => Shape::Bool,
+            Value::Int(_) | Value::BigInt(_) => Shape::Int,
+            Value::Str(_) => Shape::Str,
+            Value::Model(m) if m.mv_type().is_none() => Shape::Hole,
+            Value::Model(_) => return Ok(None),
+            Value::Set(s) => {
+                if s.as_interval().is_some() {
+                    return Ok(Some(Shape::Set(Arc::new(Shape::Int))));
                 }
-                Shape::Record(out)
+                let Some(elements) = s.stored_elements() else {
+                    return Ok(None);
+                };
+                let Some(all) = self.common(elements)? else {
+                    return Ok(None);
+                };
+                Shape::Set(Arc::new(all))
             }
-        }
-    })
-}
-
-/// The shape both `a` and `b` fit, or `None` when values of the two could
-/// be open: a tuple against a record of one size, a string against a
-/// function, a scalar against another kind.
-fn unify(left: Shape, right: Shape) -> Option<Shape> {
-    use Shape as S;
-    Some(match (left, right) {
-        (S::Hole, kept)
-        | (kept, S::Hole)
-        | (S::Empty, kept @ (S::Empty | S::Tuple(_) | S::Record(_)))
-        | (kept @ (S::Tuple(_) | S::Record(_)), S::Empty) => kept,
-        (scalar @ (S::Bool | S::Int | S::Str), other) if scalar == other => scalar,
-        (S::Set(left), S::Set(right)) => S::Set(Box::new(unify(*left, *right)?)),
-        (S::Tuple(mut acc), S::Tuple(items)) => {
-            // Tuples of different lengths differ by domain size, so only
-            // the shared indexes constrain each other.
-            if items.len() > acc.len() {
-                acc.resize(items.len(), S::Hole);
-            }
-            for (index, item) in items.into_iter().enumerate() {
-                let prev = std::mem::replace(&mut acc[index], S::Hole);
-                acc[index] = unify(prev, item)?;
-            }
-            S::Tuple(acc)
-        }
-        (S::Record(mut acc), S::Record(fields)) => {
-            // Records whose field names differ have different domains:
-            // field names are strings, compared by value.
-            for (name, item) in fields {
-                if let Some(at) = acc.iter().position(|(known, _)| *known == name) {
-                    let prev = std::mem::replace(&mut acc[at].1, S::Hole);
-                    acc[at].1 = unify(prev, item)?;
+            Value::Fcn(f) if f.is_empty() => Shape::Empty,
+            Value::Fcn(f) => {
+                if let Some(items) = f.as_tuple() {
+                    let mut shapes = Vec::with_capacity(items.len());
+                    for item in items {
+                        let Some(shape) = self.shape(item)? else {
+                            return Ok(None);
+                        };
+                        shapes.push(shape);
+                    }
+                    Shape::Tuple(Arc::new(shapes))
                 } else {
-                    acc.push((name, item));
+                    let Some(fields) = f.as_record() else {
+                        return Ok(None);
+                    };
+                    let mut shapes = Vec::with_capacity(fields.len());
+                    for (name, value) in fields {
+                        let Some(shape) = self.shape(value)? else {
+                            return Ok(None);
+                        };
+                        shapes.push((name.clone(), shape));
+                    }
+                    Shape::Record(Arc::new(shapes))
                 }
             }
-            S::Record(acc)
+        }))
+    }
+
+    /// The shape that all of `elems` fit.
+    fn common(&mut self, elems: &[Value]) -> Result<Option<Shape>> {
+        let mut all = Shape::Hole;
+        for e in elems {
+            let Some(shape) = self.shape(e)? else {
+                return Ok(None);
+            };
+            let Some(unified) = self.unify(all, shape)? else {
+                return Ok(None);
+            };
+            all = unified;
         }
-        _ => return None,
-    })
+        Ok(Some(all))
+    }
+
+    /// The shape both fit, or `None` when values of the two could be open: a
+    /// tuple against a record of one size, a string against a function, a
+    /// scalar against another kind.
+    fn unify(&mut self, left: Shape, right: Shape) -> Result<Option<Shape>> {
+        self.step()?;
+        let (Some(a), Some(b)) = (left.shared(), right.shared()) else {
+            return self.unify_parts(left, right);
+        };
+        if a == b {
+            return Ok(Some(left));
+        }
+        if let Some((_, _, known)) = self.unified.get(&(a, b)) {
+            return Ok(known.clone());
+        }
+        let unified = self.unify_parts(left.clone(), right.clone())?;
+        self.unified.insert((a, b), (left, right, unified.clone()));
+        Ok(unified)
+    }
+
+    fn unify_parts(&mut self, left: Shape, right: Shape) -> Result<Option<Shape>> {
+        use Shape as S;
+        Ok(Some(match (left, right) {
+            (S::Hole, kept)
+            | (kept, S::Hole)
+            | (S::Empty, kept @ (S::Empty | S::Tuple(_) | S::Record(_)))
+            | (kept @ (S::Tuple(_) | S::Record(_)), S::Empty) => kept,
+            (S::Bool, S::Bool) => S::Bool,
+            (S::Int, S::Int) => S::Int,
+            (S::Str, S::Str) => S::Str,
+            (S::Set(left), S::Set(right)) => {
+                let (left, right) = (Arc::unwrap_or_clone(left), Arc::unwrap_or_clone(right));
+                let Some(part) = self.unify(left, right)? else {
+                    return Ok(None);
+                };
+                S::Set(Arc::new(part))
+            }
+            (S::Tuple(mut all), S::Tuple(items)) => {
+                // Tuples of different lengths differ by domain size, so only
+                // the shared indexes constrain each other.
+                let acc = Arc::make_mut(&mut all);
+                if items.len() > acc.len() {
+                    acc.resize(items.len(), S::Hole);
+                }
+                for (slot, item) in acc.iter_mut().zip(items.iter()) {
+                    let prev = std::mem::replace(slot, S::Hole);
+                    let Some(part) = self.unify(prev, item.clone())? else {
+                        return Ok(None);
+                    };
+                    *slot = part;
+                }
+                S::Tuple(all)
+            }
+            (S::Record(mut all), S::Record(fields)) => {
+                // Records whose field names differ have different domains:
+                // field names are strings, compared by value.
+                let acc = Arc::make_mut(&mut all);
+                for (name, item) in fields.iter() {
+                    if let Some((_, slot)) = acc.iter_mut().find(|(known, _)| known == name) {
+                        let prev = std::mem::replace(slot, S::Hole);
+                        let Some(part) = self.unify(prev, item.clone())? else {
+                            return Ok(None);
+                        };
+                        *slot = part;
+                    } else {
+                        acc.push((name.clone(), item.clone()));
+                    }
+                }
+                S::Record(all)
+            }
+            _ => return Ok(None),
+        }))
+    }
 }
 
 /// The [`Shape`] all of `elems` fit, if there is one: no pair among them is
@@ -1946,26 +2116,19 @@ pub(crate) fn common_shape<'a>(
     elems: impl IntoIterator<Item = &'a Value>,
     poll: Poll<'_>,
 ) -> Result<Option<Shape>> {
-    let mut acc = Shape::Hole;
+    let mut shapes = Shapes::new(poll);
+    let mut all = Shape::Hole;
     for e in elems {
         poll()?;
-        let Some(s) = shape(e) else {
+        let Some(shape) = shapes.shape(e)? else {
             return Ok(None);
         };
-        let Some(u) = unify(acc, s) else {
+        let Some(unified) = shapes.unify(all, shape)? else {
             return Ok(None);
         };
-        acc = u;
+        all = unified;
     }
-    Ok(Some(acc))
-}
-
-impl Shape {
-    /// Whether `x` fits this shape of other values: then it equals one of
-    /// them only if the two are the same value.
-    pub(crate) fn fits(&self, x: &Value) -> bool {
-        shape(x).is_some_and(|x| unify(self.clone(), x).is_some())
-    }
+    Ok(Some(all))
 }
 
 /// Whether all of `elems` fit one [`Shape`].
@@ -1980,9 +2143,10 @@ fn uniform_shape(elems: &[&Value], poll: Poll<'_>) -> Result<bool> {
 fn sized_groups_apart(elems: &[&Value], poll: &dyn Fn() -> Result<()>) -> Result<bool> {
     const GROUPS: usize = 16;
     let mut groups: Vec<(usize, Shape)> = Vec::new();
+    let mut shapes = Shapes::new(poll);
     for e in elems {
         poll()?;
-        let Some(s) = shape(e) else {
+        let Some(s) = shapes.shape(e)? else {
             return Ok(false);
         };
         let size = match &s {
@@ -1993,7 +2157,7 @@ fn sized_groups_apart(elems: &[&Value], poll: &dyn Fn() -> Result<()>) -> Result
         };
         if let Some((_, g)) = groups.iter_mut().find(|(n, _)| *n == size) {
             let old = std::mem::replace(g, Shape::Hole);
-            let Some(u) = unify(old, s) else {
+            let Some(u) = shapes.unify(old, s)? else {
                 return Ok(false);
             };
             *g = u;
@@ -2006,9 +2170,11 @@ fn sized_groups_apart(elems: &[&Value], poll: &dyn Fn() -> Result<()>) -> Result
     Ok(groups.len() > 1)
 }
 
-/// The poll of a check that has no run to stop for.
+/// The poll of a check that has no run to ask. It counts as steps of the unit
+/// around it ([`dive_value::stop`]), if there is one.
 #[allow(clippy::unnecessary_wraps, reason = "the signature of a poll")]
 pub(crate) fn unpolled() -> Result<()> {
+    dive_value::stop::ticks(Shapes::PART);
     Ok(())
 }
 
@@ -2172,7 +2338,23 @@ fn reading_classes(
 
 #[cfg(test)]
 mod tests {
-    use super::{begin_reading, reading_active, without_reading};
+    use super::{begin_reading, common_shape, reading_active, without_reading};
+    use dive_value::Value;
+
+    /// `v`, and `n` times a tuple of the value before, twice: 2^n paths.
+    fn nest(v: Value, n: usize) -> Value {
+        (0..n).fold(v, |v, _| Value::tuple(vec![v.clone(), v]))
+    }
+
+    #[test]
+    fn the_shape_of_a_shared_part_is_read_once() {
+        let fits = |a: Value, b: Value| {
+            let values = [nest(a, 60), nest(b, 60)];
+            matches!(common_shape(&values, &|| Ok(())), Ok(Some(_)))
+        };
+        assert!(fits(Value::Int(1), Value::Int(2)));
+        assert!(!fits(Value::Int(1), Value::TRUE));
+    }
 
     /// The value of a constant part is kept for the run, so it is not computed
     /// under the reading that asks for it first.

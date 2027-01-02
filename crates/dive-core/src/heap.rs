@@ -10,6 +10,7 @@ use crate::arena::{Arena, Mark};
 use crate::handle::{Handle, K_FCN, K_SET, K_SYM, Tag, fin, int_hash, mix2, mix64, scalar_hash};
 use crate::node::{Kind, View, flags};
 use crate::store::Store;
+use crate::walk::Question;
 
 /// The error of enumerating a function.
 pub(crate) const ENUMERATED_FUNCTION: &str = "attempted to enumerate a function as a set";
@@ -156,6 +157,8 @@ pub struct Heap {
     pub(crate) sym_images: crate::symmetry::ImageCache,
     /// Which of this heap's sets have an order (`mixed.rs`).
     pub(crate) known: crate::mixed::Known,
+    /// What the walks under way found.
+    pub(crate) walks: crate::walk::Walks,
     work_control: Option<Arc<dyn crate::eval::WorkControl>>,
     /// [`Self::work_control`] for comparisons ([`Self::stoppable`]).
     work_ask: Option<Arc<dyn dive_value::stop::Ask>>,
@@ -270,6 +273,13 @@ impl dive_value::stop::Ask for AskControl {
     }
 }
 
+/// What [`Heap::cmp`] keeps: which of `""` and `<<>>` came first, and the
+/// pairs that are equal apart from that.
+struct Tie {
+    first: Ordering,
+    equal: crate::walk::Equal,
+}
+
 impl Heap {
     /// A heap over `store` with a fresh arena.
     #[must_use]
@@ -291,6 +301,7 @@ impl Heap {
             constant_domains: std::collections::HashMap::new(),
             sym_images: crate::symmetry::ImageCache::default(),
             known: crate::mixed::Known::default(),
+            walks: crate::walk::Walks::default(),
             work_control: None,
             work_ask: None,
             work_steps: std::cell::Cell::new(0),
@@ -387,6 +398,7 @@ impl Heap {
     pub fn rollback(&mut self, mark: Mark) {
         if !self.defer_reclamation {
             self.arena.rollback(mark);
+            self.walks.forget_sets();
         }
     }
 
@@ -666,6 +678,13 @@ impl Heap {
     /// Value equality of two normalized handles.
     #[must_use]
     pub fn eq(&self, a: Handle, b: Handle) -> bool {
+        a == b
+            || (a.is_compound()
+                && b.is_compound()
+                && self.eq_into(a, b, &mut crate::walk::Equal::new()))
+    }
+
+    fn eq_into(&self, a: Handle, b: Handle, equal: &mut crate::walk::Equal) -> bool {
         if a == b {
             return true;
         }
@@ -693,7 +712,14 @@ impl Heap {
             return false;
         }
         dive_value::stop::tick();
-        va.data.iter().zip(vb.data).all(|(&x, &y)| self.eq(x, y))
+        if equal.known(a, b) {
+            return true;
+        }
+        let same = (va.data.iter().zip(vb.data)).all(|(&x, &y)| self.eq_into(x, y, equal));
+        if same {
+            equal.keep(a, b, va.data);
+        }
+        same
     }
 
     /// Whether `a` and `b` are one value as written, where `""` and `<<>>` are
@@ -743,14 +769,17 @@ impl Heap {
         if a == b {
             return Ordering::Equal;
         }
-        let mut tie = Ordering::Equal;
-        self.cmp_into(a, b, &mut tie).then(tie)
+        let mut tie = Tie {
+            first: Ordering::Equal,
+            equal: crate::walk::Equal::new(),
+        };
+        self.cmp_into(a, b, &mut tie).then(tie.first)
     }
 
     /// [`Self::cmp`] with `""` and `<<>>` equal, so that equal sets have one
     /// order whichever form they hold. `tie` keeps which form came first, for
     /// values that differ in nothing else.
-    fn cmp_into(&self, a: Handle, b: Handle, tie: &mut Ordering) -> Ordering {
+    fn cmp_into(&self, a: Handle, b: Handle, tie: &mut Tie) -> Ordering {
         if a == b {
             return Ordering::Equal;
         }
@@ -764,12 +793,12 @@ impl Heap {
                 rb = 3;
             }
             if self.is_empty_sequence(a) {
-                return self.cmp_empty(b, tie);
+                return self.cmp_empty(b, &mut tie.first);
             }
             if self.is_empty_sequence(b) {
                 let mut reversed = Ordering::Equal;
                 let c = self.cmp_empty(a, &mut reversed);
-                *tie = tie.then(reversed.reverse());
+                tie.first = tie.first.then(reversed.reverse());
                 return c.reverse();
             }
             if ra != rb {
@@ -789,7 +818,16 @@ impl Heap {
                 (Some(x), Some(y)) => self.str_cmp(x, y),
                 _ => Ordering::Equal,
             },
-            Tag::Persistent | Tag::Transient => self.cmp_compound(a, b, tie),
+            Tag::Persistent | Tag::Transient => {
+                if tie.equal.known(a, b) {
+                    return Ordering::Equal;
+                }
+                let c = self.cmp_compound(a, b, tie);
+                if c == Ordering::Equal {
+                    tie.equal.keep(a, b, self.view(a).data);
+                }
+                c
+            }
             Tag::Empty => Ordering::Equal,
         }
     }
@@ -818,7 +856,7 @@ impl Heap {
         }
     }
 
-    fn cmp_compound(&self, a: Handle, b: Handle, tie: &mut Ordering) -> Ordering {
+    fn cmp_compound(&self, a: Handle, b: Handle, tie: &mut Tie) -> Ordering {
         dive_value::stop::tick();
         let (va, vb) = (self.view(a), self.view(b));
         if va.is_lazy() || vb.is_lazy() {
@@ -1385,8 +1423,15 @@ impl Heap {
     /// Whether a set is finite (symbolic sets over finite components).
     #[must_use]
     pub fn is_finite(&self, h: Handle) -> bool {
+        self.is_finite_part(h)
+            .unwrap_or_else(|| self.is_finite_whole(h))
+    }
+
+    /// [`Heap::is_finite`] for a value whose kind answers it.
+    #[inline]
+    fn is_finite_part(&self, h: Handle) -> Option<bool> {
         if !h.is_compound() {
-            return true;
+            return Some(true);
         }
         let v = self.view(h);
         match v.kind {
@@ -1397,22 +1442,33 @@ impl Heap {
             | Kind::BigInt
             | Kind::Interval
             | Kind::BigRange
-            | Kind::SetEnum => true,
-            Kind::Nat | Kind::Int | Kind::Minus => false,
-            Kind::SeqSet => self.view_is_empty_set(v.data[0]),
-            Kind::Subset => v.data.iter().all(|&d| self.is_finite(d)),
-            Kind::FcnSet | Kind::Product => {
-                v.data.iter().all(|&d| self.is_finite(d)) || self.decided_by_empty_axis(h)
-            }
-            Kind::RecSet => {
-                v.data[v.data.len() / 2..]
-                    .iter()
-                    .all(|&d| self.is_finite(d))
-                    || self.decided_by_empty_axis(h)
-            }
-            Kind::Union => v.data.iter().all(|&d| self.is_finite(d)),
-            Kind::SetPred => self.is_finite(v.data[0]),
+            | Kind::SetEnum => Some(true),
+            Kind::Nat | Kind::Int | Kind::Minus => Some(false),
+            Kind::SeqSet => Some(self.view_is_empty_set(v.data[0])),
+            Kind::Subset
+            | Kind::FcnSet
+            | Kind::Product
+            | Kind::RecSet
+            | Kind::Union
+            | Kind::SetPred => None,
         }
+    }
+
+    fn is_finite_whole(&self, h: Handle) -> bool {
+        if let Some(finite) = self.walks.enter(Question::Finite, h) {
+            return finite;
+        }
+        let v = self.view(h);
+        let all = |parts: &[Handle]| parts.iter().all(|&d| self.is_finite(d));
+        let finite = match v.kind {
+            Kind::FcnSet | Kind::Product => all(v.data) || self.decided_by_empty_axis(h),
+            Kind::RecSet => all(&v.data[v.data.len() / 2..]) || self.decided_by_empty_axis(h),
+            Kind::SetPred => all(&v.data[..1]),
+            // `Subset` and `Union`.
+            _ => all(v.data),
+        };
+        self.walks.leave(Question::Finite, h, Some(&finite));
+        finite
     }
 
     /// Whether an empty axis decides a product, record set or function set
@@ -1549,7 +1605,12 @@ impl Heap {
     }
 
     fn materialize_fresh(&mut self, h: Handle) -> Result<Handle, Error> {
-        self.listing(h, "materializing", |heap, out| heap.build_sorted(&out))
+        if let Some(built) = self.walks.enter(Question::Built, h) {
+            return Ok(built);
+        }
+        let built = self.listing(h, "materializing", |heap, out| heap.build_sorted(&out));
+        self.walks.leave(Question::Built, h, built.as_ref().ok());
+        built
     }
 
     /// The elements of the finite set `h` in canonical order, given to
@@ -1600,9 +1661,18 @@ impl Heap {
     /// The number of elements of a set whose operands give it without
     /// listing it; `None` when they do not.
     pub(crate) fn listed_size(&self, h: Handle, depth: u8) -> Option<u128> {
-        if depth > 16 || !h.is_compound() {
+        if depth > 64 || !h.is_compound() {
             return None;
         }
+        if let Some(size) = self.walks.enter(Question::Listed, h) {
+            return Some(size);
+        }
+        let size = self.listed_size_whole(h, depth);
+        self.walks.leave(Question::Listed, h, Some(&size));
+        size
+    }
+
+    fn listed_size_whole(&self, h: Handle, depth: u8) -> Option<u128> {
         let v = self.view(h);
         let size = |h: Handle| self.listed_size(h, depth + 1);
         match v.kind {
@@ -1759,6 +1829,16 @@ impl Heap {
         if depth >= 64 || !h.is_compound() {
             return Ok(None);
         }
+        if let Some(empty) = self.walks.enter(Question::AxisEmpty, h) {
+            return Ok(empty);
+        }
+        let empty = self.axis_empty(h, depth, work);
+        self.walks
+            .leave(Question::AxisEmpty, h, empty.as_ref().ok());
+        empty
+    }
+
+    fn axis_empty(&self, h: Handle, depth: u8, work: &mut usize) -> Result<Option<bool>, Error> {
         let view = self.view(h);
         match view.kind {
             Kind::Set | Kind::SetEnum => Ok(Some(view.data.is_empty())),
@@ -2350,14 +2430,24 @@ impl Heap {
         };
         let nested =
             |&h: &Handle| children(h).any(|child| children(child).any(Handle::is_compound));
-        match &self.work_ask {
-            Some(ask) if values.iter().any(nested) => dive_value::stop::stoppable(ask, run)
-                .unwrap_or_else(|| {
-                    self.mark_work_interrupted();
-                    Err(Error::stop())
-                }),
-            _ => run(),
+        if values.iter().any(nested) {
+            self.stop_unit(run)
+        } else {
+            run()
         }
+    }
+
+    /// [`Self::stoppable`] for work that a plain value makes long too, as a
+    /// long string does.
+    pub(crate) fn stop_unit<T>(&self, run: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+        let Some(ask) = &self.work_ask else {
+            return run();
+        };
+        dive_value::stop::stoppable(ask, run).unwrap_or_else(|| {
+            self.walks.cut();
+            self.mark_work_interrupted();
+            Err(Error::stop())
+        })
     }
 
     pub(crate) fn mark_work_interrupted(&self) {

@@ -792,6 +792,11 @@ impl Core {
                     let Value::Str(y) = b else {
                         return Err(self.evaluating_error("t \\o s", "string", b));
                     };
+                    let bytes = x.as_str().len() + y.as_str().len();
+                    if bytes >= dive_value::LARGE_ALLOCATION {
+                        self.stop_point()?;
+                        dive_value::text_room(bytes as u64)?;
+                    }
                     return Ok(Value::string(
                         &self.names,
                         &format!("{}{}", x.as_str(), y.as_str()),
@@ -809,7 +814,13 @@ impl Core {
                 if t2.is_empty() {
                     return Ok(self.tuple_value(a));
                 }
-                let mut out = t1.to_vec();
+                let bytes = (t1.len() + t2.len()) * std::mem::size_of::<Value>();
+                if bytes >= dive_value::LARGE_ALLOCATION {
+                    self.stop_point()?;
+                    dive_value::sequence_room(bytes as u64)?;
+                }
+                let mut out = Vec::with_capacity(t1.len() + t2.len());
+                out.extend_from_slice(t1);
                 out.extend_from_slice(t2);
                 Ok(Value::tuple(out))
             }
@@ -858,14 +869,17 @@ impl Core {
                 Ok(Value::TRUE)
             }
             StdOp::TlcToString => {
-                let text = match self.opts.comparisons {
-                    crate::options::Comparisons::Tlc => print::to_tlc_string(v(0)?, self.ctx)?,
-                    // `""` and `<<>>` are one value, so they have one text.
-                    crate::options::Comparisons::Tla => print::to_tlc_string(
-                        &print::empty_string_as_sequence(v(0)?, self.ctx)?,
-                        self.ctx,
-                    )?,
-                };
+                let value = v(0)?;
+                let text = crate::tla_cmp::stoppable(self, || {
+                    Ok(match self.opts.comparisons {
+                        crate::options::Comparisons::Tlc => print::to_tlc_string(value, self.ctx)?,
+                        // `""` and `<<>>` are one value, so they have one text.
+                        crate::options::Comparisons::Tla => print::to_tlc_string(
+                            &print::empty_string_as_sequence(value, self.ctx)?,
+                            self.ctx,
+                        )?,
+                    })
+                })?;
                 Ok(Value::string(&self.names, &text))
             }
             StdOp::TlcAssert => {
@@ -1202,7 +1216,7 @@ impl Core {
 
     /// `Print`'s rendering: a deep-normalized copy, pretty-printed.
     fn print_normalized(&self, v: &Value) -> Result<String> {
-        Ok(print::print_value(v, self.ctx)?)
+        crate::tla_cmp::stoppable(self, || Ok(print::print_value(v, self.ctx)?))
     }
 
     /// The UTF-16 units `begin..end` of `text`, as Java's `substring`.
@@ -1422,6 +1436,11 @@ impl Core {
                 _ => Ok(true),
             };
         };
+        crate::tla_cmp::once(crate::tla_cmp::FINITE, v, || self.is_finite_built(s))
+    }
+
+    /// [`Self::is_finite_set`] of a set.
+    fn is_finite_built(&self, s: &Set) -> Result<bool> {
         // An unbuilt literal (ADR 0172 rule 1) is finite whatever its
         // identity, and so under every reading of it, as in Core.
         if crate::tla_cmp::unbuilt_raw(s).is_some() {
@@ -1537,6 +1556,12 @@ impl Core {
     /// `{A \cap B}` are.
     fn holds_lazy_set(&self, value: &Value) -> Result<bool> {
         self.loop_work()?;
+        crate::tla_cmp::once(crate::tla_cmp::HOLDS_LAZY, value, || {
+            self.part_holds_lazy_set(value)
+        })
+    }
+
+    fn part_holds_lazy_set(&self, value: &Value) -> Result<bool> {
         match value {
             Value::Set(set) => {
                 if set.kind() == SetKind::Deferred && crate::tla_cmp::unbuilt_raw(set).is_none() {
@@ -1573,6 +1598,12 @@ impl Core {
     /// including raw-set length and user-value overrides; no set is converted.
     fn finiteness_empty(&self, value: &Value) -> Result<bool> {
         self.loop_work()?;
+        crate::tla_cmp::once(crate::tla_cmp::FINITE_EMPTY, value, || {
+            self.is_empty_part(value)
+        })
+    }
+
+    fn is_empty_part(&self, value: &Value) -> Result<bool> {
         if let Value::Set(set) = value {
             // An unbuilt literal has an element, so asking whether it is
             // empty must not ask for its identity.

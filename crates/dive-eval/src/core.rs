@@ -207,6 +207,15 @@ pub(crate) fn counted_afresh<T>(work: impl FnOnce() -> T) -> T {
     result
 }
 
+/// What a caller that goes on after an error may read of `outcome`. A stop of
+/// the run says nothing about the value, so it stays an error.
+pub(crate) fn unless_stopped<T>(outcome: Result<T>) -> Result<Result<T>> {
+    match outcome {
+        Err(stop) if stop.class() == crate::ErrorClass::Interrupted => Err(stop),
+        outcome => Ok(outcome),
+    }
+}
+
 impl Core {
     /// Amortized cooperative checkpoint for evaluator-owned loop work.
     #[inline]
@@ -392,10 +401,10 @@ impl Core {
         }
     }
 
-    /// `Values.ppr(v.toString())`.
+    /// `Values.ppr(v.toString())` for an error message, which shows at most
+    /// 2^20 values.
     pub(crate) fn ppr(&self, v: &Value) -> String {
-        dive_value::print::print_value(v, self.ctx)
-            .unwrap_or_else(|_| dive_value::print::to_tlc_string_lenient(v, self.ctx))
+        dive_value::print::error_text(v, self.ctx)
     }
 
     /// The elements of a set in exploration order: TLC's
@@ -426,6 +435,10 @@ impl Core {
     /// enumerate (`SubsetValue`, `SetOfFcnsValue`); a refusal where dive does
     /// not reproduce TLC's message.
     pub(crate) fn enum_guard(&self, set: &dive_value::Set) -> Result<()> {
+        passes(crate::tla_cmp::LISTED, set, || self.parts_enum_guard(set))
+    }
+
+    fn parts_enum_guard(&self, set: &dive_value::Set) -> Result<()> {
         let comps = set.components();
         match set.kind() {
             SetKind::Subset => {
@@ -474,9 +487,11 @@ impl Core {
                 }
             }
             SetKind::Product | SetKind::RcdSet => {
-                if self.empty_axis(set) {
-                    return Ok(());
-                }
+                let failed = match self.axes(set)? {
+                    Ok(true) => return Ok(()),
+                    Ok(false) => None,
+                    Err(error) => Some(error),
+                };
                 for (_, c) in &comps {
                     if is_user_value(c) {
                         return Err(EvalError::unsupported(format!(
@@ -488,6 +503,13 @@ impl Core {
                     if let Value::Set(cs) = c {
                         self.enum_guard(cs)?;
                     }
+                }
+                // Listing the axis again would fail as it did, and take as
+                // long: twice as long for each set the chain is deep.
+                if let Some(error) = failed
+                    && comps.iter().all(|(_, c)| matches!(c, Value::Set(_)))
+                {
+                    return Err(error);
                 }
             }
             SetKind::Seq | SetKind::Nat | SetKind::Int | SetKind::Strings => {
@@ -505,14 +527,27 @@ impl Core {
     /// before it is a set. TLC reads no axis after an empty one. An axis that
     /// has no value, or whose identity TLA+ leaves open, answers `false`: the
     /// caller's enumeration of the axes reports it.
-    pub(crate) fn empty_axis(&self, set: &dive_value::Set) -> bool {
-        matches!(set.kind(), SetKind::Product | SetKind::RcdSet)
-            && dive_value::tlc::is_empty(&Value::Set(set.clone()), self.ctx).unwrap_or(false)
+    /// A stop of the run is an error.
+    pub(crate) fn empty_axis(&self, set: &dive_value::Set) -> Result<bool> {
+        Ok(self.axes(set)?.unwrap_or(false))
+    }
+
+    /// [`Self::empty_axis`], with the error of an axis that has no answer.
+    fn axes(&self, set: &dive_value::Set) -> Result<Result<bool>> {
+        if !matches!(set.kind(), SetKind::Product | SetKind::RcdSet) {
+            return Ok(Ok(false));
+        }
+        let empty = dive_value::tlc::is_empty(&Value::Set(set.clone()), self.ctx);
+        unless_stopped(empty.map_err(EvalError::from))
     }
 
     /// TLC's error for the size of a lazy set with a component that is a
     /// special set constant (`UserValue.size`).
     pub(crate) fn size_guard(&self, set: &dive_value::Set) -> Result<()> {
+        passes(crate::tla_cmp::SIZED, set, || self.parts_size_guard(set))
+    }
+
+    fn parts_size_guard(&self, set: &dive_value::Set) -> Result<()> {
         if let Some((d, r)) = set.as_fcn_set()
             && structural_set_operand(d)
             && structural_set_operand(r)
@@ -530,7 +565,7 @@ impl Core {
             }
             return self.component_size_guard(d);
         }
-        if self.empty_axis(set) {
+        if self.empty_axis(set)? {
             return Ok(());
         }
         for (_, c) in set.components() {
@@ -763,11 +798,21 @@ pub(crate) fn is_enumerable(v: &Value) -> bool {
 /// The value order in which `TLC` enumerates normalized sets.
 pub(crate) const TLC_ORDER: ValueOrder = ValueOrder::Tlc;
 
+/// Runs `guard` on `set` once in a walk ([`dive_value::walk`]).
+fn passes(question: u8, set: &dive_value::Set, guard: impl FnOnce() -> Result<()>) -> Result<()> {
+    let value = Value::Set(set.clone());
+    crate::tla_cmp::once(question, &value, || guard().map(|()| true)).map(|_| ())
+}
+
 // Structural isEmpty/size checks cannot execute a lazy predicate. Keep existing
 // guarded refusals for deferred operands until their evaluation order is ported.
 fn structural_set_operand(value: &Value) -> bool {
     let mut todo = vec![value.clone()];
+    let mut met = dive_value::walk::Met::default();
     while let Some(v) = todo.pop() {
+        if met.again(&v) {
+            continue;
+        }
         if let Value::Fcn(f) = &v {
             todo.extend(f.iter().flat_map(|(d, v)| [d, v.clone()]));
             continue;

@@ -69,7 +69,7 @@ fn materialized(core: &Core, value: &Value) -> Result<Value> {
 
 /// Runs `run`, which keeps no state, so that the run's stop ends the
 /// comparisons in it too ([`dive_value::stop`]).
-fn stoppable<T>(core: &Core, run: impl FnOnce() -> Result<T>) -> Result<T> {
+pub(crate) fn stoppable<T>(core: &Core, run: impl FnOnce() -> Result<T>) -> Result<T> {
     let host: std::sync::Arc<dyn dive_value::stop::Ask> = core.host.clone();
     dive_value::stop::stoppable(&host, run).unwrap_or_else(|| Err(core.host.stopped()))
 }
@@ -142,16 +142,17 @@ fn polled_every<T>(
 /// or the set of the function with the empty domain.
 fn decided_by_empty_axis(core: &Core, set: &Set) -> Result<Option<Value>> {
     if set.kind() != SetKind::FcnSet {
-        return Ok(core.empty_axis(set).then(|| Value::empty_set(core.ctx)));
+        return Ok(core.empty_axis(set)?.then(|| Value::empty_set(core.ctx)));
     }
-    let empty = |set: &Value| tlc::is_empty(set, core.ctx).unwrap_or(false);
-    if empty(&Value::Set(set.clone())) {
+    let empty = |set: &Value| -> Result<bool> {
+        let empty = tlc::is_empty(set, core.ctx).map_err(crate::EvalError::from);
+        Ok(crate::core::unless_stopped(empty)?.unwrap_or(false))
+    };
+    if empty(&Value::Set(set.clone()))? {
         return Ok(Some(Value::empty_set(core.ctx)));
     }
-    if set
-        .components()
-        .first()
-        .is_some_and(|(_, domain)| empty(domain))
+    if let Some((_, domain)) = set.components().first()
+        && empty(domain)?
     {
         let function = Value::tuple_fcn(Vec::new());
         return Ok(Some(Value::set(vec![function], core.ctx)?));
@@ -207,6 +208,13 @@ fn has_unbuilt(v: &Value, depth: u32) -> bool {
     if depth > 64 {
         return false;
     }
+    if !holds(v, &|part| matches!(part, Value::Set(_) | Value::Fcn(_))) {
+        return part_has_unbuilt(v, depth);
+    }
+    once(WRITTEN_UNBUILT, v, || Ok(part_has_unbuilt(v, depth))).unwrap_or(false)
+}
+
+fn part_has_unbuilt(v: &Value, depth: u32) -> bool {
     match v {
         Value::Set(s) => {
             unbuilt_elements(s).is_some()
@@ -308,6 +316,7 @@ fn literal_values(core: &Core, mut values: Vec<Value>) -> Result<Value> {
             std::sync::Arc::new(Unbuilt {
                 elems: values.into(),
                 host: core.host.clone(),
+                failed: std::sync::OnceLock::new(),
             }),
             ctx,
         ));
@@ -329,6 +338,7 @@ fn literal_values(core: &Core, mut values: Vec<Value>) -> Result<Value> {
         std::sync::Arc::new(Unbuilt {
             elems: elems.into(),
             host: core.host.clone(),
+            failed: std::sync::OnceLock::new(),
         }),
         ctx,
     ))
@@ -343,6 +353,9 @@ pub(crate) struct Unbuilt {
     pub(crate) elems: Box<[Value]>,
     /// What may stop the run while the elements are compared.
     host: std::sync::Arc<crate::host::HostSlot>,
+    /// Why it has no elements, outside a reading. A set that holds such sets
+    /// asks each of them many times.
+    failed: std::sync::OnceLock<crate::error::EvalError>,
 }
 
 impl std::fmt::Debug for Unbuilt {
@@ -359,12 +372,20 @@ impl dive_value::DeferredSet for Unbuilt {
     }
 
     fn elements(&self, ctx: dive_value::Ctx) -> dive_value::Result<Vec<Value>> {
-        if crate::eq3::reading_active() {
+        let reading = crate::eq3::reading_active();
+        if reading {
             // The elements depend on the assumed reading.
             dive_value::readings::note_uncacheable();
+        } else if let Some(error) = self.failed.get() {
+            return Err(crate::lazy::to_value_error(error.clone()));
         }
         match crate::eq3::check_identity(&self.elems, ctx, &crate::eq3::unpolled) {
-            Err(error) => Err(crate::lazy::to_value_error(error)),
+            Err(error) => {
+                if !reading && crate::eq3::is_open(&error) {
+                    self.failed.get_or_init(|| error.clone());
+                }
+                Err(crate::lazy::to_value_error(error))
+            }
             Ok(None) => Ok(self.elems.to_vec()),
             Ok(Some(kept)) => Ok(kept),
         }
@@ -442,7 +463,10 @@ pub(crate) fn shaped_member(core: &Core, x: &Value, s: &Set) -> Result<Option<bo
         });
     }
     let shape = s.note::<Read>().and_then(|read| read.shape.as_ref());
-    Ok(shape.filter(|shape| shape.fits(x)).map(|_| s.stores(x)))
+    Ok(match shape {
+        Some(shape) if shape.fits(x, &|| core.loop_work())? => Some(s.stores(x)),
+        _ => None,
+    })
 }
 
 const INTEGER: Class = Class::Scalar(1);
@@ -674,6 +698,29 @@ pub(crate) fn stays_unbuilt(v: &Value) -> bool {
     matches!(v, Value::Set(s) if involves_unbuilt(s))
 }
 
+/// The questions that a walk over shared parts asks once of each
+/// ([`once`]).
+pub(crate) const FINITE: u8 = 0;
+pub(crate) const FINITE_EMPTY: u8 = 1;
+pub(crate) const HOLDS_LAZY: u8 = 2;
+const UNBUILT: u8 = 3;
+const RULE_SIZE: u8 = 4;
+const WRITTEN_UNBUILT: u8 = 5;
+pub(crate) const SIZED: u8 = 6;
+pub(crate) const LISTED: u8 = 7;
+const EMPTY_PART: u8 = 8;
+
+/// What `run` finds about `value`, asked once in a walk
+/// ([`dive_value::walk`]).
+pub(crate) fn once(
+    question: u8,
+    value: &Value,
+    run: impl FnOnce() -> Result<bool>,
+) -> Result<bool> {
+    let question = dive_value::walk::Question::Asked(question);
+    Ok(dive_value::walk::ask(question, value, || run().map(|yes| Some(yes.into())))? == Some(1))
+}
+
 fn involves_unbuilt(set: &dive_value::Set) -> bool {
     if unbuilt_elements(set).is_some() {
         return true;
@@ -684,12 +731,28 @@ fn involves_unbuilt(set: &dive_value::Set) -> bool {
     ) {
         return false;
     }
-    set.components()
-        .iter()
-        .any(|(_, c)| matches!(c, Value::Set(s) if involves_unbuilt(s)))
+    let in_part = || {
+        let parts = set.components();
+        Ok(parts
+            .iter()
+            .any(|(_, c)| matches!(c, Value::Set(s) if involves_unbuilt(s))))
+    };
+    once(UNBUILT, &Value::Set(set.clone()), in_part).unwrap_or(false)
 }
 
 fn rule_size(set: &dive_value::Set, ctx: dive_value::Ctx, poll: Poll<'_>) -> Result<Option<u64>> {
+    let question = dive_value::walk::Question::Asked(RULE_SIZE);
+    let size = dive_value::walk::ask(question, &Value::Set(set.clone()), || {
+        part_rule_size(set, ctx, poll).map(|size| size.map(u128::from))
+    })?;
+    Ok(size.and_then(|size| u64::try_from(size).ok()))
+}
+
+fn part_rule_size(
+    set: &dive_value::Set,
+    ctx: dive_value::Ctx,
+    poll: Poll<'_>,
+) -> Result<Option<u64>> {
     if let Some(elems) = unbuilt_elements(set) {
         // Written elements whose identity is determined are distinct, so
         // they count as written; an open identity is the literal's error.
@@ -894,7 +957,12 @@ pub(crate) fn member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
                 };
                 return open_kind_member(core, elem, set, what, crate::eq3::Apart::Function);
             }
-            Ok(structural_member(core, elem, set)?)
+            if crate::eq3::reading_active() {
+                return structural_member(core, elem, set);
+            }
+            dive_value::walk::member_once(core.ctx, elem, set, || {
+                structural_member(core, elem, set)
+            })
         }
         SetKind::Subset => {
             if let Value::Model(m) = elem {
@@ -1100,16 +1168,18 @@ fn set_empty(core: &Core, v: &Value, depth: u8) -> Result<bool> {
             let Some((d, r)) = s.as_fcn_set() else {
                 return Ok(false);
             };
-            Ok(!set_empty(core, d, depth + 1)? && set_empty(core, r, depth + 1)?)
+            once(EMPTY_PART, v, || {
+                Ok(!set_empty(core, d, depth + 1)? && set_empty(core, r, depth + 1)?)
+            })
         }
-        SetKind::Product | SetKind::RcdSet => {
+        SetKind::Product | SetKind::RcdSet => once(EMPTY_PART, v, || {
             for (_, factor) in s.components() {
                 if set_empty(core, &factor, depth + 1)? {
                     return Ok(true);
                 }
             }
             Ok(false)
-        }
+        }),
         _ => match unbuilt_raw(s).or_else(|| s.stored_elements()) {
             Some(elems) => Ok(elems.is_empty()),
             None => Ok(s.elements(core.ctx)?.is_empty()),
@@ -1743,7 +1813,8 @@ pub(crate) mod tests {
                     let Some(shape) = shape.expect("no stop") else {
                         continue;
                     };
-                    for x in values.iter().filter(|x| shape.fits(x)) {
+                    let fits = |x: &&Value| shape.fits(x, &crate::eq3::unpolled).expect("no stop");
+                    for x in values.iter().filter(fits) {
                         if elems.contains(x) {
                             assert!(set.stores(x), "{x:?} in {elems:?}");
                             held += 1;

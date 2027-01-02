@@ -498,7 +498,7 @@ impl Set {
     /// [`ErrorKind::TooLarge`] when the set is too large, and comparison errors from
     /// normalization.
     pub fn elements(&self, ctx: Ctx) -> Result<Arc<[Value]>> {
-        self.elements_controlled(ctx, &mut || true)
+        self.elements_controlled(ctx, &mut crate::stop::counted)
             .map_err(uncontrolled)
     }
 
@@ -606,7 +606,7 @@ impl Set {
             return Ok(e.clone());
         }
         let _quiet = quiet::Quiet::enter();
-        self.cached_elements(ctx, &mut || true)
+        self.cached_elements(ctx, &mut crate::stop::counted)
             .map_err(uncontrolled)
     }
 
@@ -1665,7 +1665,7 @@ impl Value {
     /// A symbolic child whose mathematical identity is not established, including
     /// inside a singleton, nested set, function key or function value, or allocation failure.
     pub fn set_canonical(elems: Vec<Self>, ctx: Ctx) -> Result<Self> {
-        Self::set_canonical_controlled(elems, ctx, &mut || true).map_err(uncontrolled)
+        Self::set_canonical_controlled(elems, ctx, &mut crate::stop::counted).map_err(uncontrolled)
     }
 
     /// [`Self::set_canonical`] with a cooperative checkpoint for each value it
@@ -1706,9 +1706,11 @@ impl Value {
     /// # Errors
     /// An unsupported symbolic child, or temporary allocation failure.
     pub fn require_materialized(&self, ctx: Ctx) -> Result<()> {
-        crate::construction::require_closed(self, ctx, &mut || true).map_err(|error| match error {
-            crate::ConstructionError::Value(error) => error,
-            other => ValueError::new(ErrorKind::DiveLimit, other.to_string()),
+        crate::construction::require_closed(self, ctx, &mut crate::stop::counted).map_err(|error| {
+            match error {
+                crate::ConstructionError::Value(error) => error,
+                other => ValueError::new(ErrorKind::DiveLimit, other.to_string()),
+            }
         })
     }
 
@@ -1768,12 +1770,12 @@ impl Value {
     /// # Errors
     /// Provider evaluation errors, unsupported identity, or allocation failure.
     pub fn materialized_identity(&self, ctx: Ctx) -> Result<Self> {
-        crate::construction::materialized_identity(self, ctx, &mut || true, 0).map_err(|error| {
-            match error {
+        crate::construction::materialized_identity(self, ctx, &mut crate::stop::counted, 0).map_err(
+            |error| match error {
                 crate::ConstructionError::Value(error) => error,
                 other => ValueError::new(ErrorKind::DiveLimit, other.to_string()),
-            }
-        })
+            },
+        )
     }
 
     /// Constructs an explicit set with cooperative normalization checkpoints.

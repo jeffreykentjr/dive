@@ -772,9 +772,9 @@ impl WorkControl for Work {
 }
 
 /// Two copies of a set nested 60 deep, in which each set holds the one before
-/// twice, are equal after 2^60 comparisons. Only a stop inside one ends that.
+/// twice, have 2^60 pairs of parts, of which each is compared once.
 #[test]
-fn a_comparison_of_nested_sets_stops_at_the_limit() {
+fn a_comparison_of_nested_sets_reads_each_pair_once() {
     let mut m = machine(false, None);
     let mut nest = |last: i64| {
         let mut set = m.heap.set_from(&mut vec![Handle::int(last).unwrap()]);
@@ -787,6 +787,34 @@ fn a_comparison_of_nested_sets_stops_at_the_limit() {
         set
     };
     let mut copies = vec![nest(1), nest(1)];
+    let other = nest(2);
+    let work = Work::new(1000);
+    m.set_work_control(Some(work.clone()));
+    assert_ne!(copies[0], copies[1]);
+    assert!(crate::compare::equals(&m.heap, copies[0], copies[1]).unwrap());
+    assert!(!crate::compare::equals(&m.heap, copies[0], other).unwrap());
+    m.sort_distinct(&mut copies).unwrap();
+    assert_eq!(copies.len(), 1);
+    assert!(work.polls() < 1000);
+}
+
+/// Two copies of a tuple of 1,300,000 tuples. Only a stop inside a comparison
+/// ends it early.
+#[test]
+fn a_comparison_of_large_values_stops_at_the_limit() {
+    let mut m = machine(false, None);
+    let mut wide = || {
+        let rows: Vec<Handle> = (0..1300)
+            .map(|row| {
+                let row: Vec<Handle> = (0..1000)
+                    .map(|i| m.heap.tuple(&[Handle::int(row * 1000 + i).unwrap()]))
+                    .collect();
+                m.heap.tuple(&row)
+            })
+            .collect();
+        m.heap.tuple(&rows)
+    };
+    let mut copies = vec![wide(), wide()];
     let work = Work::new(3);
     m.set_work_control(Some(work.clone()));
     let stop = crate::compare::equals(&m.heap, copies[0], copies[1]);
