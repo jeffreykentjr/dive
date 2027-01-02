@@ -5390,13 +5390,20 @@ impl Compiler<'_> {
         if let Some(bound) = &mut self.bound_preset {
             bound.extend(preset);
         }
-        let state_only = !self.step && self.names_successor(r.expr);
+        let replaced = !self.step && self.names_successor(r.expr);
         let mut parts = Vec::new();
         self.conjuncts(r.expr, env, &mut parts)?;
         let mut conjuncts = Vec::new();
         for (k, (e, env)) in parts.into_iter().enumerate() {
             let p = self.p(e, env, Mode::Plain)?;
-            if state_only {
+            // Only what can get to the primed variable is evaluated in full
+            // (#3133). A value bound around the role, as a substitution, is
+            // not part of `e`: it shows in the node, unless a call hides it.
+            let hidden = {
+                let info = &self.info[p as usize];
+                info.primed != 0 || info.calls && !(r.substs.is_empty() && r.outer.is_empty())
+            };
+            if replaced && (hidden || self.names_successor(e)) {
                 conjuncts.push(Conjunct {
                     p: self.push(Node::StateOnly(p))?,
                     reads: u64::MAX,
