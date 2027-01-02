@@ -130,6 +130,8 @@ mod symbolic_function_choices;
 mod symbolic_function_guard;
 #[path = "../symbolic_function_sets.rs"]
 mod symbolic_function_sets;
+#[path = "../symbolic_given_keys.rs"]
+mod symbolic_given_keys;
 #[path = "../symbolic_golden/mod.rs"]
 mod symbolic_golden;
 #[path = "../symbolic_graphs.rs"]

@@ -740,6 +740,16 @@ hold. A test of the next state that can hold in several ways, such as
 by name. Moving the disjunction `x \/ TRUE` before the assignment generates two
 successors when `x` is true.
 The transition form used for SMT keeps these alternatives separate.
+
+An action can state its next function by a set and the keys that keep their
+values, as `log' \in [Server -> BoundedSeq(Term, 7)] /\ IsPrefix(log[i], log'[i])
+/\ \A j \in Server \ {i} : log'[j] = log[j]` does. The `\A` then gives the values
+at its keys, and only those at the other keys are listed, with the counts of the
+full list. The `\A` may also stand before the last assignment. Its keys and values
+must not read the next state, and a conjunct before it may read `log'` only as
+`log'[k]` at a key the `\A` leaves free. With another read of `log'`
+there, such as `log' # log`, every function of the set is listed.
+
 In `Init`, a direct replacement can supply several witnesses, but a
 lookup such as `K[1]` tests the selected value once.
 A function may be applied to an index that depends on the state, such as

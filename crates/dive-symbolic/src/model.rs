@@ -178,6 +178,20 @@ impl Env {
             && self.comparisons.is_none()
     }
 
+    /// Whether a binding in scope is an expression or an operator that is read
+    /// where it is used, so that a name can read more than its level says.
+    pub(crate) fn postpones(&self) -> bool {
+        let mut frame = Some(self);
+        while let Some(env) = frame {
+            let scope = env.scope.as_deref();
+            if env.lazy.is_some() || scope.is_some_and(|scope| !scope.operators.is_empty()) {
+                return true;
+            }
+            frame = env.parent();
+        }
+        false
+    }
+
     /// The frame that encloses this one.
     #[must_use]
     pub fn parent(&self) -> Option<&Env> {

@@ -1,6 +1,6 @@
 //! Conjunctions and disjunctions in the action walk.
 
-use super::{Call, action_alternatives, evaluated, one_path, plain_guard, stacked};
+use super::{Call, action_alternatives, determined, evaluated, one_path, plain_guard, stacked};
 use crate::bdd::Bdd;
 use crate::dialect::{self, EmitBranch};
 use crate::error::{Error, require};
@@ -60,7 +60,7 @@ pub(super) fn junction(
         JunctionKind::And => conjunction(
             cx,
             call,
-            items,
+            &parts(cx.ir, kind, items)?,
             call.action_conjunct || level == Level::Action,
             call.guard.clone(),
             call.assigned,
@@ -92,24 +92,29 @@ pub(super) fn conjunction(
         action_conjunct,
     };
     stacked(|| {
+        if determined::conjunction(cx, &item, rest, emit)? {
+            return Ok(());
+        }
         dialect::branches(cx, &item, &mut |cx, guard, assigned| {
             conjunction(cx, call, rest, action_conjunct, guard, assigned, emit)
         })
     })
 }
 
-/// The arms of a disjunction, with nested disjunctions read as their arms,
+/// The items of a junction, with nested ones of its kind read as their items,
 /// as TLC walks them: SANY parses `A \/ B \/ C` as `(A \/ B) \/ C`.
-pub(super) fn disjuncts(ir: &dive_ir::Ir, items: &[ExprId]) -> Result<Vec<ExprId>, Error> {
+pub(super) fn parts(
+    ir: &dive_ir::Ir,
+    kind: JunctionKind,
+    items: &[ExprId],
+) -> Result<Vec<ExprId>, Error> {
     let mut out = Vec::with_capacity(items.len());
     let mut stack: Vec<ExprId> = items.iter().rev().copied().collect();
     while let Some(item) = stack.pop() {
         match &eval::node(ir, item)?.expr {
             Expr::Junction {
-                kind: JunctionKind::Or,
-                items,
-                ..
-            } => stack.extend(items.iter().rev().copied()),
+                kind: inner, items, ..
+            } if *inner == kind => stack.extend(items.iter().rev().copied()),
             _ => out.push(item),
         }
     }
@@ -142,7 +147,7 @@ pub(super) fn boolean_alternatives(
     let mut alternatives = Vec::with_capacity(items.len());
     let mut overlapping = false;
     let mut combined = cx.manager.constant(false);
-    let arms = disjuncts(cx.ir, items)?;
+    let arms = parts(cx.ir, JunctionKind::Or, items)?;
     let mut branching = None;
     for &item in &arms {
         let node = eval::node(cx.ir, item)?;
