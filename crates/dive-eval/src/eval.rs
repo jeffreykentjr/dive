@@ -3392,10 +3392,10 @@ impl Core {
             let Value::Set(s) = &in_val else {
                 return Err(EvalError::bug("reducible non-set"));
             };
-            let elems = self.explore(s)?;
             let mut out = Vec::new();
+            let mut room = dive_value::SetRoom::default();
             let mut open = false;
-            for x in elems.iter() {
+            let mut test = |x: &Value| -> Result<()> {
                 self.loop_work()?;
                 if bound.tuple && !matches!(x, Value::Fcn(f) if f.as_tuple().is_some()) {
                     return Err(EvalError::unsupported(format!(
@@ -3412,7 +3412,7 @@ impl Core {
                     ))
                 });
                 match keep {
-                    Ok(true) => out.push(x.clone()),
+                    Ok(true) => room.push(&mut out, x.clone())?,
                     Ok(false) => {}
                     // As for an unbuilt domain.
                     Err(error)
@@ -3423,10 +3423,13 @@ impl Core {
                     }
                     Err(error) => return Err(error),
                 }
-            }
+                Ok(())
+            };
+            self.each_explored(s, &mut test)?;
             // `new SetEnumValue(vals, inVal.isNormalized())`: enumerating a set
             // enumeration normalizes it, so the result is normalized.
             if !open {
+                dive_value::SetRoom::finish(&out)?;
                 return Ok(Ev::V(self.filtered_set(out)?));
             }
         } else if self.opts.comparisons == Comparisons::Tla {
@@ -3559,6 +3562,36 @@ impl Core {
         self.filter_elements_of(f, &elems)
     }
 
+    /// Gives `test` the elements of a set that [`Self::explore`] lists, until
+    /// one fails.
+    fn each_explored(
+        &self,
+        s: &dive_value::Set,
+        test: &mut dyn FnMut(&Value) -> Result<()>,
+    ) -> Result<()> {
+        match self.large_interval(s)? {
+            Some(mut numbers) => numbers.try_for_each(|x| test(&x)),
+            None => self.explore(s)?.iter().try_for_each(test),
+        }
+    }
+
+    /// The numbers of an interval one at a time, when listing them first would
+    /// cost more than a filter whose predicate fails on one of the first.
+    /// `None` leaves a larger one, whose list may not fit, to
+    /// [`Self::explore`].
+    fn large_interval(&self, s: &dive_value::Set) -> Result<Option<dive_value::SetElementStream>> {
+        const LARGE: u64 = 1 << 20;
+        const LISTED: u64 = 1 << 26;
+        let large = |n| (LARGE..=LISTED).contains(&n);
+        if s.as_interval().is_none()
+            || s.has_cached_elements()
+            || !s.size(self.ctx).is_ok_and(large)
+        {
+            return Ok(None);
+        }
+        Ok(s.concrete_element_stream(self.ctx)?)
+    }
+
     /// The elements of a filter's domain one at a time, in exploration
     /// order, when the domain is large enough that listing it first would
     /// cost more than the filter. `None` leaves the domain, and every error
@@ -3607,7 +3640,6 @@ impl Core {
         s: &dive_value::Set,
         test: &mut dyn FnMut(&Value) -> Result<bool>,
     ) -> Result<Option<bool>> {
-        const SEARCHED: usize = 1 << 26;
         if let Some(f) = deferred_as::<Filter>(s) {
             let Value::Set(domain) = &f.in_val else {
                 return Ok(None);
@@ -3626,15 +3658,17 @@ impl Core {
         let Some(elements) = s.concrete_element_stream(self.ctx)? else {
             return Ok(None);
         };
-        let most = if s
-            .enumeration_bound(self.ctx)
-            .is_some_and(|n| n <= dive_value::MAX_ENUMERATION)
-        {
-            usize::MAX
+        let size = s.enumeration_bound(self.ctx).unwrap_or(u64::MAX);
+        let most = if size <= dive_value::MAX_ENUMERATION {
+            u64::MAX
         } else {
-            SEARCHED
+            // Values this large are compared by how they are written.
+            if CORE_SEARCHED.take() == Some(Value::Set(s.clone())) {
+                return Ok(None);
+            }
+            self.opts.search_limit
         };
-        for (i, x) in elements.enumerate() {
+        for (i, x) in (0_u64..).zip(elements) {
             if i == most {
                 return Ok(None);
             }
@@ -5789,6 +5823,13 @@ fn substituted_scope(
 /// The most elements TLC builds a set of (`-maxSetSize`). A question about a
 /// larger one, which TLC does not answer, may be answered from as many.
 const SHOWN: usize = 1_000_000;
+
+thread_local! {
+    /// The set that Core has searched ([`crate::Evaluator::after_search`]),
+    /// until the first search here.
+    pub(crate) static CORE_SEARCHED: std::cell::Cell<Option<Value>> =
+        const { std::cell::Cell::new(None) };
+}
 
 /// Whether `test` holds for all of `elems`, up to the first for which it
 /// does not.

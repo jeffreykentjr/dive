@@ -430,7 +430,7 @@ impl Model {
     /// skipped, stopping at the first that is not `TRUE`.
     #[must_use]
     pub fn check_assumptions(&self) -> AssumptionOutcome {
-        self.check_assumptions_except(&[])
+        self.check_assumptions_except(&[], None)
     }
 
     /// [`Self::check_assumptions`], skipping `proved`: pure assumptions
@@ -438,7 +438,11 @@ impl Model {
     /// `TRUE`. Skipping one is unobservable: TLC's evaluation of it has no
     /// effect and does not stop the check.
     #[must_use]
-    pub fn check_assumptions_except(&self, proved: &[DefId]) -> AssumptionOutcome {
+    pub fn check_assumptions_except(
+        &self,
+        proved: &[DefId],
+        searched: Option<(DefId, Value)>,
+    ) -> AssumptionOutcome {
         if let Err(error) = self.evaluator.validate_model_context(&self.ir, &self.names) {
             return AssumptionOutcome::Error {
                 def: DefId(u32::MAX),
@@ -456,7 +460,7 @@ impl Model {
                 .collect()
         };
         self.evaluator
-            .check_assumptions(|d| axioms.contains(&d) || proved.contains(&d))
+            .check_assumptions_after(|d| axioms.contains(&d) || proved.contains(&d), searched)
     }
 
     /// The `Print` output collected since the last call (the evaluator's

@@ -131,7 +131,13 @@ pub struct Options {
     pub free_primes: FreePrimes,
     /// Read `@` at a local operator's call site, as in the TLC profile.
     pub tlc_except_at: bool,
+    /// The most elements visited, for one that decides, of a set too large to
+    /// enumerate. Only tests lower it.
+    pub search_limit: u64,
 }
+
+/// [`Options::search_limit`] in both profiles.
+const SEARCH_LIMIT: u64 = 1 << 26;
 
 /// The stack size evaluation needs at [`DEFAULT_MAX_DEPTH`], with room to
 /// spare, in an unoptimized build. Run evaluation on a thread with at least
@@ -156,6 +162,7 @@ impl Options {
             action_composition: ActionComposition::Off,
             free_primes: FreePrimes::Refuse,
             tlc_except_at: true,
+            search_limit: SEARCH_LIMIT,
         }
     }
 
@@ -177,6 +184,7 @@ impl Options {
             action_composition: ActionComposition::Tla,
             free_primes: FreePrimes::Decide,
             tlc_except_at: false,
+            search_limit: SEARCH_LIMIT,
         }
     }
 

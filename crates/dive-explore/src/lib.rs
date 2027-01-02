@@ -3150,6 +3150,7 @@ mod tests {
             bound_preset: Vec::new(),
             startup_assumptions: Vec::new(),
             startup_assumption_false: None,
+            startup_searched: None,
         })
     }
 
@@ -3615,6 +3616,7 @@ mod tests {
             bound_preset: Vec::new(),
             startup_assumptions: Vec::new(),
             startup_assumption_false: None,
+            startup_searched: None,
         };
         let out = explore(
             &plan,

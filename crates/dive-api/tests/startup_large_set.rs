@@ -416,6 +416,20 @@ Replaced == (x > 9 => C = {}) /\ Step
 ====
 ";
 
+/// `NeededWrong` of [`LEFT`] and nothing else. The TLC profile evaluates every
+/// constant definition at start-up, in the check and each time the error is
+/// confirmed.
+const WRONG: &str = r"---- MODULE Left ----
+EXTENDS Naturals, FiniteSets
+CONSTANT C
+VARIABLE x
+Wrong == {i \in 1..16777217 : i > 9 /\ i.a = 1}
+Init == x = 0
+Step == x < 2 /\ x' = x + 1
+NeededWrong == (x = 1 => Cardinality(Wrong) = 0) /\ Step
+====
+";
+
 /// What a run says of the model and of its start-up definitions.
 fn left(
     dir: &std::path::Path,
@@ -423,8 +437,19 @@ fn left(
     more: &str,
     change: impl FnOnce(&mut CheckRequest),
 ) -> Result<Value, Box<dyn std::error::Error>> {
+    left_in(LEFT, dir, next, more, change)
+}
+
+/// [`left`] of another text of the module.
+fn left_in(
+    module: &str,
+    dir: &std::path::Path,
+    next: &str,
+    more: &str,
+    change: impl FnOnce(&mut CheckRequest),
+) -> Result<Value, Box<dyn std::error::Error>> {
     std::fs::create_dir_all(dir)?;
-    std::fs::write(dir.join("Left.tla"), LEFT)?;
+    std::fs::write(dir.join("Left.tla"), module)?;
     let config = dir.join(format!("{next}.cfg"));
     let constant = if more.contains("CONSTANT") {
         ""
@@ -499,7 +524,7 @@ fn a_large_filter_that_fails_is_an_error_where_it_is_needed()
     let dir = std::env::temp_dir().join(format!("dive-left-wrong-{}", std::process::id()));
     for compat_tlc in [false, true] {
         for workers in [1, 4] {
-            let doc = left(&dir, "NeededWrong", "", |r| {
+            let doc = left_in(WRONG, &dir, "NeededWrong", "", |r| {
                 r.compat_tlc = compat_tlc;
                 r.workers = Some(workers);
             })?;
@@ -643,6 +668,80 @@ Outside == ~(UNION {F, {f \in F : 7}} \subseteq {})
                 matches!(status, 3 | 75),
                 "{invariant}/{compat_tlc}: {status} {doc:#}"
             );
+        }
+    }
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+/// Claims about filters of two sets of one size, and what the run says. No
+/// element up to the search limit decides `No`; `Bad` fails on the first.
+const TWO: &[(&str, &str)] = &[
+    // The value of `u` is not needed, whichever set is searched first.
+    (
+        "LET u == No(F) IN IF Bad(G) THEN TRUE ELSE u",
+        "evaluation-error",
+    ),
+    (
+        "LET u == No(F) IN IF Bad(F) THEN TRUE ELSE u",
+        "evaluation-error",
+    ),
+    // Core evaluates the argument at the call, TLC after `Bad(F)`.
+    ("Rec(No(F), 1)", "evaluation-error"),
+    ("Bad(G) \\/ No(F)", "evaluation-error"),
+    ("No(F) \\/ Bad(G)", "unsupported"),
+    ("LET u == No(F) IN IF No(G) THEN TRUE ELSE u", "unsupported"),
+];
+
+/// A search that Core made in vain is left out only where it was made, not in
+/// another set of the same size or for another predicate.
+#[test]
+fn a_search_in_vain_does_not_answer_for_another_one() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("dive-two-large-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    for (i, (claim, expected)) in TWO.iter().enumerate() {
+        for place in ["ASSUME Claim", "ASSUME D \\/ ~D\nASSUME D"] {
+            let file = dir.join("Two.tla");
+            std::fs::write(
+                &file,
+                format!(
+                    r"---- MODULE Two ----
+EXTENDS Integers
+VARIABLE x
+F == [1..5 -> 1..121]
+G == [1..5 -> 2..122]
+No(S) == {{f \in S : f[1] > 200}} = {{}}
+Bad(S) == {{f \in S : f[1].a = 1}} = {{}}
+RECURSIVE Rec(_, _)
+Rec(u, n) == IF n = 0 THEN Bad(F) \/ u ELSE Rec(u, n - 1)
+Claim == {claim}
+D == Claim
+{place}
+Init == x = 0
+Next == x < 2 /\ x' = x + 1
+====
+"
+                ),
+            )?;
+            let config = dir.join("Two.cfg");
+            std::fs::write(&config, "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n")?;
+            for compat_tlc in [false, true] {
+                let doc = check_file(&CheckRequest {
+                    file: file.clone(),
+                    config: Some(config.clone()),
+                    workers: Some(1),
+                    compat_tlc,
+                    seed: Some(0),
+                    fp: Some(0),
+                    search_limit: Some(1 << 12),
+                    ..CheckRequest::default()
+                })?
+                .to_json();
+                assert_eq!(
+                    doc["verdict"], *expected,
+                    "{i} {place} {compat_tlc}: {claim}: {doc:#}"
+                );
+            }
         }
     }
     std::fs::remove_dir_all(&dir)?;

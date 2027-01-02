@@ -875,6 +875,10 @@ pub struct Plan {
     /// compiler evaluated to `FALSE`, where it stopped; `None` when it found
     /// them all `TRUE` or stopped at one it did not evaluate to a Boolean.
     pub startup_assumption_false: Option<dive_ir::DefId>,
+    /// The pure `ASSUME` where the compiler stopped, with the set that it
+    /// searched first in it, for an element that decides, when it found none
+    /// within [`crate::Opts::search_limit`].
+    pub startup_searched: Option<(dive_ir::DefId, dive_value::Value)>,
 }
 
 /// What effects a plan has (`Info::effect`).

@@ -32,10 +32,6 @@ use crate::node::Kind;
 use crate::plan::{Bind, Code, Node, P, SetOp};
 use dive_value::sortable::SortOrder;
 
-/// The most elements visited, for one that decides, of a set of more than
-/// [`MAX_ENUMERATE`] elements.
-const SEARCHED: u64 = 1 << 26;
-
 /// The most compound elements counted by a `Cardinality`.
 const MAX_COUNT: usize = 1 << 28;
 
@@ -269,6 +265,8 @@ impl Machine {
                 }
                 self.each_element_at(code, *body, need, depth, visit)
             }
+            // The elements are asked for here, so a search of them is not
+            // ahead of TLC's.
             Some(Node::Spec(body)) => self
                 .each_element_at(code, *body, need, depth, visit)
                 .map_err(super::speculative),
@@ -372,7 +370,10 @@ impl Machine {
             .listed_size(set, 0)
             .is_some_and(|n| n > MAX_ENUMERATE as u128)
         {
-            left = left.min(SEARCHED);
+            left = left.min(self.opts.search_limit);
+            if let Some(searches) = &mut self.searches {
+                searches.begun += 1;
+            }
         }
         let cursor = if let Some(cursor) = self.wide_powerset(set, need)? {
             limit = "enumerating SUBSET of a set of more than 24 elements";
@@ -395,7 +396,7 @@ impl Machine {
     ) -> Result<bool, Error> {
         let outer = std::mem::replace(&mut self.among_permuted, false);
         let moves = self.order_moves(&[set]);
-        let result = self.each_listed(cursor, moves, left, limit, visit);
+        let result = self.each_listed(cursor, set, moves, left, limit, visit);
         self.among_permuted = outer;
         result
     }
@@ -407,6 +408,7 @@ impl Machine {
     fn each_listed(
         &mut self,
         mut cursor: Cursor,
+        set: Handle,
         moves: bool,
         mut left: u64,
         limit: &str,
@@ -420,6 +422,7 @@ impl Machine {
                 return Ok(decided.is_none());
             };
             if decided.is_none() && left == 0 {
+                self.note_search(set);
                 return Err(Error::too_large(limit));
             }
             left = left.saturating_sub(1);
@@ -443,6 +446,22 @@ impl Machine {
                     }
                 }
             }
+        }
+    }
+
+    /// Keeps `set` when its search, which found no element that decides, is the
+    /// first one.
+    fn note_search(&mut self, set: Handle) {
+        if !matches!(&self.searches, Some(searches) if searches.begun == 1) {
+            return;
+        }
+        let Some(printer) = self.heap.store().printer().cloned() else {
+            return;
+        };
+        let (names, draw) = (&printer.names, crate::print::Conversion::Draw);
+        let value = crate::print::to_value(&mut self.heap, names, set, printer.ctx, draw);
+        if let Some(searches) = &mut self.searches {
+            searches.first = value.ok();
         }
     }
 
