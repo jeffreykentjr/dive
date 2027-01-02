@@ -2055,7 +2055,20 @@ most seeds, reporting a violation of `Inv`.
 dive's default profile gives `s` one value per evaluation of the `LET`, so
 this model succeeds. A `LET` inside the expression, such as
 `x' = LET s == RandomElement({1, 2}) IN s + s`, is drawn once by both tools.
-Both profiles refuse a draw used in two conjuncts.
+Both profiles refuse a draw used in two conjuncts. The default profile also
+refuses a second use inside `ENABLED` or in a recursive operator, as in
+`s = ENABLED (s /\ x' = 1)`, also when one of the uses is in the value of
+another `LET` name. An operator's argument and a value that an `INSTANCE`
+puts for a declaration follow the same rule. A substituted draw that reads no
+variable, as in `INSTANCE M WITH s <- RandomElement({1, 2})`, also has the same
+value in `s'` as in `s`; TLC draws it again there.
+
+An action that a `LET` names is one action too: in `LET A == x' =
+RandomElement(1..9) IN A /\ A`, `A /\ A` means `A`. TLC draws at each use, so
+the step is lost most of the time. The default profile refuses a second use of
+such a name in one evaluation, also in another disjunct or as `~A`, and a use
+under a bound variable or after a conjunct with several successors. One use
+runs, and an action without a draw is not affected.
 
 `--compat=tlc` also refuses the other models where TLC would draw such a
 binding more than once: a second use in the same conjunct, as here, a use

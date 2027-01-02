@@ -66,6 +66,9 @@ impl Compiler<'_> {
             let inner = self.new_env(d, None);
             return self.select(body, inner, path, depth);
         }
+        if self.keeps_draw(e, env)? {
+            return Ok(None);
+        }
         match self.ir.node(e).expr.clone() {
             Expr::Label { body, .. } | Expr::Selected(body) => self.select(body, env, path, depth),
             Expr::FcnApply { fcn, arg } => {

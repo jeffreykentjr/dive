@@ -27,7 +27,7 @@
 //!
 //! Anything else is refused, naming the construct.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use dive_ir::certain::Form;
@@ -358,6 +358,10 @@ enum ArgHow {
     ByName,
 }
 
+/// The refusal of a named value whose effect would happen again or whose
+/// uses could differ.
+const SHARED_EFFECT: &str = "a LET-bound definition, an operator argument or an INSTANCE substitution with an effect (Print, PrintT, RandomElement) used in more than one conjunct, which TLC evaluates again in each (M1 core)";
+
 /// The refusal of a [`Compiler::kept_effect`] that may repeat.
 const KEPT_EFFECT: &str = "a set that TLC keeps lazy, with an effect (Print, PrintT, TLCSet, TLCGet, RandomElement) that TLC performs once, used other than in a single membership test (--compat=tlc)";
 
@@ -387,13 +391,79 @@ struct InitQuery {
     first_slot: u32,
 }
 
+/// The values that splitting bound around a `LET` of a role. Two roles with
+/// the same values come from one evaluation of the `LET`.
+type Around = Vec<(DefId, Slot, Value)>;
+
+/// The readings so far of the names whose value has an effect.
+#[derive(Clone, Default)]
+struct Readings {
+    /// By binding and slot (`Compiler::named_effect`).
+    names: HashMap<(u32, usize), NameReadings>,
+    /// The generator expression of the first reading of each thunk, by slot
+    /// (`Compiler::effect_thunk_use`).
+    thunks: HashMap<u32, u32>,
+    /// The entries of `names` and of `thunks` that were read in the value of
+    /// another name. That value is compiled once for all its readings, so
+    /// these count in each arm (`Compiler::other_arm`).
+    nested: (HashSet<(u32, usize)>, HashSet<u32>),
+}
+
+/// The readings of a name.
+#[derive(Clone, Copy, Default)]
+struct NameReadings {
+    count: u32,
+    /// Whether one evaluates the value again.
+    again: bool,
+}
+
+/// A name that `Compiler::count_reading` counts.
+struct Named {
+    key: (u32, usize),
+    origin: ThunkOrigin,
+    /// The frame, slot and definition of a `LET` name.
+    bound: Option<((usize, usize), DefId)>,
+}
+
+impl Named {
+    /// A declaration that an `INSTANCE` substitutes, bound at `origin`.
+    const fn substituted(origin: ThunkOrigin) -> Self {
+        Self {
+            key: (origin.binding, 0),
+            origin,
+            bound: None,
+        }
+    }
+}
+
+/// What `Compiler::value_of_name` may change.
+struct Probe {
+    readings: Readings,
+    effect_uses: HashMap<(u32, u32), u32>,
+    kept_uses: HashMap<(u32, u32), u32>,
+    kept_unread: HashSet<(u32, u32)>,
+    query_lets: HashMap<(u32, usize, usize), (u32, P)>,
+    /// The slots of each environment, whose `LET` values it may compile.
+    envs: Vec<Vec<Sb>>,
+}
+
 /// Where a thunk was bound (`Compiler::effect_thunk_use`): the generator
 /// expression and the binder epoch at the binding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ThunkOrigin {
+    /// Tells the bindings apart.
+    binding: u32,
     leaf: u32,
     epoch: u32,
     loops: u32,
+}
+
+/// The value of a `LET` name (`Compiler::let_body`).
+enum LetBody {
+    /// A thunk: its slot and body.
+    Kept(u32, P),
+    /// The expression itself, evaluated where the name is read.
+    Evaluated(P),
 }
 
 #[derive(Clone, Debug)]
@@ -502,6 +572,8 @@ struct SubstEntry {
     /// The dynamic context outside the substitution: the stack below its
     /// group.
     depth: usize,
+    /// Where it was bound (`Compiler::count_reading`).
+    origin: ThunkOrigin,
 }
 
 /// What compiling one expression gave so far.
@@ -521,6 +593,8 @@ struct EnvFrame {
     def: DefId,
     slots: Vec<Sb>,
     parent: Option<usize>,
+    /// Where the operands of the operator were bound.
+    origin: ThunkOrigin,
 }
 
 /// Pushes every value operand of `n` (not the bodies of called functions
@@ -635,6 +709,8 @@ struct Info {
     effect: bool,
     /// Reaches such an operator other than `TLCGet`.
     acts: bool,
+    /// Reaches one that draws a random value.
+    draws: bool,
     /// Whether TLC's value of a set expression is `Reducible`,
     /// so that TLC builds a filter, function
     /// or set operation over it eagerly.
@@ -1071,6 +1147,29 @@ pub fn compile_debug(h: &Handoff<'_>, store: Arc<Store>, opts: Opts) -> Result<P
     .map(|(plan, _)| plan)
 }
 
+/// Whether a definition of `ir` names an operator that draws a random value.
+fn draws(ir: &dive_ir::Ir) -> bool {
+    let random = |op: &OpRef| match op {
+        OpRef::Std(op) => crate::stdlib::random_op(*op),
+        OpRef::Def(d) => ir.def(*d).std.is_some_and(crate::stdlib::random_op),
+        _ => false,
+    };
+    ir.defs()
+        .iter()
+        .filter(|d| d.std.is_none() && d.effects.intersects(dive_ir::Effects::ACTS))
+        .any(|d| {
+            let mut exprs = vec![d.body];
+            while let Some(e) = exprs.pop() {
+                let expr = ir.expr(e);
+                if expr.op_refs().into_iter().any(random) {
+                    return true;
+                }
+                exprs.extend(expr.children());
+            }
+            false
+        })
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "ordered role compilation and optional source map finalization"
@@ -1205,7 +1304,12 @@ fn compile_once(
         def_cache: HashMap::new(),
         step: false,
         subst_ids: 0,
-        effect_thunks: HashMap::new(),
+        readings: Readings::default(),
+        bindings: std::cell::Cell::new(0),
+        in_value: 0,
+        draws: draws(h.ir),
+        split_lets: HashMap::new(),
+        split_uses: HashMap::new(),
         thunk_origins: HashMap::new(),
         effect_uses: HashMap::new(),
         kept_uses: HashMap::new(),
@@ -1539,9 +1643,21 @@ struct Compiler<'a> {
     step: bool,
     /// The next `SubstEntry::id`.
     subst_ids: u32,
-    /// The generator expression of the first use of each thunk whose body
-    /// has an effect (`Compiler::effect_thunk_use`).
-    effect_thunks: HashMap<u32, u32>,
+    /// The readings of the names with an effect.
+    readings: Readings,
+    /// The bindings so far (`Compiler::origin`).
+    bindings: std::cell::Cell<u32>,
+    /// Nonzero while the value of a `LET` name is compiled.
+    in_value: u32,
+    /// Whether a definition draws a random value (`Compiler::may_act`).
+    draws: bool,
+    /// The `LET` values, by environment and slot, that
+    /// `Compiler::bind_role_lets` bound: every action split from the `LET`
+    /// has its own.
+    split_lets: HashMap<(usize, usize), Around>,
+    /// The environment of the first action that uses each of them whose
+    /// value has an effect.
+    split_uses: HashMap<DefId, Vec<(Around, usize)>>,
     /// Where each thunk, by frame and slot, was bound.
     thunk_origins: HashMap<(u32, u32), ThunkOrigin>,
     /// The counted uses of each thunk, by frame and slot, whose body has
@@ -1770,8 +1886,10 @@ impl Compiler<'_> {
 
     fn new_env(&mut self, def: DefId, parent: Option<usize>) -> usize {
         let n = self.ir.def(def).frame.len();
+        let origin = self.origin();
         self.envs.push(EnvFrame {
             def,
+            origin,
             slots: vec![Sb::Unset; n],
             parent,
         });
@@ -1822,6 +1940,7 @@ impl Compiler<'_> {
                 i.heavy |= c.heavy;
                 i.effect |= c.effect;
                 i.acts |= c.acts;
+                i.draws |= c.draws;
                 union(&mut i.free, &c.free);
             }
         };
@@ -1840,6 +1959,7 @@ impl Compiler<'_> {
                 i.heavy |= inner.heavy;
                 i.effect |= inner.effect;
                 i.acts |= inner.acts;
+                i.draws |= inner.draws;
                 union(&mut i.free, &inner.free);
                 for b in binds {
                     add(b.domain, i);
@@ -1909,6 +2029,7 @@ impl Compiler<'_> {
                 }
                 i.effect |= crate::stdlib::effectful(*op);
                 i.acts |= crate::stdlib::effectful(*op) && op.acts();
+                i.draws |= crate::stdlib::random_op(*op);
             }
             Node::Implies(a, b)
             | Node::Equiv(a, b)
@@ -1978,6 +2099,7 @@ impl Compiler<'_> {
                     i.heavy |= inner.heavy;
                     i.effect |= inner.effect;
                     i.acts |= inner.acts;
+                    i.draws |= inner.draws;
                     union(&mut i.free, &inner.free);
                 }
             }
@@ -1996,6 +2118,7 @@ impl Compiler<'_> {
                             i.heavy |= inner.heavy;
                             i.effect |= inner.effect;
                             i.acts |= inner.acts;
+                            i.draws |= inner.draws;
                             union(&mut i.free, &inner.free);
                         }
                     }
@@ -3051,7 +3174,10 @@ impl Compiler<'_> {
         if let Some(s) = self.envs[env].slots.get_mut(name.index()) {
             *s = Sb::RecSelf(id, mode);
         }
+        // The body is compiled once for all calls.
+        let twin = std::mem::take(&mut self.twin);
         let r = self.recfun_parts(bounds, body, env, mode);
+        self.twin = twin;
         let ended = self.end_fun(id, lifted);
         self.frame = saved_frame;
         let frame = self.next_slot;
@@ -3242,16 +3368,19 @@ impl Compiler<'_> {
     /// so an argument is refused under a bound variable or after a branch,
     /// as a LET definition is, but only a LET definition counts its uses. `Info` does not follow a compiled function's body, so under
     /// TLC's evaluation the source expression's effects (`source`), which
-    /// see through RECURSIVE operators, decide too.
+    /// see through RECURSIVE operators, decide too. `single` tells that
+    /// [`Self::named_effect`] knows no other reading.
     fn effect_thunk_use(
         &mut self,
         slot: u32,
         body: P,
         argument: bool,
         source: ExprId,
+        single: bool,
     ) -> Result<(), Error> {
-        let effect = self.info.get(body as usize).is_some_and(|i| i.effect);
         let tlc = self.m.heap.store().semantics().tlc_exploration;
+        let draws = !tlc && self.hidden_effects(body, source).1;
+        let effect = draws || self.info.get(body as usize).is_some_and(|i| i.effect);
         let impure = tlc
             && self
                 .ir
@@ -3274,10 +3403,14 @@ impl Compiler<'_> {
             self.kept_unread.insert(key);
         }
         let leaf = self.leaf;
-        if *self.effect_thunks.entry(slot).or_insert(leaf) != leaf {
-            return Err(Error::unsupported(
-                "a LET-bound definition or operator argument with an effect (Print, PrintT, RandomElement) used in more than one conjunct, which TLC evaluates again in each (M1 core)",
-            ));
+        if self.in_value > 0 {
+            self.readings.nested.1.insert(slot);
+        }
+        let first = *self.readings.thunks.entry(slot).or_insert(leaf);
+        // Compiled again, a draw is read from the same thunk, and a single
+        // reading is the same reading.
+        if first != leaf && !(self.twin > 0 && (draws || single)) {
+            return Err(Error::unsupported(SHARED_EFFECT));
         }
         if self.twin > 0 || !tlc {
             return Ok(());
@@ -3308,9 +3441,376 @@ impl Compiler<'_> {
         Ok(())
     }
 
+    /// Counts a reading of the value `p`, bound in slot `at` of `fe`, when it
+    /// has an effect. Returns whether it is the only one so far.
+    ///
+    /// In the default profile a name has one value per binding (D-050). Two
+    /// readings are known to share it when both read the same thunk in one
+    /// generator expression ([`Self::effect_thunk_use`]). A reading `again`
+    /// evaluates the expression itself, so it shares with no other; nor do
+    /// the readings in two actions split from one `LET`, each of which binds
+    /// the name again. Every other pair of readings is refused, also where
+    /// one is in the value of another name or in `ENABLED`. An action has no
+    /// value to keep, so each reading of its name is `again`, and one that
+    /// can run more than once counts as two.
+    ///
+    /// A print or a register without a draw has no value to agree on, and TLC
+    /// repeats it at most uses. So the thunks alone are counted there, and the
+    /// actions split from one `LET`. TLC repeats it too where it reads a name
+    /// bound before a generator with several successors, so such a reading
+    /// does not count as single.
+    ///
+    /// The effects of the expression `source` tell what a call in `p` hides.
+    fn named_effect(
+        &mut self,
+        (fe, at): (usize, usize),
+        p: P,
+        source: ExprId,
+        again: bool,
+    ) -> Result<bool, Error> {
+        let (origin, bound) = match self.envs[fe].slots.get(at) {
+            Some(&Sb::LetVal { def, origin, .. }) => (origin, Some(((fe, at), def))),
+            _ => (self.envs[fe].origin, None),
+        };
+        let name = Named {
+            key: (origin.binding, at),
+            origin,
+            bound,
+        };
+        self.count_reading(&name, p, source, again)
+    }
+
+    /// [`Self::named_effect`] for `name`: a local one, or a declaration that
+    /// an `INSTANCE` substitutes.
+    fn count_reading(
+        &mut self,
+        name: &Named,
+        p: P,
+        source: ExprId,
+        again: bool,
+    ) -> Result<bool, Error> {
+        let (key, origin) = (name.key, name.origin);
+        let node = self.ir.node(source);
+        let action = node.level >= Level::Action;
+        let (mut effect, draws) = self.hidden_effects(p, source);
+        if effect && !self.info[p as usize].calls {
+            // The level is the same at each use.
+            effect = self.level_effects(p).1;
+        }
+        let draws = draws && !self.m.heap.store().semantics().tlc_exploration;
+        if !effect || self.twin > 0 {
+            let count = self.readings.names.get(&key).map_or(0, |r| r.count);
+            return Ok(count <= 1);
+        }
+        if self.in_value > 0 {
+            self.readings.nested.0.insert(key);
+        }
+        let readings = self.readings.names.entry(key).or_default();
+        let mut shared = draws && readings.count > 0 && (readings.again || again);
+        readings.count += 1;
+        readings.again |= again;
+        let repeats = origin.loops != self.loops || origin.epoch != self.epoch;
+        if !draws && repeats {
+            readings.count += 1;
+        }
+        let single = readings.count == 1;
+        if !draws && action {
+            return Ok(single);
+        }
+        if let Some((at, def)) = name.bound
+            && let Some(around) = self.split_lets.get(&at)
+        {
+            let uses = self.split_uses.entry(def).or_default();
+            if let Some((_, first)) = uses.iter().find(|(a, _)| a == around) {
+                shared |= *first != at.0;
+            } else {
+                uses.push((around.clone(), at.0));
+            }
+        }
+        if again && draws {
+            shared |= origin.loops != self.loops || (action && origin.epoch != self.epoch);
+        }
+        if shared {
+            return Err(Error::unsupported(SHARED_EFFECT));
+        }
+        Ok(single)
+    }
+
+    /// Whether the value `p` of `source` has an effect, and whether it draws
+    /// a random value.
+    fn hidden_effects(&self, p: P, source: ExprId) -> (bool, bool) {
+        let info = &self.info[p as usize];
+        let impure = (self.ir.node(source).effects).intersects(dive_ir::Effects::IMPURE);
+        let draws = info.draws || (info.calls && self.may_act(source) && self.calls_draw(p));
+        (info.effect || draws || (info.calls && impure), draws)
+    }
+
+    /// Whether `source` may have an effect other than a `TLCGet`. Its own
+    /// effects leave out those of an argument or a substitution that it
+    /// names, so in a specification that draws such a name counts as one.
+    fn may_act(&self, source: ExprId) -> bool {
+        if (self.ir.node(source).effects).intersects(dive_ir::Effects::ACTS) {
+            return true;
+        }
+        let mut exprs = vec![source];
+        while self.draws
+            && let Some(e) = exprs.pop()
+        {
+            let expr = self.ir.expr(e);
+            match expr {
+                Expr::Local(_) | Expr::SubstRef { .. } => return true,
+                // A `LET` operator can read the frame around it.
+                Expr::Def(d) if self.ir.def(*d).scope != DefScope::TopLevel => return true,
+                _ => {}
+            }
+            let local = |op: &OpRef| matches!(op, OpRef::Def(d) if self.ir.def(*d).scope != DefScope::TopLevel);
+            if expr.op_refs().into_iter().any(local) {
+                return true;
+            }
+            exprs.extend(expr.children());
+        }
+        false
+    }
+
+    /// Whether a function that `p` calls may draw a random value.
+    fn calls_draw(&self, p: P) -> bool {
+        let mut seen = HashSet::new();
+        let mut todo = vec![p];
+        while let Some(p) = todo.pop() {
+            let info = &self.info[p as usize];
+            if info.draws {
+                return true;
+            }
+            if !info.calls || !seen.insert(p) {
+                continue;
+            }
+            let Some(node) = self.code.nodes.get(p as usize) else {
+                return true;
+            };
+            match node {
+                Node::Call { fun, .. } => match self.code.funs.get(*fun as usize) {
+                    Some(f) if !self.open_funs.contains(fun) => todo.push(f.body),
+                    _ => return true,
+                },
+                // The generator is not searched.
+                Node::Enabled { .. } | Node::Composition { .. } => return true,
+                _ => {}
+            }
+            push_operands(node, &mut todo);
+        }
+        false
+    }
+
+    /// [`Self::named_effect`] for the local `r`, bound in slot `at` of `fe`
+    /// to `source`, which [`Self::g_local`] is to inline. In the default
+    /// profile a random value is not inlined but kept for the whole binding:
+    /// the result is that value. One that reads the state `Init` builds
+    /// cannot be kept.
+    fn inlined_effect(
+        &mut self,
+        r: LocalRef,
+        env: usize,
+        (fe, at): (usize, usize),
+        source: ExprId,
+    ) -> Result<Option<P>, Error> {
+        let node = self.ir.node(source);
+        let action = node.level >= Level::Action;
+        let tlc = self.m.heap.store().semantics().tlc_exploration;
+        let impure = node.effects.intersects(dive_ir::Effects::IMPURE);
+        let acts = node.effects.intersects(dive_ir::Effects::ACTS);
+        let lifted = self.outside_lift(fe, at);
+        // Where only a name in `source` draws, its own readings are counted
+        // too, so this need not find each such value.
+        let hidden = !tlc && !action && !lifted && self.may_act(source);
+        if !(impure || hidden) || (action && (tlc || !acts)) {
+            return Ok(None);
+        }
+        if !tlc && acts && lifted {
+            // The function can read the name again in each call.
+            return Err(Error::unsupported(SHARED_EFFECT));
+        }
+        let before = self.probe();
+        self.twin += u32::from(tlc);
+        let value = self.value_of_name((fe, at));
+        self.twin -= u32::from(tlc);
+        let value = match value {
+            Err(_) if !impure => {
+                self.undo(before);
+                return Ok(None);
+            }
+            value => value?,
+        };
+        let draws = !tlc && self.hidden_effects(value, source).1;
+        if draws && !action && self.info[value as usize].primed == 0 {
+            return self.local(r, env, Mode::Plain).map(Some);
+        }
+        // The expression is compiled where the name stands.
+        self.undo(before);
+        if !draws && !impure {
+            return Ok(None);
+        }
+        self.named_effect((fe, at), value, source, true)?;
+        Ok(None)
+    }
+
+    /// [`Self::inlined_effect`] for a declaration that an `INSTANCE`
+    /// substitutes.
+    fn substituted_effect(
+        &mut self,
+        decl: dive_ir::DeclId,
+        env: usize,
+    ) -> Result<Option<P>, Error> {
+        let entry = self.substs.iter().rev().find(|s| s.decl == decl).cloned();
+        let Some(SubstEntry {
+            value: Ok(Arg::Expr { expr: source, .. }),
+            env: at,
+            how,
+            depth,
+            origin,
+            ..
+        }) = entry
+        else {
+            return Ok(None);
+        };
+        let node = self.ir.node(source);
+        if self.m.heap.store().semantics().tlc_exploration || !self.may_act(source) {
+            return Ok(None);
+        }
+        let action = node.level >= Level::Action;
+        let (value, kept) = match how {
+            ArgHow::Alias(p) | ArgHow::Thunk(_, p) => (p, true),
+            ArgHow::ByName => {
+                let before = self.probe();
+                let value = self.outside(depth, |c| c.p(source, at, Mode::Plain));
+                self.undo(before);
+                match value {
+                    Err(_) if !node.effects.intersects(dive_ir::Effects::ACTS) => return Ok(None),
+                    value => (value?, false),
+                }
+            }
+        };
+        if !self.hidden_effects(value, source).1 {
+            return Ok(None);
+        }
+        if self.lifts.last().is_some_and(|lift| at < lift.floor) {
+            // The function can read the name again in each call.
+            return Err(Error::unsupported(SHARED_EFFECT));
+        }
+        if kept && !action {
+            return self.subst_ref(decl, env, Mode::Plain).map(Some);
+        }
+        self.count_reading(&Named::substituted(origin), value, source, true)?;
+        Ok(None)
+    }
+
+    fn probe(&self) -> Probe {
+        Probe {
+            readings: self.readings.clone(),
+            effect_uses: self.effect_uses.clone(),
+            kept_uses: self.kept_uses.clone(),
+            kept_unread: self.kept_unread.clone(),
+            query_lets: self.query_lets.clone(),
+            envs: self.envs.iter().map(|e| e.slots.clone()).collect(),
+        }
+    }
+
+    /// Takes back what was counted and compiled since `before`.
+    fn undo(&mut self, before: Probe) {
+        self.readings = before.readings;
+        self.effect_uses = before.effect_uses;
+        self.kept_uses = before.kept_uses;
+        self.kept_unread = before.kept_unread;
+        self.query_lets = before.query_lets;
+        for (env, slots) in self.envs.iter_mut().zip(before.envs) {
+            env.slots = slots;
+        }
+    }
+
+    /// Whether the name `e`, a local one or a substituted declaration, has a
+    /// random value that is kept for its readings. Its expression must not be
+    /// taken apart then. An action that draws has no such value: what follows
+    /// its name evaluates it again, and is counted here.
+    fn keeps_draw(&mut self, e: ExprId, env: usize) -> Result<bool, Error> {
+        Ok(match self.ir.node(e).expr {
+            Expr::SubstRef {
+                decl,
+                primed: false,
+            } => self.substituted_effect(decl, env)?.is_some(),
+            Expr::Local(r) => {
+                if self.m.heap.store().semantics().tlc_exploration {
+                    return Ok(false);
+                }
+                let fe = self.frame_env(env, r.up)?;
+                let slot = r.slot.index();
+                let source = match self.envs[fe].slots.get(slot) {
+                    Some(Sb::Arg { expr, .. }) => *expr,
+                    Some(Sb::LetVal { def, .. }) => self.ir.def(*def).body,
+                    _ => return Ok(false),
+                };
+                self.inlined_effect(r, env, (fe, slot), source)?.is_some()
+            }
+            _ => false,
+        })
+    }
+
+    /// The value of the name in slot `at` of `fe`, without a reading of it.
+    fn value_of_name(&mut self, (fe, at): (usize, usize)) -> Result<P, Error> {
+        match self.envs[fe].slots[at].clone() {
+            Sb::Arg {
+                how: ArgHow::Alias(p) | ArgHow::Thunk(_, p),
+                ..
+            } => Ok(p),
+            Sb::Arg { expr, env, .. } => self.p(expr, env, Mode::Plain),
+            sb => match self.let_body(fe, at, &sb, Mode::Plain, false)? {
+                LetBody::Kept(_, p) | LetBody::Evaluated(p) => Ok(p),
+            },
+        }
+    }
+
+    /// Ends an arm of an `IF` or `CASE` that began with the readings `before`.
+    /// One arm runs, so the next one begins there too, and what follows
+    /// counts the readings of every arm ([`Self::join_arms`]). TLC's own
+    /// evaluation (`--compat=tlc`) counts the thunks of all arms. Returns the
+    /// readings at the end of the arm.
+    fn other_arm(&mut self, before: &Readings) -> Readings {
+        let mut next = before.clone();
+        let tlc = self.m.heap.store().semantics().tlc_exploration;
+        let after = std::mem::take(&mut self.readings);
+        for (key, readings) in &after.names {
+            if after.nested.0.contains(key) {
+                next.names.insert(*key, *readings);
+            }
+        }
+        for (slot, leaf) in &after.thunks {
+            if tlc || after.nested.1.contains(slot) {
+                next.thunks.insert(*slot, *leaf);
+            }
+        }
+        next.nested = after.nested.clone();
+        self.readings = next;
+        after
+    }
+
+    /// Adds the readings at the `end` of another arm.
+    fn join_arms(&mut self, end: Readings) {
+        for (key, other) in end.names {
+            let readings = self.readings.names.entry(key).or_default();
+            readings.count = readings.count.max(other.count);
+            readings.again |= other.again;
+        }
+        for (slot, leaf) in end.thunks {
+            self.readings.thunks.entry(slot).or_insert(leaf);
+        }
+        self.readings.nested.0.extend(end.nested.0);
+        self.readings.nested.1.extend(end.nested.1);
+    }
+
     /// Where a thunk bound now is bound (`Self::effect_thunk_use`).
     fn origin(&self) -> ThunkOrigin {
+        let binding = self.bindings.get().wrapping_add(1);
+        self.bindings.set(binding);
         ThunkOrigin {
+            binding,
             leaf: self.leaf,
             epoch: self.epoch,
             loops: self.loops,
@@ -3812,7 +4312,7 @@ impl Compiler<'_> {
         // functions belongs to this evaluation only: the roles compile
         // their own, in their own contexts.
         let saved_def_slots = std::mem::take(&mut self.def_slots);
-        let saved_thunks = std::mem::take(&mut self.effect_thunks);
+        let saved_readings = std::mem::take(&mut self.readings);
         let saved_funs = std::mem::take(&mut self.funs);
         let saved_recfuns = std::mem::take(&mut self.recfuns);
         self.next_slot = 0;
@@ -3822,7 +4322,7 @@ impl Compiler<'_> {
         self.frame = saved_frame;
         let frame = self.next_slot;
         self.def_slots = saved_def_slots;
-        self.effect_thunks = saved_thunks;
+        self.readings = saved_readings;
         self.funs = saved_funs;
         self.recfuns = saved_recfuns;
         self.next_slot = saved_slot;
@@ -3982,6 +4482,10 @@ impl Compiler<'_> {
             self.query_values = values;
         }
         let g = g?;
+        if !self.m.heap.store().semantics().tlc_exploration {
+            // What follows is not read with the query's last expression.
+            self.leaf += 1;
+        }
         let mut free = Vec::new();
         self.instance_query_calls |= self.g_free(g, &mut free, 0, instance)?;
         free.retain(|&s| s < first_slot);
@@ -4470,7 +4974,9 @@ impl Compiler<'_> {
     /// (the role sits inside their `LET`): lazy values, as TLC's
     /// `getActions` binds them, forced at most once per evaluation of the
     /// action (its frame starts empty).
-    fn bind_role_lets(&mut self, env: usize, def: DefId) {
+    /// `bound` are the values that splitting bound in this frame, and
+    /// `outer` in those around it.
+    fn bind_role_lets(&mut self, env: usize, def: DefId, bound: &[(Slot, Value)], outer: &Around) {
         let owner = self.reset_stack.len().saturating_sub(1);
         let origin = self.origin();
         for (i, info) in self.ir.def(def).frame.iter().enumerate() {
@@ -4478,6 +4984,14 @@ impl Compiler<'_> {
                 continue;
             };
             if let Some(s @ Sb::Unset) = self.envs[env].slots.get_mut(i) {
+                if (self.ir.def(d).effects).intersects(dive_ir::Effects::IMPURE) {
+                    // Lowering numbers what is bound around a `LET` first.
+                    let mut around = outer.clone();
+                    for (slot, value) in bound.iter().filter(|(slot, _)| slot.index() < i) {
+                        around.push((def, *slot, value.clone()));
+                    }
+                    self.split_lets.insert((env, i), around);
+                }
                 *s = Sb::LetVal {
                     def: d,
                     env,
@@ -4620,13 +5134,15 @@ impl Compiler<'_> {
             let env = self.new_env(def, parent);
             self.bind_role_slots(env, slots, split, &mut preset)?;
             self.bind_comparisons(env, def, &r.substs)?;
-            frames.push((env, def));
+            frames.push((env, def, slots));
             parent = Some(env);
         }
         let env = parent.ok_or_else(|| Error::internal("a role without a frame"))?;
         self.reset_stack.push(Vec::new());
-        for &(frame, def) in &frames {
-            self.bind_role_lets(frame, def);
+        let mut outer = Around::new();
+        for &(frame, def, slots) in &frames {
+            self.bind_role_lets(frame, def, slots, &outer);
+            outer.extend(slots.iter().map(|(slot, v)| (def, *slot, v.clone())));
         }
         // Substitutions around the role, outermost first: values are evaluated
         // by name in their own frame, under the substitutions outside their
@@ -4636,7 +5152,7 @@ impl Compiler<'_> {
             let mut entry = match rs {
                 RoleSubst::Comparison { .. } => continue,
                 RoleSubst::Argument { def, slot, value } => {
-                    let Some(&(frame, _)) = frames.iter().find(|(_, d)| d == def) else {
+                    let Some(&(frame, ..)) = frames.iter().find(|(_, d, _)| d == def) else {
                         return Err(Error::internal("a split argument outside its frames"));
                     };
                     self.bind_role_argument(frame, *slot, value, &mut preset)?;
@@ -4660,6 +5176,7 @@ impl Compiler<'_> {
                         env,
                         how: ArgHow::ByName,
                         depth: 0,
+                        origin: self.origin(),
                     }
                 }
                 RoleSubst::Value { decl, value } => {
@@ -4673,6 +5190,7 @@ impl Compiler<'_> {
                         env,
                         how: ArgHow::Alias(p),
                         depth: 0,
+                        origin: self.origin(),
                     }
                 }
                 RoleSubst::Expr { decl, value, outer } => {
@@ -4691,6 +5209,7 @@ impl Compiler<'_> {
                         env: senv,
                         how: ArgHow::ByName,
                         depth: *outer,
+                        origin: self.origin(),
                     }
                 }
             };
@@ -4725,7 +5244,7 @@ impl Compiler<'_> {
         for (slot, value) in &value.args {
             self.bind_role_argument(env, *slot, value, preset)?;
         }
-        self.bind_role_lets(env, value.def);
+        self.bind_role_lets(env, value.def, &value.slots, &Around::new());
         Ok(env)
     }
 
@@ -5962,12 +6481,15 @@ impl Compiler<'_> {
                     {
                         return Ok(p);
                     }
-                    self.effect_thunk_use(slot, body, true, expr)?;
+                    let single = self.named_effect((fe, r.slot.index()), body, expr, false)?;
+                    self.effect_thunk_use(slot, body, true, expr, single)?;
                     self.push(Node::Lazy { slot, body })
                 }
                 (ArgHow::Thunk(..), Mode::Primed) | (ArgHow::ByName, _) => {
                     self.stats.by_name += 1;
-                    self.p(expr, aenv, mode)
+                    let p = self.p(expr, aenv, mode)?;
+                    self.named_effect((fe, r.slot.index()), p, expr, true)?;
+                    Ok(p)
                 }
             },
             Sb::LetVal { .. } => self.let_value(fe, r.slot.index(), &sb, mode),
@@ -5991,6 +6513,42 @@ impl Compiler<'_> {
     /// A use of the `LET` value `sb`, bound in slot `at` of `fe`: a thunk, or
     /// its body when that reads a successor still being built.
     fn let_value(&mut self, fe: usize, at: usize, sb: &Sb, mode: Mode) -> Result<P, Error> {
+        let (slot, body) = match self.let_body(fe, at, sb, mode, true)? {
+            LetBody::Evaluated(p) => return Ok(p),
+            LetBody::Kept(slot, body) => (slot, body),
+        };
+        let &Sb::LetVal { def, .. } = sb else {
+            return Err(Error::internal("a LET value of another binding"));
+        };
+        if self.is_trivial(body) {
+            return Ok(body);
+        }
+        // The query can read its own copy again when all that the value does
+        // beside computing is to read the level.
+        let copied = (self.query_lets.get(&(self.frame, fe, at))).is_some_and(|t| t.0 == slot);
+        let free = copied && !self.info[body as usize].calls && !self.level_effects(body).1;
+        if !free {
+            let source = self.ir.def(def).body;
+            // A query draws its own copy.
+            let again = copied
+                && !self.m.heap.store().semantics().tlc_exploration
+                && self.hidden_effects(body, source).1;
+            let single = self.named_effect((fe, at), body, source, again)?;
+            self.effect_thunk_use(slot, body, false, source, single)?;
+        }
+        self.push(Node::Lazy { slot, body })
+    }
+
+    /// The value of the `LET` name `sb`, bound in slot `at` of `fe`. One that
+    /// is not kept is `counted` as a reading.
+    fn let_body(
+        &mut self,
+        fe: usize,
+        at: usize,
+        sb: &Sb,
+        mode: Mode,
+        counted: bool,
+    ) -> Result<LetBody, Error> {
         let &Sb::LetVal {
             def,
             env: lenv,
@@ -6005,7 +6563,11 @@ impl Compiler<'_> {
         };
         let d = self.ir.def(def);
         if mode == Mode::Primed || d.level >= Level::Action {
-            return self.p(d.body, lenv, mode);
+            let p = self.p(d.body, lenv, mode)?;
+            if counted {
+                self.named_effect((fe, at), p, d.body, true)?;
+            }
+            return Ok(LetBody::Evaluated(p));
         }
         // A step predicate reads a finished pair; anything else
         // may still be building the successor.
@@ -6023,10 +6585,16 @@ impl Compiler<'_> {
         } else {
             let compiled = if self.init_mode { initial } else { by_name };
             if let Some(body) = compiled.filter(|_| !self.step) {
-                return self.let_by_name(def, body, false);
+                return self.let_by_name(def, body, false).map(LetBody::Evaluated);
             }
-            let body = self.p(d.body, lenv, Mode::Plain)?;
+            self.in_value += 1;
+            let body = self.p(d.body, lenv, Mode::Plain);
+            self.in_value -= 1;
+            let body = body?;
             if !fixed(self, body) {
+                if counted {
+                    self.named_effect((fe, at), body, d.body, true)?;
+                }
                 let body = self.let_by_name(def, body, true)?;
                 let init = self.init_mode;
                 let shared = if init {
@@ -6044,7 +6612,7 @@ impl Compiler<'_> {
                 {
                     *(if init { initial } else { by_name }) = Some(body);
                 }
-                return Ok(body);
+                return Ok(LetBody::Evaluated(body));
             }
             let slot = self.alloc();
             self.thunk_origins.insert((self.frame, slot), origin);
@@ -6069,18 +6637,7 @@ impl Compiler<'_> {
             }
             (slot, body)
         };
-        if self.is_trivial(body) {
-            return Ok(body);
-        }
-        // The query can read its own copy again when all that the value does
-        // beside computing is to read the level.
-        let again = self.query_lets.get(&own).is_some_and(|t| t.0 == slot)
-            && !self.info[body as usize].calls
-            && !self.level_effects(body).1;
-        if !again {
-            self.effect_thunk_use(slot, body, false, self.ir.def(def).body)?;
-        }
-        self.push(Node::Lazy { slot, body })
+        Ok(LetBody::Kept(slot, body))
     }
 
     /// A `LET` value whose `body` reads the successor being built, through
@@ -6305,11 +6862,17 @@ impl Compiler<'_> {
             Some(Sb::Arg {
                 expr, env: aenv, ..
             }) if inlined => {
+                if let Some(value) = self.inlined_effect(r, env, (fe, slot), expr)? {
+                    return self.guard(value);
+                }
                 self.stats.by_name += 1;
                 self.g(expr, aenv)
             }
             Some(Sb::LetVal { def, env: lenv, .. }) if inlined => {
                 let body = self.ir.def(def).body;
+                if let Some(value) = self.inlined_effect(r, env, (fe, slot), body)? {
+                    return self.guard(value);
+                }
                 self.g(body, lenv)
             }
             _ => {
@@ -6600,6 +7163,7 @@ impl Compiler<'_> {
         for b in bindings {
             let how = match &b.value {
                 Arg::Expr { expr, .. } => {
+                    let before = self.readings.clone();
                     let cp = self.p(*expr, env, mode)?;
                     if self.opts.eager && self.is_trivial(cp) {
                         self.stats.aliased += 1;
@@ -6611,6 +7175,9 @@ impl Compiler<'_> {
                         self.thunk_origins.insert((self.frame, slot), self.origin());
                         ArgHow::Thunk(slot, self.keep_filters(cp, &mut reset)?)
                     } else {
+                        // Each use evaluates it again and counts what it
+                        // reads.
+                        self.readings = before;
                         ArgHow::ByName
                     }
                 }
@@ -6626,6 +7193,7 @@ impl Compiler<'_> {
                 env,
                 how,
                 depth,
+                origin: self.origin(),
             });
         }
         self.stats.substituted += entries.len();
@@ -6698,6 +7266,19 @@ impl Compiler<'_> {
         }
     }
 
+    /// Whether `expr`, substituted as `how`, draws and reads no state. In the
+    /// default profile it has its value in the next state too (D-050); TLC
+    /// draws again there.
+    fn constant_draw(&self, how: &ArgHow, expr: ExprId) -> bool {
+        let ArgHow::Thunk(_, body) = how else {
+            return false;
+        };
+        !self.m.heap.store().semantics().tlc_exploration
+            && self.ir.node(expr).level == Level::Constant
+            && self.info[*body as usize].vars == 0
+            && self.hidden_effects(*body, expr).1
+    }
+
     /// A reference to a substituted declaration: the innermost active
     /// substitution, or else the declaration itself (a root variable or a
     /// constant).
@@ -6731,6 +7312,7 @@ impl Compiler<'_> {
             env,
             how,
             depth,
+            origin,
             ..
         } = self.substs[i].clone();
         let expr = match value {
@@ -6764,6 +7346,12 @@ impl Compiler<'_> {
             }
             return Ok(body);
         }
+        let mode = if self.constant_draw(&how, expr) {
+            Mode::Plain
+        } else {
+            mode
+        };
+        let name = Named::substituted(origin);
         match (how, mode) {
             (ArgHow::Alias(p), Mode::Plain) if self.built(p) => {
                 self.outside(depth, |c| c.p(expr, env, mode))
@@ -6781,17 +7369,21 @@ impl Compiler<'_> {
                 }
             },
             (ArgHow::Thunk(slot, body), Mode::Plain) => {
-                self.effect_thunk_use(slot, body, true, expr)?;
+                self.count_reading(&name, body, expr, false)?;
+                self.effect_thunk_use(slot, body, true, expr, false)?;
                 self.push(Node::Lazy { slot, body })
             }
             (ArgHow::Thunk(..), Mode::Primed) | (ArgHow::ByName, _) => {
                 self.stats.by_name += 1;
-                if self.step {
-                    return self.step_cached(Cached::Subst(id, mode), |c| {
+                let p = if self.step {
+                    self.step_cached(Cached::Subst(id, mode), |c| {
                         c.outside(depth, |c| c.p(expr, env, mode))
-                    });
-                }
-                self.outside(depth, |c| c.p(expr, env, mode))
+                    })?
+                } else {
+                    self.outside(depth, |c| c.p(expr, env, mode))?
+                };
+                self.count_reading(&name, p, expr, true)?;
+                Ok(p)
             }
         }
     }
@@ -7714,6 +8306,7 @@ impl Compiler<'_> {
                     continue;
                 }
             };
+            let before = self.readings.clone();
             let cp = self.p(*expr, env, mode)?;
             let how = if self.opts.eager && self.is_trivial(cp) {
                 self.stats.aliased += 1;
@@ -7725,6 +8318,8 @@ impl Compiler<'_> {
                 self.thunk_origins.insert((self.frame, slot), self.origin());
                 ArgHow::Thunk(slot, self.keep_filters(cp, &mut reset)?)
             } else {
+                // Each use evaluates it again and counts what it reads.
+                self.readings = before;
                 ArgHow::ByName
             };
             if let Some(s) = self.envs[inner].slots.get_mut(i) {
@@ -8079,7 +8674,10 @@ impl Compiler<'_> {
                 *x = s;
             }
         }
+        // The body is compiled once for all calls.
+        let twin = std::mem::take(&mut self.twin);
         let body = self.fun_body(def.body, env, mode, action);
+        self.twin = twin;
         let ended = self.end_fun(id, lifted);
         self.frame = saved_frame;
         let frame = self.next_slot;
@@ -8878,8 +9476,11 @@ impl Compiler<'_> {
             }
             Expr::If { cond, then, other } => {
                 let c = self.p(*cond, env, Mode::Plain)?;
+                let before = self.readings.clone();
                 let t = self.g(*then, env)?;
+                let after = self.other_arm(&before);
                 let o = self.g(*other, env)?;
+                self.join_arms(after);
                 self.gpush(GNode::If {
                     cond: c,
                     then: t,
@@ -8888,15 +9489,21 @@ impl Compiler<'_> {
             }
             Expr::Case { arms, other } => {
                 let mut out = Vec::with_capacity(arms.len());
+                let mut ends = Vec::with_capacity(arms.len());
                 for a in arms {
                     let p = self.p(a.guard, env, Mode::Plain)?;
+                    let before = self.readings.clone();
                     let g = self.g(a.value, env)?;
+                    ends.push(self.other_arm(&before));
                     out.push((p, g));
                 }
                 let o = match other {
                     Some(o) => Some(self.g(*o, env)?),
                     None => None,
                 };
+                for end in ends {
+                    self.join_arms(end);
+                }
                 self.gpush(GNode::Case {
                     arms: out.into(),
                     other: o,
@@ -9113,6 +9720,9 @@ impl Compiler<'_> {
             } if !self.subst_is_value(*decl) => match self.subst_expr(*decl) {
                 Some(r) => {
                     let (expr, aenv, depth) = r?;
+                    if let Some(value) = self.substituted_effect(*decl, env)? {
+                        return self.guard(value);
+                    }
                     self.stats.by_name += 1;
                     self.outside(depth, |c| c.g(expr, aenv))
                 }

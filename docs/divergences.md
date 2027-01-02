@@ -1540,14 +1540,27 @@ expression is drawn once. An operator argument keeps its value within one
 conjunct, but is drawn again under a bound variable and after a conjunct with
 several successors.
 
-Core's default profile evaluates the binding once per evaluation of the
-`LET`, as TLA+ defines it; a use in a second conjunct still refuses in both
-profiles. Under `--compat=tlc` Core also refuses by name the other places
-where TLC would evaluate it again: a second use in one conjunct, a use under
-a bound variable, and a use after a conjunct with several successors
-(`x' \in S`, a disjunction, `\E`, `[A]_v` or action composition). Operator
-arguments follow the same rules, except that a second use in one conjunct
-runs. A binding used once before any of these runs with TLC's draws. See [the user explanation](tlc-differences.md#d-050-one-value-per-let-bound-draw).
+Core's default profile evaluates the binding once per evaluation of the `LET`,
+as TLA+ defines it. Two readings share that value when both are in one
+conjunct and read the kept value itself. Every other second reading is refused
+by name: one in another conjunct, in `ENABLED`, in the value of another `LET`
+name that has its own conjunct, or in a recursive operator. A declaration that
+an `INSTANCE` substitutes is such a name; where its draw reads no variable, its
+primed readings share the value too. A name that draws
+is one test where it stands as a conjunct, so a `\/` in its value generates a
+state once, where TLC generates one for each true disjunct. A `LET` can also
+name an action that draws, as in `LET A == x' = RandomElement(1..9) IN A /\
+A`, which means `A`; TLC draws at each use. The default profile refuses by
+name to use it again in one evaluation, in any conjunct or disjunct, as an
+action or inside an expression such as `~A`, under a bound variable or after a
+conjunct with several successors. Under `--compat=tlc` Core also refuses by
+name the other places where TLC would evaluate it again: a second use in one
+conjunct, a use under a bound variable, and a use after a conjunct with
+several successors (`x' \in S`, a disjunction, `\E`, `[A]_v` or action
+composition). Operator arguments follow the same rules, except that a second
+use in one conjunct runs. A binding used once before any of these runs with
+TLC's draws.
+See [the user explanation](tlc-differences.md#d-050-one-value-per-let-bound-draw).
 
 ## D-061: General class at an initial invariant error
 
