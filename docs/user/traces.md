@@ -373,6 +373,10 @@ matter: `~([]<>(n = 0) \/ []<>(1 \div n = 0))` is false where `n` stays 0. A not
 then gives the position of the part. Where the answer depends on the part, the
 validator refuses the trace as `unsupported`.
 
+The action of `WF_v(A)` or `SF_v(A)` can have no value too, in the property or in
+the specification. The validator then takes each step of `A`, and whether `A` is
+enabled in each state, as true and as false.
+
 ### Shifted lassos
 
 Under a `VIEW` that drops the common prefix of a function of sequences (a

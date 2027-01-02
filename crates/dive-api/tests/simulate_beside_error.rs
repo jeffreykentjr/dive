@@ -233,6 +233,33 @@ fn the_other_properties_keep_their_answers() -> Result {
     Ok(())
 }
 
+/// The specification is fair to an action without a value in one state. The
+/// action is not enabled in another state, so the behavior is fair whatever the
+/// value is.
+#[test]
+fn a_violation_stands_where_fairness_does_not_depend_on_the_error() -> Result {
+    let ring = "n' = (n + 1) % 3";
+    let at_two = "(1 \\div (n - 2) = 1)";
+    let same = format!("(LET Same(x) == x IN Same({at_two}))");
+    for (name, next, part, violated) in [
+        ("ring", ring, at_two, "<>[](n = 0)"),
+        ("either", ring, at_two, "<>[](n = 0) \\/ []<>(n < 0)"),
+        ("operator", ring, &same, "~[]<>(n = 1)"),
+        (
+            "flip",
+            "n < 2 /\\ n' = 1 - n",
+            "(1 \\div (n - 1) = 1)",
+            "<>[](n = 0)",
+        ),
+    ] {
+        let spec = format!("Init /\\ [][{next}]_n /\\ WF_n({part} /\\ {ring})");
+        let report = run(name, &spec, &[("P", violated)], false)?;
+        let document = confirmed(&report)?;
+        assert_eq!(document["ending"]["kind"], "lasso", "{name}: {report}");
+    }
+    Ok(())
+}
+
 /// Without a violation the error ends the run, and so it does in TLC's
 /// profile and when a fairness condition fails.
 #[test]

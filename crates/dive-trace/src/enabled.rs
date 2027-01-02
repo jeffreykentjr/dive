@@ -40,6 +40,17 @@ impl EnabledError {
         }
     }
 
+    /// An error that the search for a successor raised.
+    pub(crate) fn of_search(error: dive_eval::EvalError) -> Self {
+        if error.is_not_enumerable() {
+            Self::NotEnumerable(error.to_string())
+        } else if error.class() == dive_eval::ErrorClass::Eval {
+            Self::Invalid(error.to_string())
+        } else {
+            Self::open(error)
+        }
+    }
+
     /// Stable diagnostic code.
     #[must_use]
     pub fn code(&self) -> &'static str {
@@ -98,6 +109,17 @@ pub fn enabled(
     nonstuttering: Option<dive_ir::ExprId>,
     state: &State,
 ) -> Result<bool, EnabledError> {
+    enabled_value(model, action, nonstuttering, state)?.map_err(EnabledError::of_search)
+}
+
+/// [`enabled`], with the error that the search itself raised apart from the
+/// reasons why it decides nothing.
+pub(crate) fn enabled_value(
+    model: &Model,
+    action: &Pred,
+    nonstuttering: Option<ExprId>,
+    state: &State,
+) -> Result<Result<bool, dive_eval::EvalError>, EnabledError> {
     enabled_query(model, action, nonstuttering, state, false)
 }
 
@@ -108,7 +130,7 @@ pub(crate) fn deadlock_successor(
     action: &Pred,
     state: &State,
 ) -> Result<bool, EnabledError> {
-    enabled_query(model, action, None, state, true)
+    enabled_query(model, action, None, state, true)?.map_err(EnabledError::of_search)
 }
 
 fn enabled_query(
@@ -117,7 +139,7 @@ fn enabled_query(
     nonstuttering: Option<ExprId>,
     state: &State,
     deadlock: bool,
-) -> Result<bool, EnabledError> {
+) -> Result<Result<bool, dive_eval::EvalError>, EnabledError> {
     model.validate_context().map_err(EnabledError::open)?;
     model
         .evaluator
@@ -198,15 +220,7 @@ fn enabled_query(
             crate::RUNTIME_NAMES_UNSUPPORTED.to_owned(),
         ));
     }
-    result.map_err(|e| {
-        if e.is_not_enumerable() {
-            EnabledError::NotEnumerable(e.to_string())
-        } else if e.class() == dive_eval::ErrorClass::Eval {
-            EnabledError::Invalid(e.to_string())
-        } else {
-            EnabledError::open(e)
-        }
-    })
+    Ok(result)
 }
 
 /// Whether every impure part of `e`, through the definitions it applies, is

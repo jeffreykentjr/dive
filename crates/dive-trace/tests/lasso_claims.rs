@@ -211,6 +211,16 @@ fn a_claim_stands_when_a_part_without_a_value_does_not_matter() {
         "\\A i \\in 1..2 : ([]<>(i = 1 /\\ E) /\\ <>[]x)",
         "<>[]x /\\ []<><<E>>_x",
         "<>[]x /\\ <>[][E]_x",
+        // Fairness of an action with such a part, and whether it is enabled.
+        "~([]<>x \\/ WF_x(E /\\ x' = ~x))",
+        "~([]<>x \\/ SF_x(E /\\ x' = ~x))",
+        "<>[]x /\\ WF_x(E /\\ x' = ~x)",
+        "<>[]x /\\ ~SF_x(E /\\ x' = ~x)",
+        "<>[]x /\\ []<>ENABLED (E /\\ x' = x)",
+        "~([]<>x \\/ []<>ENABLED (E /\\ x' = x))",
+        // It is taken infinitely often, or not enabled infinitely often.
+        "~SF_x((x => E) /\\ x' = ~x)",
+        "~WF_x(x /\\ E /\\ x' = ~x)",
     ] {
         let (stated, noted) = claim(property, true);
         assert_eq!((stated, noted), (Validation::Valid, 1), "{property}");
@@ -240,11 +250,82 @@ fn a_claim_stands_when_a_part_without_a_value_does_not_matter() {
         "[]<>E <=> []<>x",
         "IF []<>E THEN <>x ELSE <>[]x",
         "IF []<>x THEN []<>E ELSE <>x",
+        "WF_x(E /\\ x' = ~x)",
+        "~WF_x(E /\\ x' = ~x)",
+        "SF_x(E /\\ x' = ~x)",
+        "~SF_x(x /\\ E /\\ x' = ~x)",
+        "[]<>x => SF_x(E /\\ x' = ~x)",
+        "[]<>ENABLED (E /\\ x' = x)",
+        "[]<>x /\\ []<>ENABLED (E /\\ x' = x)",
     ] {
         for claimed in [true, false] {
             let (stated, noted) = claim(property, claimed);
             assert!(matches!(stated, Validation::Unsupported(_)), "{property}");
             assert_eq!(noted, 0, "{property}");
+        }
+    }
+}
+
+/// The word goes around `0, 1, 2`, and `E` has no value. The action that
+/// fairness names never occurs, and is enabled unless `E` decides.
+#[test]
+fn fairness_of_an_action_without_a_value_in_one_state() {
+    let model = |fairness: &str, property: &str| {
+        let source = format!(
+            "---- MODULE Ring ----\nEXTENDS Integers\nVARIABLE n\nInit == n = 0\n\
+             Next == n' = (n + 1) % 3\nE == <<1>>[3] = 1\n\
+             Spec == Init /\\ [][Next]_n{fairness}\nP == {property}\nQ == <>[](n = 1)\n====\n"
+        );
+        bound(&source, "SPECIFICATION Spec\nPROPERTY P Q\n")
+    };
+    // `Q` is false on the word. `claim` says that `P` is too.
+    let listing = |names: &[&str]| {
+        TraceDoc::behavior(vec![json!({"n":0}), json!({"n":1}), json!({"n":2})])
+            .expect("word")
+            .with_ending(Ending::Lasso { back_to: 0 })
+            .with_properties(names.iter().copied().map(String::from).collect())
+    };
+    let (word, claim) = (|| listing(&["Q"]), || listing(&["P", "Q"]));
+    let wrong =
+        |is: Validation, check: Check| matches!(is, Validation::Invalid(f) if f.check == check);
+    let back = "n' = (n + 2) % 3";
+    // Enabled in states 0 and 2, so strong fairness is false. Weak fairness
+    // is true where `E` is false.
+    let one = format!("{back} /\\ (n = 1 => E)");
+    // Not enabled in states 0 and 2, so weak fairness is true. Strong
+    // fairness is false where `E` is true.
+    let other = format!("{back} /\\ n = 1 /\\ E");
+    for (fair, unfair, open) in [
+        (
+            format!("~SF_n({one})"),
+            format!("SF_n({one})"),
+            format!("WF_n({one})"),
+        ),
+        (
+            format!("WF_n({other})"),
+            format!("~WF_n({other})"),
+            format!("SF_n({other})"),
+        ),
+    ] {
+        assert_eq!(result(&model("", &unfair), &claim()), Validation::Valid);
+        assert!(wrong(result(&model("", &unfair), &word()), Check::Temporal));
+        assert_eq!(result(&model("", &fair), &word()), Validation::Valid);
+        assert!(wrong(result(&model("", &fair), &claim()), Check::Temporal));
+        // The same in the specification.
+        let of = |fairness: &str| model(&format!(" /\\ {fairness}"), "<>[](n = 0)");
+        assert_eq!(result(&of(&fair), &claim()), Validation::Valid);
+        assert!(wrong(result(&of(&unfair), &claim()), Check::Fairness));
+        assert!(wrong(result(&of(&fair), &word()), Check::Temporal));
+        for open in [open.clone(), format!("~{open}")] {
+            for doc in [claim(), word()] {
+                let property = result(&model("", &open), &doc);
+                assert!(matches!(property, Validation::Unsupported(_)), "{open}");
+            }
+            let specification = result(&of(&open), &claim());
+            assert!(
+                matches!(specification, Validation::Unsupported(_)),
+                "{open}"
+            );
         }
     }
 }

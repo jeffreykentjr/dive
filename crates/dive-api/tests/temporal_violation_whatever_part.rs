@@ -109,6 +109,35 @@ fn a_recurring_part_is_not_read_where_an_earlier_one_is_true() {
     reported(&source, CONFIG, 255);
 }
 
+/// The part is in the action of a fairness condition. TLC exits 13.
+#[test]
+fn fairness_of_an_action_without_a_value() {
+    let flip = "n < 2 /\\ n' = 1 - n";
+    let action = "(1 \\div n = 1) /\\ n' = (n + 1) % 3";
+    let fair = |source: &str| source.replace("[][Next]_n", "[][Next]_n /\\ WF_n(Next)");
+    let source = fair(&module(
+        flip,
+        &format!("P == ~([]<>(n < 1) \\/ WF_n({action}))"),
+    ));
+    let json = reported(&source, CONFIG, 13);
+    // The same trace does not violate the opposite property.
+    let holds = source.replace("P == ~(", "P == (");
+    assert!(matches!(
+        validate(&holds, CONFIG, &json),
+        Validation::Invalid(_)
+    ));
+    // Without the left side the property depends on the part.
+    let open = source.replace("[]<>(n < 1)", "[]<>(n > 1)");
+    assert!(matches!(
+        validate(&open, CONFIG, &json),
+        Validation::Unsupported(_)
+    ));
+    let fork = "(n = 0 /\\ n' \\in {1, 2}) \\/ (n = 2 /\\ n' = 0)";
+    let property =
+        format!("P == ~(~[](n = 1) => ([]<>((n < 0) => ~(1 \\div n = 1)) \\/ WF_n({action})))");
+    reported(&module(fork, &property), CONFIG, 13);
+}
+
 /// The first state refutes the property alone. TLC exits 12.
 #[test]
 fn a_prefix_that_violates_a_property_whatever_a_part_is() {

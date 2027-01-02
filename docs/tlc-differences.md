@@ -2927,6 +2927,9 @@ violation with a note on the part. TLC reports the violation in some of these
 formulas and the error (exit 255) in others. In
 `[]<>(n = 0) \/ []<>(1 \div n = 0)`, neither reads the second part in a state
 where the first is true. `--compat=tlc` refuses the other forms by name.
+The same holds when the part is the action of `WF_v(A)` or `SF_v(A)`, or an
+`ENABLED A`: dive reports the violation when the property is false with each of
+them true and with each of them false.
 
 `dive simulate` reports the violation too when the trace that violates one
 temporal property gives another one no value, with a note on the other.
