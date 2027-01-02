@@ -291,6 +291,17 @@ layout`; the compiled strategy infers a layout instead. Where `SYMMETRY`
 permutes stored values, the states the step leaves from must be symmetric too,
 or the check is refused as `asymmetric assignment outside finite layout`.
 
+When a field of the declared layout has more than 256 alternatives, as `log \in
+[Server -> BoundedSeq(Term, 7)]` has for each server, `symbolic` and `compiled`
+first search over the layout inferred from Init, described below: reached
+states often take few of the values. The invariant that declares the layout is
+checked there too. This attempt has a fixed amount of work, so a run repeats,
+and half of `--max-memory`; where it does not answer, the declared layout is
+used. It is not made with less than 32 MiB of `--max-memory`, for
+`--prove-inductive`, which needs every value of the declared layout, or with
+`--refine-domains`, `--verify-predicate`, `--write-predicate`,
+`--order-by-path` or `--single-partition`.
+
 When it chooses such an invariant, the row's `layout` is `invariant:NAME`; the
 invariant is still checked, so a state outside it is its violation or a named
 refusal, never a success that drops it. When no invariant gives a finite layout, as with `x \in Nat`, a
@@ -1291,7 +1302,8 @@ indexed by the state. From 33 to 63 bits, a model with proved index symmetry ove
 to six interchangeable lanes indexes it by the orbit; any other keeps the
 states it reaches in a hash set, which shares the bitset's half of
 `--max-memory` and stops with `compiled state bitset exceeds available memory`
-beyond it. Under `SYMMETRY`, a model value can appear in a scalar field or
+beyond it. A bitset larger than that half also gives way to the hash set,
+except one indexed by the orbit. Under `SYMMETRY`, a model value can appear in a scalar field or
 inside a set used as a function key. When swapping index lanes cannot
 represent the symmetry, the checker verifies each generator and uses
 the smallest packed state among all its images as the orbit key. A

@@ -337,7 +337,7 @@ pub fn step(
         }
         let carried = session.refine.resume.is_some();
         let resident = session.manager.is_some() && !carried;
-        let error = match session.attempt(input, options, Some(&learned)) {
+        let error = match session.attempt(input, options, Some(&learned), None) {
             Ok(step) => return finish(session, options, step, round, &hints, discarded),
             Err(error) => error,
         };

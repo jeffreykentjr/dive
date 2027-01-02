@@ -46,7 +46,7 @@ pub mod formats;
 pub mod induction;
 mod inferred;
 pub use inferred::{
-    TRIALS as LAYOUT_TRIALS, Unanswered, over_layouts, over_packed_layouts,
+    Ahead, TRIALS as LAYOUT_TRIALS, Unanswered, over_layouts, over_packed_layouts,
     over_reached_packed_layouts,
 };
 pub mod input;

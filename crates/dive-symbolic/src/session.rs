@@ -29,7 +29,7 @@ use crate::bind;
 use crate::error::{Coord, Error, require};
 use crate::formats;
 use crate::induction;
-use crate::inferred::{self, Unanswered};
+use crate::inferred::{self, Ahead, Unanswered};
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
 use crate::model::{Bound, Cx};
@@ -350,11 +350,27 @@ impl Session {
         if options.verify_predicate.is_some() || options.mode == Mode::ProveInductive {
             self.reset();
         }
-        match self.attempt(input, options, None) {
+        // The states a wide layout is reached in may fit in a far smaller one.
+        let ahead = Ahead::new(&self.limits);
+        let answered =
+            || ahead.answers(|limits| inferred::search(input, options.image_threads, limits));
+        let first = self.previous.is_none() && self.previous_whole.is_none();
+        let attempted = if first && options.adaptive_layers && infers(input, options) {
+            self.attempt(input, options, None, Some(&answered))
+        } else {
+            self.attempt(input, options, None, None)
+        };
+        if let Some(answer) = ahead.answer() {
+            return answer.map(|found| self.found(found));
+        }
+        match attempted {
             // A reached step that leaves the declared layout may be the
             // violation of the invariant that declares it (#2024).
             Err(error) if self.unbound && error.is_unsupported() || escaped(&error) => {
-                self.inferred(input, options, error)
+                match ahead.refusal() {
+                    Some(refused) => Err(refused.after(error)),
+                    None => self.inferred(input, options, error),
+                }
             }
             done => done,
         }
@@ -371,22 +387,13 @@ impl Session {
         options: &Options,
         refusal: Error,
     ) -> Result<Step, Error> {
-        let named = options.type_invariant.as_ref().is_none_or(|name| {
-            input
-                .invariants
-                .iter()
-                .any(|invariant| invariant.name == *name)
-        });
-        let plain = options.mode == Mode::Search
-            && options.verify_predicate.is_none()
-            && !(options.write_predicate || options.order_by_path || options.single_partition);
-        if !(named && plain) {
+        if !infers(input, options) {
             return Err(refusal);
         }
         self.previous = None;
         self.previous_whole = None;
         self.layout_name = None;
-        let (mut row, trace) = match inferred::search(input, options.image_threads, &self.limits) {
+        let found = match inferred::search(input, options.image_threads, &self.limits) {
             // The layout bound successfully. Keep the reached layer for
             // independent confirmation of this failure in the source model.
             Err(Unanswered {
@@ -398,23 +405,29 @@ impl Session {
             }
             done => done.map_err(|unanswered| unanswered.error)?,
         };
+        Ok(self.found(found))
+    }
+
+    /// The step of a search over an inferred layout.
+    fn found(&mut self, (mut row, trace): (Row, Option<(Trace, bool)>)) -> Step {
         row.insert("layout", path::INFERRED_LAYOUT);
         let finding = trace.map(|(trace, initial_temporal)| Finding {
             trace,
             first: !std::mem::replace(&mut self.violated, true),
             initial_temporal,
         });
-        Ok(Step {
+        Step {
             row,
             finding,
             induction: None,
             predicate: None,
             flow: Flow::Continue,
-        })
+        }
     }
 
     /// The loop body: binds `input` and checks it once. `learned` narrows
     /// wide set fields to these members; only [`refine::step`] passes it.
+    /// The bind asks `answered` ([`bind::Answered`]).
     ///
     /// # Errors
     ///
@@ -429,6 +442,7 @@ impl Session {
         input: &SymbolicInput,
         options: &Options,
         learned: Option<&[Coord]>,
+        answered: Option<bind::Answered<'_>>,
     ) -> Result<Step, Error> {
         self.unbound = false;
         if options.mode != Mode::Search
@@ -497,7 +511,7 @@ impl Session {
                 .as_ref()
                 .is_some_and(|p| !p.is_empty())
             || !input.temporal.is_empty());
-        let (bits, layout) = match bind::step(manager, &request, &self.limits) {
+        let (bits, layout) = match bind::step_unless(manager, &request, &self.limits, answered) {
             Ok(bound) => {
                 // Preserve the whole-values encoding for record models that
                 // filter a layout in Init, and for deferred escapes. Neither
@@ -768,6 +782,22 @@ fn whole_layout(
         }
     }
     Ok(None)
+}
+
+/// Whether a layout inferred from `Init` may replace the declared one:
+/// only for a plain search, and not where the options name no configured
+/// invariant.
+fn infers(input: &SymbolicInput, options: &Options) -> bool {
+    let named = options.type_invariant.as_ref().is_none_or(|name| {
+        input
+            .invariants
+            .iter()
+            .any(|invariant| invariant.name == *name)
+    });
+    named
+        && options.mode == Mode::Search
+        && options.verify_predicate.is_none()
+        && !(options.write_predicate || options.order_by_path || options.single_partition)
 }
 
 #[cfg(test)]
