@@ -151,6 +151,34 @@ fn what_is_no_function_of_the_step_is_refused() {
     }
 }
 
+/// A recursive function can reach itself through a recursive operator.
+#[test]
+fn a_function_that_reaches_itself_is_looked_into_once() {
+    let nest = |base: &str| {
+        format!(
+            "LET RECURSIVE G(_) G(a) == IF a = 0 THEN {base} ELSE \
+             LET u[c \\in 0..2] == IF c = 0 THEN G(a - 1) ELSE u[c - 1] + 1 IN u[2] IN G(2)"
+        )
+    };
+    assert_eq!(level(whole(&nest("1"))), Some(Level::Constant));
+    assert_eq!(level(whole(&nest("v"))), Some(Level::State));
+    assert_eq!(whole(&nest("v'")), None);
+    assert_eq!(whole(&nest("PrintT(1)")), None);
+    // Three definitions that reach one another: an operator and two functions.
+    let three = |base: &str| {
+        format!(
+            "LET RECURSIVE G(_) G(a) == IF a = 0 THEN {base} ELSE \
+             LET u[c \\in 0..2] == IF c = 0 THEN \
+             LET w[d \\in 0..1] == IF d = 0 THEN G(a - 1) ELSE w[d - 1] + 1 IN w[1] \
+             ELSE u[c - 1] + 1 IN u[2] IN G(2)"
+        )
+    };
+    assert_eq!(level(whole(&three("1"))), Some(Level::Constant));
+    assert_eq!(level(whole(&three("v"))), Some(Level::State));
+    assert_eq!(whole(&three("v'")), None);
+    assert_eq!(whole(&three("PrintT(1)")), None);
+}
+
 /// What the scope holds counts, whether the expression reads it or not.
 #[test]
 fn a_scope_counts_with_all_it_holds() {

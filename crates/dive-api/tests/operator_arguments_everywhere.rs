@@ -256,6 +256,25 @@ fn recursive_let_operators_are_evaluated() {
     ]);
 }
 
+/// Recursive definitions that reach one another, so that a function reaches
+/// itself through an operator (#3147).
+#[test]
+fn definitions_that_reach_one_another_are_looked_into_once() {
+    for claim in [
+        // An operator and a function in it.
+        r"(LET RECURSIVE G(_) G(a) == IF a = 0 THEN x ELSE LET u[c \in 0..2] == IF c = 0 THEN G(a - 1) ELSE u[c - 1] + 1 IN u[2] IN G(2)) = 5",
+        // An operator, a function in it and an operator in that.
+        r"(LET RECURSIVE G(_) G(a) == IF a = 0 THEN x ELSE LET u[c \in 0..2] == IF c = 0 THEN LET RECURSIVE H(_) H(b) == IF b = 0 THEN G(a - 1) ELSE H(b - 1) + 1 IN H(2) ELSE u[c - 1] + 1 IN u[2] IN G(2)) = 9",
+        // An operator, a function in it and a function in that.
+        r"(LET RECURSIVE G(_) G(a) == IF a = 0 THEN x ELSE LET u[c \in 0..2] == IF c = 0 THEN LET w[d \in 0..1] == IF d = 0 THEN G(a - 1) ELSE w[d - 1] + 1 IN w[1] ELSE u[c - 1] + 1 IN u[2] IN G(2)) = 7",
+        // Three operators that call one another, and a function in the first.
+        r"(LET RECURSIVE A(_), B(_), C(_) A(n) == IF n = 0 THEN x ELSE LET f[c \in 0..1] == IF c = 0 THEN B(n - 1) ELSE f[c - 1] + 1 IN f[1] B(n) == IF n = 0 THEN x ELSE C(n - 1) + 1 C(n) == IF n = 0 THEN x ELSE A(n - 1) + 1 IN A(3)) = 4",
+    ] {
+        holds(&PASSED, claim, &[false, true]);
+        holds(&PLACES[0], claim, &[false, true]);
+    }
+}
+
 /// A call inside an argument of a property is looked into where the property
 /// is planned and again where its counterexample is checked.
 #[test]
