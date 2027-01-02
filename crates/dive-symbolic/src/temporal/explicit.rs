@@ -72,6 +72,20 @@ impl Domain {
     }
 }
 
+/// The states of the layout that satisfy the constraint and the
+/// invariants.
+fn near(cx: &mut Cx<'_>) -> Result<Bdd, Error> {
+    let layout = infer::layout_domain(cx)?;
+    let mut states = cx.manager.and(&layout, &cx.model.constraint)?;
+    for index in 0..cx.model.properties.len() {
+        let next = cx.manager.and(&states, &cx.model.properties[index].1)?;
+        if cx.manager.dag_size(&next)? <= DOMAIN_NODES {
+            states = next;
+        }
+    }
+    Ok(states)
+}
+
 impl<'a, W: Packed> Explicit<'a, W> {
     /// The graph of the states `reached` by a search of `program`, the
     /// lowering of `cx`. Its tables take at most `bytes`.
@@ -244,23 +258,52 @@ impl<'a, W: Packed> Explicit<'a, W> {
     /// diagrams far larger than the search itself, and those over a few
     /// thousand scattered states far larger ones than a plain layout.
     fn domains(&self, cx: &mut Cx<'_>) -> Result<(Domain, Option<Domain>), Error> {
+        const WHOLE: &str = "a set of states without a limit was left";
+        let states = near(cx)?;
         if self.graph.len() > EXACT_STATES {
-            return Ok((self.near(cx)?, None));
+            let near = self.domain(cx, states, None)?;
+            return Ok((near.ok_or_else(|| Error::Bug(WHOLE.to_owned()))?, None));
         }
         let exact = self.exact(cx)?;
-        let near = self.near(cx)?;
-        Ok(if near.nodes(cx)? <= exact.nodes(cx)? {
-            (near, Some(exact))
-        } else {
-            (exact, None)
+        let exact = self.domain(cx, exact, None)?;
+        let exact = exact.ok_or_else(|| Error::Bug(WHOLE.to_owned()))?;
+        let limit = exact.nodes(cx)?;
+        Ok(match self.domain(cx, states, Some(limit))? {
+            Some(near) => (near, Some(exact)),
+            None => (exact, None),
         })
     }
 
-    fn domain(&self, cx: &mut Cx<'_>, states: Bdd) -> Result<Domain, Error> {
+    /// `states` with the steps from them. `None` when the diagrams of the steps
+    /// need more than `limit` nodes, and then it builds no more of them.
+    fn domain(
+        &self,
+        cx: &mut Cx<'_>,
+        states: Bdd,
+        limit: Option<usize>,
+    ) -> Result<Option<Domain>, Error> {
+        let mut left = limit;
+        let mut fits = |cx: &Cx<'_>, guard: &Bdd| {
+            let Some(room) = left else {
+                return Ok(true);
+            };
+            let nodes = cx.manager.dag_size_within(guard, room)?;
+            left = nodes.map(|nodes| room - nodes);
+            Ok::<_, Error>(nodes.is_some())
+        };
+        // The step that changes nothing has `states` for its guard, so a large
+        // set is left before any step is read.
+        if !fits(cx, &states)? {
+            return Ok(None);
+        }
         let mut edges = Vec::with_capacity(self.effects.len() + 1);
         for (guard, effect) in &self.effects {
+            let guard = cx.manager.and(guard, &states)?;
+            if !fits(cx, &guard)? {
+                return Ok(None);
+            }
             edges.push(Edge {
-                guard: cx.manager.and(guard, &states)?,
+                guard,
                 range: None,
                 change: effect.to_vec(),
                 parts: None,
@@ -272,31 +315,16 @@ impl<'a, W: Packed> Explicit<'a, W> {
             change: Vec::new(),
             parts: None,
         });
-        Ok(Domain { states, edges })
-    }
-
-    /// The states of the layout that satisfy the constraint and the
-    /// invariants.
-    fn near(&self, cx: &mut Cx<'_>) -> Result<Domain, Error> {
-        let layout = infer::layout_domain(cx)?;
-        let mut states = cx.manager.and(&layout, &cx.model.constraint)?;
-        for index in 0..cx.model.properties.len() {
-            let next = cx.manager.and(&states, &cx.model.properties[index].1)?;
-            if cx.manager.dag_size(&next)? <= DOMAIN_NODES {
-                states = next;
-            }
-        }
-        self.domain(cx, states)
+        Ok(Some(Domain { states, edges }))
     }
 
     /// The reached states.
-    fn exact(&self, cx: &mut Cx<'_>) -> Result<Domain, Error> {
+    fn exact(&self, cx: &mut Cx<'_>) -> Result<Bdd, Error> {
         let rows = (0..self.graph.len())
             .map(|state| self.graph.row(state))
             .collect::<Result<Vec<_>, _>>()?;
         let bits: Vec<Bit> = self.program.bits().to_vec();
-        let states = union(cx, &bits, bits.len(), &rows)?;
-        self.domain(cx, states)
+        union(cx, &bits, bits.len(), &rows)
     }
 
     fn lower(
