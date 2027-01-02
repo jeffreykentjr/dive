@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive check` answers a claim of an instance that applies a replaced constant operator to constants only, as `Called == Op(0, 1, 2)` where the configuration has `Op <- Impl` and `Impl` reads a variable. When the claim was false, it ended with exit 151.
 - `dive check` evaluates a standard operator of an instance with parameters, as `A(n)!<(n, 3)` or `A(n)!Len(s)` with `A(x) == INSTANCE Y`. It passed the argument `n` of the instance to the operator as well, so it compared `n` with `n` and reported wrong results, and could end with exit 4. TLC stops with an error there, and `--compat=tlc` refuses it. See [D-095](docs/tlc-differences.md#d-095-standard-operators-of-an-instance-with-parameters).
 - `I!Nat` and `I!Int` are the natural numbers and the integers also when `I` is an instance written in a `LET`, as in `LET I == INSTANCE Naturals IN n \in I!Nat`. They were empty there, as in TLC, so a claim about them could pass or fail wrongly. `--compat=tlc` keeps the empty sets. See [D-094](docs/tlc-differences.md#d-094-nat-and-int-of-an-instance-in-a-let).
 - `--strategy symbolic-path` reports a violated action property when the step that closes a loop breaks it, as the step from 3 to 0 of `x' = (x + 1) % 4` breaks `[][x' > x]_x` at `--path-bound 3` beside `<>(x = 7)`. It ended with exit 4.
