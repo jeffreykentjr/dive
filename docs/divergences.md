@@ -30,6 +30,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Non-terminating self-referential substitution (D-069) | `Op <- B`, where `B` uses `Op` without ever stopping, overflows the Java stack (`This was a Java StackOverflowError`, exit 255, or 75 when an invariant, `Init`, a `CONSTRAINT` or `VIEW` reaches it) | Refuses at the recursion depth limit (`unsupported`, exit 3), as for a non-terminating `RECURSIVE` operator | `--compat=tlc` does the same; a documented gap | refusing | default (a resource limit) | `a_self_referential_substitution_is_a_recursive_operator` in `crates/dive-api/tests/core_self_substitution.rs`; D-069 |
 | `VIEW` in symbolic checks (D-067) | Identifies states by their `VIEW`, so it can report success while a skipped state violates an invariant | The symbolic strategies visit every state and name `VIEW` in the row's `not_applied`; a search does not report success where the view fails, and other strategies refuse a view that could fail | `--compat=tlc` refuses `VIEW` in the symbolic strategies | changing | default (owner may overrule) | `crates/dive-api/tests/symbolic_alias.rs` |
 | `EXCEPT` on a record at a tuple (D-068) | `[[a \|-> 1] EXCEPT ![<<1, 2>>] = 2]` stops with an error, as a record takes string arguments only | The record is unchanged: a tuple of another length than each field name is outside the domain | Core and symbolic checking report `unsupported` under `--compat=tlc` | changing | default (standing correct-by-default ruling) | `except-record-tuple-key` `ExceptRecordTupleKey`; `crates/dive-api/tests/symbolic_except_record_tuple_key.rs`; D-068 |
+| Standard operators of an instance with parameters (D-095) | With `A(x) == INSTANCE Y`, `A(n)!<(n, 3)` passes `n`, `n` and 3 to the Java method for `<`, which stops with an evaluation error | The operator gets its own arguments | `--compat=tlc` refuses it by name; an operator that is passed on, as `F(A!Len)`, is refused in both profiles | changing | default (standing correct-by-default ruling) | `crates/dive-api/tests/standard_instances.rs`; [D-095](tlc-differences.md#d-095-standard-operators-of-an-instance-with-parameters) |
 | `Nat` and `Int` of an instance in a `LET` (D-094) | TLC does not replace the copies of standard definitions that an `INSTANCE` brings into a `LET`, so `I!Nat` and `I!Int` there are the placeholder `{ }` of the module | The natural numbers and the integers, as for an instance at the top of a module | None; `--compat=tlc` keeps the empty sets | changing | default (standing correct-by-default ruling) | `crates/dive-api/tests/standard_instances.rs`; [D-094](tlc-differences.md#d-094-nat-and-int-of-an-instance-in-a-let) |
 | Text of a large `kSubset` (D-092) | `ToString`, `Print` and messages write a `kSubset(k, S)` with 64 or more elements as `{s \in SUBSET (S) : Cardinality(s) = k}` | The elements are written, as for any other set | `--compat=tlc` does the same; a documented gap | permanent | default (standing correct-by-default ruling) | `crates/dive-cli/tests/state_forms.rs`; [D-092](tlc-differences.md#d-092-text-of-a-large-ksubset) |
 | Folds over a `UNION` with overlapping members (D-091) | `FoldSet`, `SumSet`, `ProductSet`, `ReduceSet`, `FoldFunctionOnSet` and `SumFunctionOnSet` take an element once for each member of a lazy `UNION` that holds it, and so do `FoldFunction` and `SumFunction` of a function over such a union, so `SumSet(UNION {0..2, {0, 2}})` is 5 | An element of a set is taken once: 3 | `--compat=tlc` does the same; a documented gap | permanent | default (standing correct-by-default ruling) | `crates/dive-cli/tests/state_forms.rs`; [D-091](tlc-differences.md#d-091-folds-over-a-union-with-overlapping-members) |
@@ -1754,6 +1755,15 @@ outside the record's domain and `EXCEPT` leaves the record unchanged.
 `ExceptRecordTupleKey` in `except-record-tuple-key` holds the TLC golden,
 an evaluation error. See
 [the user explanation](tlc-differences.md#d-068-except-on-a-record-at-a-tuple).
+
+## D-095: Standard operators of an instance with parameters
+
+SANY puts the parameters of an instance before those of each definition it
+brings, so `Len` in `A(x) == INSTANCE Y` has two. TLC calls the Java method for
+`Len` with both arguments and stops. No standard operator depends on what an
+instance substitutes, so lowering leaves the instance's arguments out and
+records a refusal that the default profile lifts before the model is bound. See
+[the user explanation](tlc-differences.md#d-095-standard-operators-of-an-instance-with-parameters).
 
 ## D-094: Nat and Int of an instance in a LET
 

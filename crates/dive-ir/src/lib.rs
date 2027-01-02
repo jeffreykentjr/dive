@@ -392,6 +392,9 @@ pub struct Refusal {
 pub enum Feature {
     /// A Java-overridden operator outside dive's standard library.
     StdOp(StdOp),
+    /// A Java-overridden operator read through an `INSTANCE` with
+    /// parameters. TLC passes it the instance's arguments too and stops.
+    InstanceOperator(StdOp),
 }
 
 impl Feature {
@@ -400,6 +403,10 @@ impl Feature {
     pub fn name(&self) -> String {
         match self {
             Self::StdOp(op) => format!("{} ({})", op.qualified_name(), op.support().describe()),
+            Self::InstanceOperator(op) => format!(
+                "{} through an INSTANCE with parameters",
+                op.qualified_name()
+            ),
         }
     }
 }
@@ -1147,6 +1154,23 @@ impl Ir {
         analysis::compute_effects(&mut out);
         analysis::compute_hashes(&mut out);
         Some(out)
+    }
+
+    /// A copy of this IR that no longer refuses a standard operator applied
+    /// through an `INSTANCE` with parameters, such as `I(n)!Len(s)`. Its
+    /// arguments are its own already, and no standard operator depends on
+    /// what an instance substitutes. Where the operator itself is passed on
+    /// it stays refused. `None` when there is none to change.
+    #[must_use]
+    pub fn with_instance_operators(&self) -> Option<Self> {
+        let passed_on = ExprId(u32::MAX);
+        let applied =
+            |r: &Refusal| matches!(r.feature, Feature::InstanceOperator(_)) && r.expr != passed_on;
+        self.refusals.iter().any(applied).then(|| {
+            let mut out = self.clone();
+            out.refusals.retain(|r| !applied(r));
+            out
+        })
     }
 
     /// A copy of this IR in which each `(from, to)` pair of `redirects` is

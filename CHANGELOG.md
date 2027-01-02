@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive check` evaluates a standard operator of an instance with parameters, as `A(n)!<(n, 3)` or `A(n)!Len(s)` with `A(x) == INSTANCE Y`. It passed the argument `n` of the instance to the operator as well, so it compared `n` with `n` and reported wrong results, and could end with exit 4. TLC stops with an error there, and `--compat=tlc` refuses it. See [D-095](docs/tlc-differences.md#d-095-standard-operators-of-an-instance-with-parameters).
 - `I!Nat` and `I!Int` are the natural numbers and the integers also when `I` is an instance written in a `LET`, as in `LET I == INSTANCE Naturals IN n \in I!Nat`. They were empty there, as in TLC, so a claim about them could pass or fail wrongly. `--compat=tlc` keeps the empty sets. See [D-094](docs/tlc-differences.md#d-094-nat-and-int-of-an-instance-in-a-let).
 - `--strategy symbolic-path` reports a violated action property when the step that closes a loop breaks it, as the step from 3 to 0 of `x' = (x + 1) % 4` breaks `[][x' > x]_x` at `--path-bound 3` beside `<>(x = 7)`. It ended with exit 4.
 - `dive check` and `dive simulate` report an evaluation error, as TLC does, where an invariant, a constraint or a `VIEW` reads a primed variable through an action that the configuration puts in place of an operator, as `Op <- Impl` with `Impl(d) == d = 1 /\ h' = 5`. After the initial state they read a leftover value: `dive check` could report success, or end with an internal error.
