@@ -179,6 +179,48 @@ fn a_constant_application_in_an_instance_reads_the_state() {
     }
 }
 
+/// Conjuncts that can get to the prime beside conjuncts that cannot, in steps
+/// that change what one of them reads and leave the other's variables alone.
+#[test]
+fn a_conjunct_beside_a_replacement_keeps_the_result() {
+    let folder = Folder::new("conjuncts");
+    for (place, declared, defined, claim) in PLACES {
+        for (invariant, expected) in [
+            (format!(r"g < 4 /\ ({claim} \/ h < 9)"), 76),
+            (format!(r"g < 4 /\ (h < 9 \/ {claim})"), 0),
+            (format!(r"(h < 1 \/ {claim}) /\ g < 4"), 76),
+            (format!(r"g < 4 /\ ~{claim} /\ h < 9"), 76),
+            (format!(r"g # 3 /\ (h < 9 \/ {claim})"), 12),
+            (format!(r"(h < 9 \/ {claim}) /\ g # 3"), 12),
+            (format!(r"g < 4 /\ (g < 3 \/ h < 1 \/ {claim})"), 76),
+        ] {
+            std::fs::write(
+                folder.0.join("Model.tla"),
+                format!(
+                    "---- MODULE Model ----\nEXTENDS Integers\n{declared}\nVARIABLES h, g\n\
+                     Impl(d) == d = 1 /\\ h' = 5\n{defined}\n\
+                     Init == h = 0 /\\ g = 0\n\
+                     Next == (h < 2 /\\ h' = h + 1 /\\ g' = g) \\/ (g' = (g + 1) % 4 /\\ h' = h)\n\
+                     P == {invariant}\n====\n"
+                ),
+            )
+            .expect("model");
+            std::fs::write(
+                folder.0.join("Model.cfg"),
+                "CONSTANT Op <- Impl\nINIT Init\nNEXT Next\nINVARIANT P\nCHECK_DEADLOCK FALSE\n",
+            )
+            .expect("configuration");
+            for (workers, compat_tlc) in [(1, false), (4, false), (1, true), (4, true)] {
+                assert_eq!(
+                    folder.check(workers, compat_tlc),
+                    expected,
+                    "{invariant} {place}, {workers} workers, {compat_tlc}"
+                );
+            }
+        }
+    }
+}
+
 /// A sampled trace evaluates the same roles.
 #[test]
 fn a_sample_does_not_read_a_successor_through_a_replacement() {
