@@ -382,6 +382,91 @@ fn implicit_stutters_bypass_action_constraints_but_real_edges_do_not() {
     assert!(matches!(result(&m, &word()), Validation::Invalid(f) if f.check == Check::Constraint));
 }
 
+/// `P` has no value on a step to `x = 0`. A step that leaves the state as it is
+/// satisfies `[A]_v` all the same, and no other step does.
+#[test]
+fn an_action_property_without_a_value_holds_on_a_stuttering_step_only() {
+    let model = |action: &str, sub: &str| {
+        let source = format!(
+            "---- MODULE Box ----\nEXTENDS Integers\nVARIABLES x, y\nInit == x \\in 0..1 /\\ y = 0\n\
+             Next == (x' = 1 - x /\\ y' = y) \\/ (x' = x /\\ y' = 1 - y)\n\
+             Spec == Init /\\ [][Next]_<<x, y>>\nP == [][{action}]_{sub}\nQ == []<>(x = 7)\n====\n"
+        );
+        bound(&source, "SPECIFICATION Spec\nPROPERTY P Q\n")
+    };
+    let word = |states: &[(i32, i32)], ending: Ending| {
+        let states = states.iter().map(|(x, y)| json!({"x": x, "y": y}));
+        TraceDoc::behavior(states.collect())
+            .expect("word")
+            .with_ending(ending)
+            .with_properties(vec!["Q".into()])
+    };
+    let lasso = |back_to| Ending::Lasso { back_to };
+    let action = "1 \\div x' < 9";
+    for sub in ["x", "y", "<<x, y>>"] {
+        let m = model(action, sub);
+        for ending in [Ending::Stuttering, lasso(0), lasso(1), lasso(2)] {
+            let doc = word(&[(0, 0), (0, 0), (0, 0)], ending);
+            assert_eq!(result(&m, &doc), Validation::Valid, "{sub}");
+        }
+        for (states, ending, at) in [
+            // The step that changes `x` comes before the stuttering one, is the
+            // closing one, or stands where the stuttering one was.
+            (vec![(1, 0), (0, 0), (0, 0)], lasso(1), 1),
+            (vec![(0, 0), (0, 0), (1, 0)], lasso(0), 2),
+            (vec![(0, 0), (1, 0), (0, 0)], lasso(2), 2),
+            (vec![(1, 0), (0, 0)], Ending::Stuttering, 1),
+            // A step of `Next` that leaves `x` as it is.
+            (vec![(0, 0), (0, 1), (0, 1)], lasso(1), 1),
+        ] {
+            let doc = word(&states, ending);
+            assert!(
+                matches!(result(&m, &doc), Validation::Invalid(f)
+                    if f.check == Check::ImpliedAction && f.state == at),
+                "{sub} {states:?}"
+            );
+        }
+    }
+    // The same state gives `v` no other value, so it needs none.
+    let m = model(action, "(1 \\div x)");
+    let doc = word(&[(0, 0), (0, 0)], lasso(0));
+    assert_eq!(result(&m, &doc), Validation::Valid);
+    // A step that changes a variable is no stuttering step, whichever it is and
+    // wherever it stands, also where `v` has no value on either side of it.
+    for (states, ending, at) in [
+        (vec![(0, 0), (0, 1), (0, 1)], lasso(1), 1),
+        (vec![(0, 0), (0, 1)], Ending::Stuttering, 1),
+        (vec![(0, 0), (0, 0), (0, 1)], lasso(2), 2),
+        (vec![(0, 0), (0, 0), (0, 1)], lasso(0), 2),
+        (vec![(1, 0), (0, 0), (0, 0)], lasso(1), 1),
+    ] {
+        let doc = word(&states, ending);
+        assert!(
+            matches!(result(&m, &doc), Validation::Invalid(f)
+                if f.check == Check::ImpliedAction && f.state == at),
+            "{states:?}"
+        );
+    }
+    // Only the step that closes the loop has no value for `A`.
+    let closing = |sub: &str, init: (i32, i32), next: (i32, i32)| {
+        let m = model("x' = 1 \\/ 1 \\div x' < 9", sub);
+        result(&m, &word(&[init, next], lasso(0)))
+    };
+    for sub in ["x", "(1 \\div x)"] {
+        assert!(
+            matches!(closing(sub, (0, 0), (1, 0)), Validation::Invalid(f)
+                if f.check == Check::ImpliedAction && f.state == 1),
+            "{sub}"
+        );
+    }
+    // An action with the value FALSE still decides the other steps.
+    let m = model("x' = 9", "x");
+    let doc = word(&[(0, 0), (0, 0)], lasso(0));
+    assert_eq!(result(&m, &doc), Validation::Valid);
+    let doc = word(&[(0, 0), (1, 0), (1, 0)], lasso(1));
+    assert!(matches!(result(&m, &doc), Validation::Invalid(f) if f.check == Check::ImpliedAction));
+}
+
 #[test]
 fn wrapper_claims_cannot_disagree_with_the_inner_document() {
     let doc = word();

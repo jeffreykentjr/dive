@@ -264,3 +264,40 @@ fn an_error_under_a_view_is_reported_beside_a_violation() {
     let note = "The temporal property P is violated too.";
     assert_eq!(notes(&json, note), 1, "{json}");
 }
+
+/// `Next` is never enabled, so the behavior only stutters, where `[A]_v` is TRUE
+/// whatever `A` is. TLC exits 13 on every one.
+#[test]
+fn an_action_property_without_a_value_on_a_stuttering_step() {
+    let source = |next: &str, property: &str| {
+        format!(
+            "---- MODULE M ----\nEXTENDS Integers\nVARIABLE n\nInit == n = 0\nNext == {next}\n\
+             Spec == Init /\\ [][Next]_n\nBox(c, v) == [][c]_v\nP == {property}\n\
+             Q == [](n = 0 => <>(n = 1))\n====\n"
+        )
+    };
+    for property in [
+        "[][1 \\div n' < 9]_n",
+        "[][1 \\div n < 9]_<<n>>",
+        "[][[f |-> n].g = 1]_n",
+        "[][TRUE]_n /\\ [][1 \\div n' < 9]_n",
+        "\\A i \\in {1, 2} : [][i > 0 /\\ 1 \\div n' < 9]_n",
+        "LET B == 1 \\div n' < 9 IN [][B]_n",
+        "Box(1 \\div n' < 9, n)",
+        "[][1 \\div n' < 9]_(1 \\div n)",
+    ] {
+        for order in [["P", "Q"], ["Q", "P"]] {
+            let source = source("n = 1 /\\ n' = 0", property);
+            let json = reported(&source, &config(&order), 13);
+            assert_eq!(json["property"], "Q", "{property}: {json}");
+            assert_eq!(check(&source, &config(&order), 1, true).0, 13, "{property}");
+        }
+        // A step that changes `n` needs the value. TLC exits 255.
+        let back = source("n' = 1 - n", property);
+        let (exit, json) = check(&back, &config(&["P", "Q"]), 1, false);
+        assert!(
+            exit != 0 && exit != 4 && exit != 13,
+            "{property}: {exit} {json}"
+        );
+    }
+}
