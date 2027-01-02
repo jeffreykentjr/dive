@@ -164,7 +164,7 @@ pub(crate) fn equals(core: &Core, a: &Value, b: &Value) -> Result<bool> {
     let (ca, cb) = (class(a), class(b));
     if ca == Class::Scalar(3) || cb == Class::Scalar(3) {
         // Model values: TLC's answer or TLC's error.
-        return Ok(tlc::equals(a, b, core.ctx)?);
+        return Ok(crate::eq3::reading_joins(a, b) || tlc::equals(a, b, core.ctx)?);
     }
     if nested(a) && nested(b) {
         return stoppable(core, || equal_values(core, a, b));
@@ -916,7 +916,7 @@ pub(crate) fn member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
             };
             for x in es.elements(core.ctx)?.iter() {
                 core.loop_work()?;
-                if !member(core, x, base)? {
+                if !core.member(x, base)? {
                     return Ok(false);
                 }
             }
@@ -1419,7 +1419,7 @@ fn all_members<'v>(
 ) -> Result<bool> {
     let mut open = None;
     for (x, set) in points {
-        match member(core, x, set) {
+        match core.member(x, set) {
             Ok(true) => {}
             Ok(false) => return Ok(false),
             Err(error) if open.is_none() && crate::eq3::is_open(&error) => open = Some(error),
@@ -1512,7 +1512,7 @@ fn structural_member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
                 return Ok(false);
             }
             for v in f.values() {
-                if !member(core, v, range)? {
+                if !core.member(v, range)? {
                     return Ok(false);
                 }
             }
@@ -1656,7 +1656,7 @@ fn open_member(
             if k == Form::F {
                 continue;
             }
-            let inside = member(core, &entries[j].1, &set_at(i))?;
+            let inside = core.member(&entries[j].1, &set_at(i))?;
             parts.push(Form::or(vec![k.negate(), Form::of(inside)]));
         }
     }

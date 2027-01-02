@@ -505,6 +505,7 @@ impl<'h> Kernel<'h> {
         match mv_comparable(heap, a, b) {
             Some(true) => return Ok(Form::F),
             Some(false) if self.typed_atoms => return Ok(self.atom(a, b)),
+            Some(false) if reading_joins(heap, a, b) => return Ok(Form::T),
             Some(false) => return Err(mv_error(heap, a, b)),
             None => {}
         }
@@ -1666,6 +1667,18 @@ pub(crate) fn identified_inside(heap: &Heap, h: Handle) -> bool {
             return false;
         };
         !st.identified.is_empty() && holds_any(heap, h, &st.identified, 0)
+    })
+}
+
+/// Whether the current reading makes `a` and `b` equal. A set built under the
+/// reading keeps only one of the two: `{T_a, "a"}` holds `"a"` also as `T_a`,
+/// a typed model value that TLC cannot compare with it.
+fn reading_joins(heap: &Heap, a: Handle, b: Handle) -> bool {
+    let among = |class: &[Handle], h| class.iter().any(|&x| heap.same(x, h));
+    READING.with(|r| {
+        let r = r.borrow();
+        let mut classes = r.as_ref().map_or(&[][..], |st| &st.classes[..]).iter();
+        classes.any(|class| among(class, a) && among(class, b))
     })
 }
 

@@ -1180,6 +1180,102 @@ fn a_typed_model_value_in_a_domain_stops_only_what_compares_it() -> TestResult {
     Ok(())
 }
 
+/// The error of a typed model value beside a value that a set may not hold is
+/// not that of the set (#3058): in the claims that are refuted, the set is
+/// empty under every reading. Where a reading keeps the value, and over `Nat`
+/// and `Int`, the error stands.
+#[test]
+fn a_typed_model_value_is_compared_with_what_a_set_holds() -> TestResult {
+    let (refuted, stopped) = (([12, 0], [0, 1]), ([75, 1], [75, 1]));
+    for (asked, (positive, negative)) in [
+        (r#"tm \in {k \in ({"a"} \ {1}) : "a" = 1}"#, refuted),
+        (r#"tm \in {k \in ({"a"} \ {1}) : k # "a"}"#, refuted),
+        (
+            r#"tm \in {k \in {j \in {"a", 1} : j # 1} : "a" = 1}"#,
+            refuted,
+        ),
+        (
+            r#"tm \in {k \in {j \in {"a", 1} : j # 1} : k # "a"}"#,
+            refuted,
+        ),
+        (
+            r#"tm \in {k \in ({"a"} \ {1}) : k = "a" => x > 5}"#,
+            refuted,
+        ),
+        (r#"{tm} \subseteq {k \in ({"a"} \ {1}) : "a" = 1}"#, refuted),
+        (
+            r#"{tm} \subseteq {k \in ({"a"} \ {1}) : k = "a" => x > 5}"#,
+            refuted,
+        ),
+        (
+            r#"tm \in ({k \in ({"a"} \ {2}) : "a" = 2 => k = 1} \cap {k \in ({1, 2} \ {"a"}) : k = 0})"#,
+            refuted,
+        ),
+        (
+            r#"tm \in {k \in ({"a", 2} \ {2}) : \E u \in ({"a"} \ {0}) : u = k /\ u = 2}"#,
+            refuted,
+        ),
+        // A reading may make `tm` and `"a"` one element of `{tm, "a"}`.
+        (
+            r#"({k \in {"a"} : k \in {tm, "a"}} = {1}) /\ x > 5"#,
+            refuted,
+        ),
+        (
+            r#"({k \in ({"a"} \cap {0, 1}) : k \in {tm, "a"}} = {1}) /\ x > 5"#,
+            refuted,
+        ),
+        // These sets fail on `tm` without naming its type, or hold it in a part.
+        (
+            r#"tm \in {z \in {w \in 1..2 : w \notin {"a"}} : x > 5}"#,
+            refuted,
+        ),
+        (r#"tm \in ({w \in 1..2 : w \notin {"a"}} \ 1..2)"#, refuted),
+        (r#"tm \in {s \in SUBSET ({"a"} \ {1}) : x > 5}"#, refuted),
+        (
+            r#"{tm} \in SUBSET {k \in ({"a"} \ {1}) : "a" = 1}"#,
+            refuted,
+        ),
+        (
+            r#"tm \in {f \in [1..1 -> {1, 2}] : f[1] = "a" /\ x > 5}"#,
+            refuted,
+        ),
+        (
+            r#"[i \in 1..1 |-> tm] \in [1..1 -> {k \in ({"a"} \ {1}) : "a" = 1}]"#,
+            refuted,
+        ),
+        (
+            r#"[f |-> tm] \in [f : {k \in ({"a"} \ {1}) : "a" = 1}]"#,
+            refuted,
+        ),
+        (
+            r#"<<tm, 1>> \in ({k \in ({"a"} \ {1}) : "a" = 1} \X {1})"#,
+            refuted,
+        ),
+        (
+            r#"<<tm>> \in Seq({k \in ({"a"} \ {1}) : "a" = 1})"#,
+            refuted,
+        ),
+        (r#"tm \in {k \in ({"a"} \ {1}) : "a" # 1}"#, stopped),
+        (r#"tm \in {w \in 1..2 : w \notin {"a"}}"#, stopped),
+        (r#"tm \in SUBSET ({"a"} \ {1})"#, stopped),
+        (r#"tm \in {k \in ({"a"} \ {1}) : k = 3}"#, stopped),
+        (r"tm \in {k \in Int : k # 0}", stopped),
+        (r"tm \in {k \in Nat : k # 0}", stopped),
+        (r"1 \in {k \in Int : k # tm}", stopped),
+        (r"1 \in {k \in Nat : k # tm}", stopped),
+        (r#"tm \in {k \in Int : k # "a"}"#, stopped),
+        (r#"tm \in {k \in Nat : k # "a"}"#, stopped),
+    ] {
+        for (sign, expected) in [("", positive), ("~", negative)] {
+            let inv = format!(r"{sign}(x = 0 /\ {asked})");
+            let exits =
+                initial_replay_with("typed-element", "CONSTANT tm", "CONSTANT tm = T_1\n", &inv)?;
+            assert_eq!(exits[..2], expected.map(Some), "{inv}");
+        }
+    }
+    Ok(())
+}
+
 /// dive does not know what a reading that leaves an effect out would give. An
 /// effect before the open comparison is left out by none.
 #[test]

@@ -4723,9 +4723,58 @@ impl Core {
 
     /// TLC's `set.member(elem)`, or TLA+'s answer under `--comparisons=tla`.
     pub(crate) fn member(&self, elem: &Value, set: &Value) -> Result<bool> {
+        // An interval and `SUBSET S` fail on a typed model value without saying
+        // so. Any other error comes back when the elements are listed.
+        let typed = matches!(elem, Value::Model(m) if m.mv_type().is_some());
+        let fails = |error: &EvalError| {
+            let eval = error.is_eval() && !crate::eq3::is_open(error);
+            crate::eq3::is_typed(error) || typed && eval
+        };
         match self.opts.comparisons {
             Comparisons::Tlc => Ok(tlc::member(elem, set, self.ctx)?),
-            Comparisons::Tla => crate::tla_cmp::member(self, elem, set),
+            Comparisons::Tla => match crate::tla_cmp::member(self, elem, set) {
+                Err(error) if fails(&error) => self.member_of_listed(elem, set, error),
+                answer => answer,
+            },
+        }
+    }
+
+    /// Whether `elem` is in `set`, where a typed model value stood beside a
+    /// value that it cannot be compared with: `error`. A lazy set may not hold
+    /// that value, as `{k \in ({"a"} \ {1}) : "a" = 1}` does not, and a reading
+    /// may make `elem` equal to another element. So `elem` is compared with the
+    /// elements, under each reading of what TLA+ leaves open. `error` stands
+    /// unless all of them give one answer. Core answers the same.
+    fn member_of_listed(&self, elem: &Value, set: &Value, error: EvalError) -> Result<bool> {
+        let Value::Set(s) = set else {
+            return Err(error);
+        };
+        let built = s.as_deferred().is_none() && !crate::eq3::reading_active();
+        if built || !is_enumerable(set) || has_infinite_part(set) {
+            return Err(error);
+        }
+        let search = || -> Result<bool> {
+            let mut failed = None;
+            for x in self.explore_unsized(s)?.iter() {
+                self.stop_point()?;
+                match self.equals(elem, x) {
+                    Ok(true) => return Ok(true),
+                    Ok(false) => {}
+                    Err(stop) if stop.interruption().is_some() => return Err(stop),
+                    Err(e) => failed = failed.or(Some(e)),
+                }
+            }
+            failed.map_or(Ok(false), Err)
+        };
+        if crate::eq3::reading_active() {
+            return search().map_err(|e| {
+                let keep = e.interruption().is_some() || crate::eq3::is_open(&e);
+                if keep { e } else { error }
+            });
+        }
+        match self.under_readings(|| search().map(Value::Bool))?.0 {
+            dive_value::readings::Verdict::Agreed(Value::Bool(found)) => Ok(found),
+            _ => Err(error),
         }
     }
 
