@@ -127,3 +127,72 @@ fn an_expiring_budget_never_leaves_a_violation_without_its_word() {
         assert!(stopped > 0, "{workers} workers");
     }
 }
+
+/// The set that the compiler reports as searched in vain for an `ASSUME`, by
+/// the name of the definition with that value for the evaluator that goes on.
+fn searched(claim: &str) -> Option<&'static str> {
+    let source = format!(
+        r"---- MODULE B ----
+EXTENDS Integers
+VARIABLE x
+F == [1..5 -> 1..121]
+G == [1..5 -> 2..122]
+No(S) == {{f \in S : f[1] > 200}} = {{}}
+Any(S) == ~({{f \in S : f[1] < 200}} \subseteq {{}})
+RECURSIVE Rec(_, _)
+Rec(u, n) == IF n = 0 THEN No(G) \/ u ELSE Rec(u, n - 1)
+ASSUME {claim}
+Init == x = 0
+Next == x' = x
+====
+"
+    );
+    let analysis = dive_sema::analyze_source("B.tla", &source, &dive_sema::Options::default());
+    assert!(analysis.accepted(), "{analysis:?}");
+    let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
+    let cfg = dive_config::parse("INIT Init\nNEXT Next\n")
+        .into_config()
+        .expect("config");
+    let options = CheckOptions::dive(0);
+    let control = dive_runtime::budget::EvaluationControl::new(
+        &options.budget,
+        dive_runtime::budget::Phase::Startup,
+    )
+    .expect("control");
+    let binding = dive_model::BindOptions::dive();
+    let model = dive_model::bind_for_core(ir, &cfg, &binding, true, control)
+        .unwrap_or_else(|failure| panic!("{claim}: {}", failure.error));
+    let opts = dive_core::Opts {
+        search_limit: 1 << 12,
+        ..dive_core::Opts::default()
+    };
+    let mut symmetry = super::Symmetry::default();
+    let (_, plan, _) = super::compile_plan(&model, &model.ir, &options, opts, &mut symmetry, None)
+        .unwrap_or_else(|r| panic!("{claim}: {:?}", r.verdict));
+    let (_, set) = plan.startup_searched?;
+    let named = |name: &&str| {
+        let def = model.ir.root_def(name).expect("definition");
+        let value = model.evaluator.precompute(def).expect("value");
+        value.as_ref() == Some(&set)
+    };
+    Some(["F", "G"].into_iter().find(named).expect("F or G"))
+}
+
+/// Only the first search is reported, as the evaluator that goes on leaves
+/// out only its own first one.
+#[test]
+fn the_compiler_reports_the_first_search_in_vain() {
+    for (claim, set) in [
+        ("No(F)", Some("F")),
+        ("No(G)", Some("G")),
+        ("{f \\in [1..5 -> 1..121] : f[1] > 200} = {}", Some("F")),
+        ("No(F) \\/ No(G)", Some("F")),
+        // `u` is not read before the search of `G`.
+        ("LET u == No(F) IN IF No(G) THEN TRUE ELSE u", Some("G")),
+        ("Any(F) /\\ No(F)", None),
+        // Core evaluates the argument at the call, TLC after `No(G)`.
+        ("Rec(No(F), 1)", None),
+    ] {
+        assert_eq!(searched(claim), set, "{claim}");
+    }
+}

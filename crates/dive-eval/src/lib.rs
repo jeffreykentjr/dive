@@ -838,13 +838,24 @@ impl Evaluator {
     /// assumptions in order (skipping those `is_axiom` selects), stopping at
     /// the first that is not `TRUE`.
     pub fn check_assumptions(&self, is_axiom: impl Fn(DefId) -> bool) -> AssumptionOutcome {
+        self.check_assumptions_after(is_axiom, None)
+    }
+
+    /// [`Self::check_assumptions`] where Core stopped at an assumption after a
+    /// search of this set ([`Self::after_search`]).
+    pub fn check_assumptions_after(
+        &self,
+        is_axiom: impl Fn(DefId) -> bool,
+        mut searched: Option<(DefId, Value)>,
+    ) -> AssumptionOutcome {
         let ir = &self.core.ir;
         let root = ir.module(ir.root());
         for &a in &root.assumptions {
             if is_axiom(a) {
                 continue;
             }
-            match self.check_assumption(a) {
+            let set = searched.take_if(|(at, _)| *at == a).map(|(_, set)| set);
+            match self.after_search(set, || self.check_assumption(a)) {
                 AssumptionOutcome::AllTrue => {}
                 other => return other,
             }
@@ -889,6 +900,19 @@ impl Evaluator {
                 }
             }
         }
+    }
+
+    /// Runs `evaluate`, an evaluation of what Core evaluated first, without
+    /// the search that Core has made in it: the first set too large to
+    /// enumerate that Core searched is `searched`. Core visited its elements in
+    /// the order of this evaluator, up to the same limit, and none decided.
+    /// When the first such search here is of that set too, it ends at once as
+    /// it would have after the visit.
+    pub fn after_search<T>(&self, searched: Option<Value>, evaluate: impl FnOnce() -> T) -> T {
+        crate::eval::CORE_SEARCHED.set(searched);
+        let result = evaluate();
+        crate::eval::CORE_SEARCHED.set(None);
+        result
     }
 
     /// The outcome [`Self::check_assumption`] reports for `a` when it

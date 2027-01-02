@@ -657,8 +657,12 @@ fn symmetry_refusal(model: &dive_model::Model, temporal: bool) -> Option<String>
 struct BinderStartup(dive_eval::Evaluator);
 
 impl dive_core::compile::StartupEvaluator for BinderStartup {
-    fn evaluate(&self, def: DefId) -> Option<dive_value::Value> {
-        let value = self.0.precompute(def).ok().flatten()?;
+    fn evaluate(&self, def: DefId, searched: Option<Value>) -> Option<dive_value::Value> {
+        let value = self
+            .0
+            .after_search(searched, || self.0.precompute(def))
+            .ok()
+            .flatten()?;
         Some(crate::core_record_types::compact(&value, &self.0).unwrap_or(value))
     }
 }
@@ -1430,16 +1434,20 @@ fn prepare_observed(
     // that is not TRUE (TLC's order: an ASSUME may guard the next). One it
     // found FALSE is the first that is not TRUE, and is reported without
     // evaluating it again.
-    let (proved, refuted): (&[DefId], _) = match &compiled {
-        Ok((_, plan, _)) => (&plan.startup_assumptions, plan.startup_assumption_false),
-        Err(_) => (&[], None),
+    let (proved, refuted, searched): (&[DefId], _, _) = match &compiled {
+        Ok((_, plan, _)) => (
+            &plan.startup_assumptions,
+            plan.startup_assumption_false,
+            plan.startup_searched.clone(),
+        ),
+        Err(_) => (&[], None, None),
     };
     // The other ASSUMEs are startup evaluation (the binder's,
     // `04-plan-compiler.md` §2): a false or failing one ends the run as the
     // binder reports it, before any search.
     let outcome = match refuted {
         Some(a) => model.evaluator.false_assumption(a),
-        None => model.check_assumptions_except(proved),
+        None => model.check_assumptions_except(proved, searched),
     };
     drop(controlled);
     let mut assumption_interrupted = false;
@@ -2489,6 +2497,7 @@ fn check_once(
     };
     let core_opts = dive_core::Opts {
         memo_cap: memo_cap(options.budget.memory, options.workers.max(1)),
+        search_limit: options.eval.search_limit,
         ..core_opts
     };
     let mut run = CoreRun {

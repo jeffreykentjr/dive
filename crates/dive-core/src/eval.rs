@@ -204,6 +204,9 @@ pub struct Machine {
     /// values the run's `SYMMETRY` permutes (`eval_permuted.rs`). Off only while
     /// the compiler evaluates start-up constant definitions.
     pub(crate) test_permuted: bool,
+    /// The searches of sets too large to enumerate, while the compiler
+    /// evaluates a start-up definition.
+    pub(crate) searches: Option<Searches>,
     /// While an element is tried ([`Machine::attempt`]), how many more may be.
     tries: Option<usize>,
     /// Whether the innermost `ENABLED` has its successor, so that a stop only
@@ -340,6 +343,17 @@ fn speculative(e: Error) -> Error {
     } else {
         e
     }
+}
+
+/// The searches, for an element that decides, of sets with more elements than
+/// are enumerated.
+#[derive(Debug, Default)]
+pub(crate) struct Searches {
+    /// How many began.
+    pub(crate) begun: u32,
+    /// The set of the first one, when it visited [`Opts::search_limit`]
+    /// elements and none decided.
+    pub(crate) first: Option<dive_value::Value>,
 }
 
 /// No element satisfies a `CHOOSE`.
@@ -691,12 +705,22 @@ impl Machine {
             debugger: None,
             calls: None,
             test_permuted: true,
+            searches: None,
             tries: None,
             found: false,
             among_permuted: false,
             union_memo: compare::UnionMemo::default(),
             transient_bound: usize::MAX,
         }
+    }
+
+    /// `e` as [`speculative`] reports it. TLC evaluates the expression later,
+    /// if at all, so a search in it is not the first one in TLC's order.
+    pub(crate) fn ahead(&mut self, e: Error) -> Error {
+        if let Some(searches) = &mut self.searches {
+            searches.first = None;
+        }
+        speculative(e)
     }
 
     /// Bounds optional speculative work. Exhaustion yields unsupported and
@@ -1900,7 +1924,7 @@ impl Machine {
                 first, then, reset, ..
             } => self.composition_holds(code, *first, *then, reset),
             Node::Memo { site, body } => self.memo_eval(code, *site, *body),
-            Node::Spec(b) => self.eval(code, *b).map_err(speculative),
+            Node::Spec(b) => self.eval(code, *b).map_err(|e| self.ahead(e)),
             Node::StateOnly(b) => {
                 let unassigned = vec![Handle::EMPTY; self.s1.len()];
                 let successor = std::mem::replace(&mut self.s1, unassigned);
@@ -1921,7 +1945,7 @@ impl Machine {
                 domain,
                 body,
             } => {
-                let d = self.eval(code, *domain).map_err(speculative)?;
+                let d = self.eval(code, *domain).map_err(|e| self.ahead(e))?;
                 let x = self.slot(*slot);
                 if !self.member(x, d)? {
                     return Err(general(
@@ -2067,7 +2091,7 @@ impl Machine {
             None
         };
         let Some(parts) = parts else {
-            let f = self.eval(code, fc).map_err(speculative)?;
+            let f = self.eval(code, fc).map_err(|e| self.ahead(e))?;
             return self.apply(f, x);
         };
         let mut k = 0;

@@ -61,6 +61,9 @@ pub struct Opts {
     /// The byte cap of each worker's memo tables (not a switch; the engine
     /// derives it from the run's memory budget).
     pub memo_cap: usize,
+    /// The most elements visited, for one that decides, of a set of more than
+    /// 2^31 - 1 elements (not a switch; lowered only by tests).
+    pub search_limit: u64,
 }
 
 impl Default for Opts {
@@ -81,6 +84,7 @@ impl Default for Opts {
             arena: true,
             eager: true,
             fold: true,
+            search_limit: 1 << 26,
             orbit_census: false,
             memo_cap: crate::memo::DEFAULT_CAP,
         }

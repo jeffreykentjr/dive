@@ -208,7 +208,7 @@ pub enum ConstBinding {
 /// #[derive(Debug)]
 /// struct Never;
 /// impl dive_core::compile::StartupEvaluator for Never {
-///     fn evaluate(&self, _def: dive_ir::DefId) -> Option<dive_value::Value> {
+///     fn evaluate(&self, _def: dive_ir::DefId, _searched: Option<dive_value::Value>) -> Option<dive_value::Value> {
 ///         None
 ///     }
 /// }
@@ -216,8 +216,10 @@ pub enum ConstBinding {
 pub trait StartupEvaluator: std::fmt::Debug {
     /// The definition's start-up value, or `None` when its evaluation fails
     /// or leaves no value: the core then evaluates its body where it is
-    /// used.
-    fn evaluate(&self, def: DefId) -> Option<Value>;
+    /// used. `searched` is the set that the core searched first for an
+    /// element that decides, without finding one: the evaluation need not
+    /// repeat that.
+    fn evaluate(&self, def: DefId, searched: Option<Value>) -> Option<Value>;
 }
 
 /// The most transient memory, in bytes, the core's evaluation of one
@@ -1162,6 +1164,8 @@ fn compile_once(
         large: HashMap::new(),
         startup_assumptions: Vec::new(),
         startup_assumption_false: None,
+        startup_searched: None,
+        searched: None,
         next_slot: 0,
         reset_stack: Vec::new(),
         at_stack: Vec::new(),
@@ -1348,6 +1352,7 @@ fn compile_once(
         bound_preset: c.bound_preset.unwrap_or_default(),
         startup_assumptions: c.startup_assumptions,
         startup_assumption_false: c.startup_assumption_false,
+        startup_searched: c.startup_searched,
     };
     if mapped {
         let executable = crate::debug::reachable(&plan);
@@ -1417,6 +1422,10 @@ struct Compiler<'a> {
     startup_assumptions: Vec<DefId>,
     /// The first pure `ASSUME` the compiler found `FALSE`, if it stopped there.
     startup_assumption_false: Option<DefId>,
+    /// [`Plan::startup_searched`].
+    startup_searched: Option<(DefId, Value)>,
+    /// The set that the last start-up evaluation searched first, in vain.
+    searched: Option<Value>,
     next_slot: u32,
     reset_stack: Vec<Vec<u32>>,
     at_stack: Vec<u32>,
@@ -3738,11 +3747,12 @@ impl Compiler<'_> {
                 self.stats.startup_values += 1;
             } else if self.m.heap.work_interrupted() {
                 break;
-            } else if let Some(v) = self
-                .h
-                .startup_evaluator
-                .as_ref()
-                .and_then(|e| e.evaluate(d))
+            } else if let searched = self.searched.take()
+                && let Some(v) = self
+                    .h
+                    .startup_evaluator
+                    .as_ref()
+                    .and_then(|e| e.evaluate(d, searched))
             {
                 self.fallback.insert(d, v);
                 self.stats.startup_fallbacks += 1;
@@ -3773,6 +3783,8 @@ impl Compiler<'_> {
             } else {
                 if value == Some(Handle::FALSE) {
                     self.startup_assumption_false = Some(a);
+                } else {
+                    self.startup_searched = self.searched.take().map(|set| (a, set));
                 }
                 break;
             }
@@ -3784,6 +3796,7 @@ impl Compiler<'_> {
     }
 
     fn startup_value(&mut self, d: DefId) -> Startup {
+        self.searched = None;
         let body = self.ir.def(d).body;
         let saved_slot = self.next_slot;
         let saved_resets = std::mem::take(&mut self.reset_stack);
@@ -3844,7 +3857,9 @@ impl Compiler<'_> {
         self.m.calls = Some(crate::eval::CallCache::default());
         self.m.set_transient_bound(STARTUP_TRANSIENT_BYTES);
         let old = self.m.enter(frame + 1);
+        self.m.searches = Some(crate::eval::Searches::default());
         let r = self.m.eval(&self.code, p);
+        self.searched = self.m.searches.take().and_then(|searches| searches.first);
         self.m.test_permuted = true;
         self.m.leave(old);
         self.m.set_transient_bound(usize::MAX);

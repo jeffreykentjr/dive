@@ -66,6 +66,7 @@ fn plan(store: &Arc<Store>) -> Result<Plan, Error> {
         bound_preset: Vec::new(),
         startup_assumptions: Vec::new(),
         startup_assumption_false: None,
+        startup_searched: None,
     })
 }
 

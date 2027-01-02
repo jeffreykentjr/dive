@@ -42,6 +42,8 @@ fn run(file: &Path, compat_tlc: bool) -> (Value, u8) {
         seed: Some(0),
         fp: Some(0),
         compat_tlc,
+        // The refusal comes after a search for an element that decides.
+        search_limit: Some(1 << 12),
         ..CheckRequest::default()
     })
     .expect("check runs");

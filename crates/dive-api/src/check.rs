@@ -295,6 +295,10 @@ pub struct CheckRequest {
     /// Not part of the supported API.
     #[doc(hidden)]
     pub hold_time_until: Option<dive_runtime::budget::HoldPoint>,
+    /// Test-only: the most elements visited, for one that decides, of a set
+    /// too large to enumerate. Not part of the supported API.
+    #[doc(hidden)]
+    pub search_limit: Option<u64>,
     /// `--max-memory`: the whole process's resident-memory
     /// ceiling, in bytes. A set built by any check in the process must fit the
     /// limits of all the checks that run at that time.
@@ -767,6 +771,9 @@ fn check_file_on_stack(
     opts.workers = workers_requested;
     opts.sequential = req.sequential;
     opts.chaos = req.chaos;
+    if let Some(limit) = req.search_limit {
+        opts.eval.search_limit = limit;
+    }
     opts.predecessor_memory_bytes = req.predecessor_memory_bytes;
     opts.max_states = req.max_states;
     opts.max_depth = req.max_depth;
