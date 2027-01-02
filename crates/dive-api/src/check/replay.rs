@@ -1,13 +1,14 @@
 //! Independent replay of the finite counterexample a Core run reports.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use dive_eval::{HostControl, Interrupted, RunConfig};
 use dive_runtime::budget::{EvaluationControl, Phase as BudgetPhase};
 use dive_runtime::{CheckOptions, CheckResult, Verdict};
 use dive_trace::stream::{StateSource, Streamed};
 use dive_trace::{Check, Ending, ErrorPlace, Session, TraceDoc, Validation, ValidationRunError};
+use dive_value::stop::{Ask, stoppable};
 use serde_json::Value;
 
 use super::{CheckReport, Phase, trace_doc};
@@ -309,11 +310,18 @@ fn attempt(
         Ok(budget) => Arc::new(Bounded {
             budget,
             polls: AtomicU64::new(0),
+            raised: AtomicBool::new(false),
             limit,
         }),
         Err(error) => return Replay::Undecided(error.to_string()),
     };
     let checked = read(report, ir, config, options, &control, scope);
+    // The validator returns an error for each stop it meets. If one was taken
+    // for "no value" on the way, the report says nothing.
+    let checked = match checked {
+        Ok(_) if control.raised.load(Ordering::Relaxed) => Err("the replay was stopped".into()),
+        checked => checked,
+    };
     let stopped = || {
         if control.budget.check().is_err() {
             Some("the run's budget ran out during the replay")
@@ -426,7 +434,7 @@ struct States<'a> {
     result: &'a CheckResult,
     path: &'a [dive_runtime::TraceState],
     ctx: dive_value::Ctx,
-    control: &'a Bounded,
+    control: &'a Arc<Bounded>,
 }
 
 impl StateSource for States<'_> {
@@ -442,7 +450,12 @@ impl StateSource for States<'_> {
             if state.partial.is_some() {
                 return Err("a state leaves a variable unassigned".into());
             }
-            each(super::trace_state(self.result, index, state, self.ctx)?)?;
+            // A value can have many more parts than it takes memory.
+            let ask: Arc<dyn Ask> = self.control.clone();
+            let state = stoppable(&ask, || {
+                super::trace_state(self.result, index, state, self.ctx)
+            });
+            each(state.ok_or("the replay was stopped")??)?;
         }
         Ok(())
     }
@@ -453,21 +466,38 @@ impl StateSource for States<'_> {
 struct Bounded {
     budget: Arc<EvaluationControl>,
     polls: AtomicU64,
+    /// Whether it has stopped the replay.
+    raised: AtomicBool,
     limit: u64,
+}
+
+impl Bounded {
+    fn note(&self, answer: Result<(), Interrupted>) -> Result<(), Interrupted> {
+        if answer.is_err() {
+            self.raised.store(true, Ordering::Relaxed);
+        }
+        answer
+    }
+}
+
+impl Ask for Bounded {
+    fn stop(&self) -> bool {
+        self.stopping().is_err()
+    }
 }
 
 impl HostControl for Bounded {
     fn check(&self) -> Result<(), Interrupted> {
-        self.budget.check()?;
-        if self.polls.fetch_add(1, Ordering::Relaxed) < self.limit {
+        self.note(self.budget.check())?;
+        self.note(if self.polls.fetch_add(1, Ordering::Relaxed) < self.limit {
             Ok(())
         } else {
             Err(Interrupted::new(0))
-        }
+        })
     }
 
     fn stopping(&self) -> Result<(), Interrupted> {
-        self.budget.check()
+        self.note(self.budget.check())
     }
 }
 
@@ -840,11 +870,41 @@ mod tests {
             )
             .expect("control"),
             polls: AtomicU64::new(0),
+            raised: AtomicBool::new(false),
             limit: 2,
         };
         assert!(control.check().is_ok());
         assert!(control.check().is_ok());
+        assert!(!control.raised.load(Ordering::Relaxed));
         assert!(control.check().is_err());
+        assert!(control.raised.load(Ordering::Relaxed));
         assert!(control.polls.load(Ordering::Relaxed) > control.limit);
+    }
+
+    /// Wherever a stop comes, the replay of a right counterexample is valid or
+    /// undecided: no place takes the stop for a value.
+    #[test]
+    fn a_replay_stopped_anywhere_refutes_nothing() {
+        let next = r"x' = x + 1 /\ (\A i \in 1..20000 : i > 0) /\ (\E p \in ((1..x) \X (1..3)) \cup ({x} \X {7}) : p # <<>>)
+            /\ <<x, 1>> \in [1..2 -> 0..9] /\ Cardinality({<<x>>, <<x, x>>}) = 2
+            /\ (CHOOSE f \in [1..2 -> 0..x] : TRUE) # <<>>";
+        let source = module(next).replace("Naturals", "Integers, Sequences, FiniteSets");
+        let config = dive_config::parse(CFG).into_config().expect("config");
+        for compat_tlc in [false, true] {
+            let ir = lowered(&source);
+            let report = settled_on(&source, &ir, compat_tlc, |_| {});
+            let mut stopped = 0;
+            for limit in 0.. {
+                match attempt(&report, &ir, &config, &report.opts, limit, Scope::Claim) {
+                    Replay::Valid => break,
+                    Replay::Undecided(reason) => {
+                        assert_eq!(reason, "the replay reached its work limit", "{limit}");
+                        stopped += 1;
+                    }
+                    other => panic!("{limit}: {other:?}"),
+                }
+            }
+            assert!(stopped > 11, "{stopped}");
+        }
     }
 }

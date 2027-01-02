@@ -210,7 +210,8 @@ pub trait HostControl: Send + Sync + std::fmt::Debug {
 pub struct HostControlScope {
     pub(crate) core: Arc<Core>,
     pub(crate) token: u64,
-    pub(crate) _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+    /// What the sort of a large set asks; it is of this thread.
+    pub(crate) _sorts: dive_value::stop::Host,
 }
 
 impl Drop for HostControlScope {

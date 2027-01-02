@@ -39,7 +39,7 @@ fn current(
             ErrorKind::Argument,
             format!(
                 "Attempted to apply a set operator to the non-set value\n{}",
-                crate::print::print_value(v, ctx).unwrap_or_default()
+                crate::print::brief(|| crate::print::print_value(v, ctx)).unwrap_or_default()
             ),
         )
         .into()),
@@ -66,7 +66,7 @@ fn build(elems: Vec<Value>, normalized: bool, ctx: Ctx) -> Value {
 /// # Errors
 /// Enumeration and membership errors.
 pub fn union(a: &Value, b: &Value, ctx: Ctx) -> Result<Value> {
-    union_controlled(a, b, ctx, &mut || true).map_err(crate::value::uncontrolled)
+    union_controlled(a, b, ctx, &mut crate::stop::counted).map_err(crate::value::uncontrolled)
 }
 
 /// [`union`] with cooperative checkpoints, several in a long linear
@@ -101,7 +101,7 @@ pub fn union_controlled(
 /// # Errors
 /// Enumeration and membership errors.
 pub fn intersect(a: &Value, b: &Value, ctx: Ctx) -> Result<Value> {
-    intersect_controlled(a, b, ctx, &mut || true).map_err(crate::value::uncontrolled)
+    intersect_controlled(a, b, ctx, &mut crate::stop::counted).map_err(crate::value::uncontrolled)
 }
 
 /// [`intersect`] with cooperative checkpoints, several in a long linear
@@ -130,7 +130,7 @@ pub fn intersect_controlled(
 /// # Errors
 /// Enumeration and membership errors.
 pub fn difference(a: &Value, b: &Value, ctx: Ctx) -> Result<Value> {
-    difference_controlled(a, b, ctx, &mut || true).map_err(crate::value::uncontrolled)
+    difference_controlled(a, b, ctx, &mut crate::stop::counted).map_err(crate::value::uncontrolled)
 }
 
 /// [`difference`] with cooperative checkpoints, several in a long linear

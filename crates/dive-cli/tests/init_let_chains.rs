@@ -312,3 +312,67 @@ fn a_time_limit_stops_a_plan_that_grows() -> TestResult {
     );
     Ok(())
 }
+
+/// The time limit ends a check of an invariant with a chain of functions or
+/// sets, also where the invariant is false (#2932).
+#[test]
+fn a_time_limit_stops_a_chain_in_an_invariant() -> TestResult {
+    let functions = (
+        r"[k \in Nat |-> x + k]",
+        r"[k \in Nat |-> (@[k + 1] + @[k + 2]) % 7]",
+    );
+    let (products, function_sets) = (("{x}", r"@ \X @"), ("{x}", "[@ -> @]"));
+    // Products and sets of functions are checked to the end: each value is
+    // read once.
+    for (name, (first, next), claim, code) in [
+        ("functions", functions, "[1] < 9", 5),
+        ("functions-false", functions, "[1] > 9", 5),
+        ("products", products, " # {}", 0),
+        ("products-false", products, " = {}", 12),
+        ("function-sets", function_sets, " # {}", 0),
+        ("function-sets-false", function_sets, " = {}", 12),
+    ] {
+        let mut chain = format!("LET v0 == {first}\n");
+        for i in 1..60 {
+            let value = next.replace('@', &format!("v{}", i - 1));
+            writeln!(chain, "      v{i} == {value}")?;
+        }
+        let folder = Folder(
+            std::env::temp_dir().join(format!("dive-invariant-let-{name}-{}", std::process::id())),
+        );
+        fs::create_dir_all(&folder.0)?;
+        fs::write(
+            folder.0.join("M.tla"),
+            format!(
+                "---- MODULE M ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 1\n\
+                 Next == UNCHANGED x\nInv == {chain}  IN v59{claim}\n====\n"
+            ),
+        )?;
+        fs::write(
+            folder.0.join("M.cfg"),
+            "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+        )?;
+        let mut child = Command::new(env!("CARGO_BIN_EXE_dive"))
+            .current_dir(&folder.0)
+            .env_remove("DIVE_COMPAT")
+            .args(["check", "M.tla", "--exit-codes", "tlc"])
+            .args(["--workers", "1", "--time-limit", "1s"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()?;
+        let start = std::time::Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break status;
+            }
+            if start.elapsed() > std::time::Duration::from_secs(20) {
+                child.kill()?;
+                child.wait()?;
+                return Err(format!("{name}: still running after 20 s").into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        assert_eq!(status.code(), Some(code), "{name}");
+    }
+    Ok(())
+}

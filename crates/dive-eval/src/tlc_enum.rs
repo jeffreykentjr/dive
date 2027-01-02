@@ -366,7 +366,8 @@ impl Core {
                 let (Some((_, d)), Some((_, r))) = (comps.first(), comps.get(1)) else {
                     return Err(EvalError::bug("function set without components"));
                 };
-                if dive_value::tlc::is_empty(v, self.ctx).unwrap_or(false) {
+                let empty = dive_value::tlc::is_empty(v, self.ctx);
+                if crate::core::unless_stopped(empty.map_err(EvalError::from))?.unwrap_or(false) {
                     return Ok(Vec::new());
                 }
                 let Value::Set(ds) = d else {
@@ -388,7 +389,7 @@ impl Core {
             SetKind::RcdSet => {
                 self.enum_guard(s)?;
                 let comps = s.components();
-                if self.empty_axis(s) || self.some_axis_empty(&comps)? {
+                if self.empty_axis(s)? || self.some_axis_empty(&comps)? {
                     return Ok(Vec::new());
                 }
                 let mut names = Vec::with_capacity(comps.len());
@@ -413,7 +414,7 @@ impl Core {
             SetKind::Product => {
                 self.enum_guard(s)?;
                 let comps = s.components();
-                if self.empty_axis(s) || self.some_axis_empty(&comps)? {
+                if self.empty_axis(s)? || self.some_axis_empty(&comps)? {
                     return Ok(Vec::new());
                 }
                 let mut cols = Vec::new();

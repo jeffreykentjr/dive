@@ -596,6 +596,10 @@ pub(crate) struct Cached {
     pub(crate) domain: u64,
     /// The `ENABLED` it was computed in ([`St::enabled`]).
     pub(crate) enabled: Option<Arc<EnabledScope>>,
+    /// The run under an assumed reading it was computed in
+    /// ([`crate::eq3::reading_run`]). What that reading identifies must not
+    /// leak into another.
+    reading: u64,
 }
 
 /// TLC's `LazyValue`: an expression with its environment, forced at most once
@@ -687,6 +691,7 @@ impl Thunk {
             StateRef::includes
         };
         (c.domain == domain
+            && (c.reading == 0 || c.reading == crate::eq3::reading_run())
             && includes(&st.s0, &c.s0)
             && includes(&st.s1, &c.s1)
             && (domain == 0 || (st.s0.replay_agrees(&c.s0) && st.s1.replay_agrees(&c.s1)))
@@ -697,9 +702,7 @@ impl Thunk {
 
     /// Records a value forced in cache `domain`.
     pub(crate) fn store(&self, st: &St, val: &Ev, domain: u64) {
-        // A joint settlement's assumed identification must not leak into a
-        // cache (see `crate::eq3::reading_active`).
-        if !self.cachable || crate::eq3::reading_active() {
+        if !self.cachable {
             return;
         }
         let mut cache = self
@@ -713,6 +716,7 @@ impl Thunk {
             control: st.control,
             domain,
             enabled: st.enabled.clone(),
+            reading: crate::eq3::reading_run(),
         });
     }
 }

@@ -553,7 +553,7 @@ impl Machine {
                     && !self.heap.store().semantics().tlc_comparisons =>
             {
                 for h in [x, y] {
-                    if !holds_unbuilt(&self.heap, h, 0) {
+                    if !holds_unbuilt(&self.heap, h) {
                         continue;
                     }
                     if let Err(open) = self.heap.close_identity_local(h)
@@ -2019,6 +2019,11 @@ impl Machine {
             }
             Some(Node::Spec(b)) => self.beta(code, *b, fc, arg, initial),
             Some(Node::FcnCons { binds, body }) if chain == fc => {
+                // No loop counts these applications, and a chain of functions
+                // makes many. With finite fuel each node is charged already.
+                if self.fuel == u64::MAX {
+                    self.charge(1)?;
+                }
                 if let [bind] = &binds[..]
                     && let [slot] = bind.slots[..]
                 {
@@ -3195,6 +3200,12 @@ impl Machine {
                 "the emptiness of a deeply nested set",
             ));
         }
+        self.once(crate::walk::Question::MemberEmpty, h, |m| {
+            m.member_set_empty_whole(h, depth)
+        })
+    }
+
+    fn member_set_empty_whole(&mut self, h: Handle, depth: u8) -> Result<bool, Error> {
         let view = self.heap.view(h);
         let (kind, lo, data) = (view.kind, view.lo, view.data.to_vec());
         match kind {
@@ -3362,12 +3373,32 @@ impl Machine {
     ///
     /// # Errors
     /// `set` is not a set, or membership is undefined.
-    #[allow(clippy::too_many_lines, reason = "one arm per set kind")]
     pub fn member(&mut self, x: Handle, set: Handle) -> Result<bool, Error> {
         if !set.is_compound() {
             return Err(eval_err("membership in a value that is not a set"));
         }
         let kind = self.heap.view(set).kind;
+        if x.is_compound()
+            && matches!(
+                kind,
+                Kind::Product | Kind::RecSet | Kind::FcnSet | Kind::SeqSet | Kind::Subset
+            )
+            && !self.heap.is_lazy(x)
+            && !self.heap.is_lazy(set)
+        {
+            if let Some(found) = self.heap.walks.enter_pair(x, set) {
+                return Ok(found);
+            }
+            let found = self.member_within(kind, x, set);
+            self.heap.walks.leave_pair(x, set, found.as_ref().ok());
+            return found;
+        }
+        self.member_within(kind, x, set)
+    }
+
+    /// [`Self::member`] in `set`, which is of `kind`.
+    #[allow(clippy::too_many_lines, reason = "one arm per set kind")]
+    fn member_within(&mut self, kind: Kind, x: Handle, set: Handle) -> Result<bool, Error> {
         if self.fuel != u64::MAX && kind == Kind::SetEnum {
             self.domain_work(set, false, 0)?;
         }
@@ -6028,10 +6059,22 @@ impl Machine {
             && let Some(first) = self.string_text(left)?
             && let Some(second) = self.string_text(right)?
         {
+            let bytes = first.len() + second.len();
+            dive_value::text_room(bytes as u64).map_err(|error| {
+                if error.is_memory_cap() {
+                    Error::no_room()
+                } else {
+                    Error::unsupported(error.message().to_owned())
+                }
+            })?;
             return self.heap.string(&format!("{first}{second}"));
         }
         let mut vals = self.seq_vals(left)?;
-        vals.extend(self.seq_vals(right)?);
+        let more = self.seq_vals(right)?;
+        if !self.heap.arena.try_room(vals.len() + more.len()) {
+            return Err(Error::no_room());
+        }
+        vals.extend(more);
         Ok(self.heap.tuple(&vals))
     }
 
@@ -6416,15 +6459,19 @@ pub(crate) fn axes_unbuilt(heap: &Heap, h: Handle, depth: u8) -> bool {
 
 /// Whether an explicit set, function or record holds an unbuilt literal
 /// ([`Kind::SetEnum`]) at some depth.
-fn holds_unbuilt(heap: &Heap, h: Handle, depth: u8) -> bool {
-    if depth == 64 || !h.is_compound() {
+pub(crate) fn holds_unbuilt(heap: &Heap, h: Handle) -> bool {
+    unbuilt_in(heap, h, 0, &mut crate::walk::Memo::default())
+}
+
+fn unbuilt_in(heap: &Heap, h: Handle, depth: u8, met: &mut crate::walk::Memo<u8>) -> bool {
+    if depth == 64 || !h.is_compound() || met.again_at(h, depth) {
         return false;
     }
     let v = heap.view(h);
     match v.kind {
         Kind::SetEnum => true,
         Kind::Set | Kind::IntFcn | Kind::Fcn => {
-            v.data.iter().any(|&c| holds_unbuilt(heap, c, depth + 1))
+            v.data.iter().any(|&c| unbuilt_in(heap, c, depth + 1, met))
         }
         _ => false,
     }

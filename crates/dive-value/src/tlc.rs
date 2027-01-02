@@ -34,13 +34,14 @@ use crate::ctx::Ctx;
 use crate::depth::Guard;
 use crate::error::{ErrorKind, Result, ValueError};
 use crate::int::Int;
-use crate::print::{ppr, to_tlc_string_lenient};
+use crate::print::{brief, describe, to_tlc_string_lenient};
 use crate::stream::elems_in;
 use crate::value::{Fcn, FcnRepr, Set, SetRepr, Value};
+use crate::walk::{Both, Question, once, pair};
 
 /// `Values.ppr(v.toString())`.
 fn p(v: &Value, ctx: Ctx) -> String {
-    ppr(&to_tlc_string_lenient(v, ctx))
+    describe(v, ctx)
 }
 
 fn fail(msg: String) -> ValueError {
@@ -229,11 +230,17 @@ pub fn compare(a: &Value, b: &Value, ctx: Ctx) -> Result<Ordering> {
         Value::Model(x) => compare_mv(x, a, b, ctx),
         Value::Set(s) => {
             let _guard = Guard::enter()?;
-            compare_set(s, a, b, ctx)
+            crate::stop::tick();
+            pair(Both::Compare, ctx, (a, b), Ordering::Equal, || {
+                compare_set(s, a, b, ctx)
+            })
         }
         Value::Fcn(f) => {
             let _guard = Guard::enter()?;
-            compare_fcn(f, a, b, ctx)
+            crate::stop::tick();
+            pair(Both::Compare, ctx, (a, b), Ordering::Equal, || {
+                compare_fcn(f, a, b, ctx)
+            })
         }
     }
 }
@@ -579,11 +586,12 @@ pub fn equals(a: &Value, b: &Value, ctx: Ctx) -> Result<bool> {
         },
         Value::Set(s) => {
             let _guard = Guard::enter()?;
-            equals_set(s, a, b, ctx)
+            pair(Both::Equals, ctx, (a, b), true, || equals_set(s, a, b, ctx))
         }
         Value::Fcn(f) => {
             let _guard = Guard::enter()?;
-            equals_fcn(f, a, b, ctx).map_err(|error| error.caught_by(f))
+            pair(Both::Equals, ctx, (a, b), true, || equals_fcn(f, a, b, ctx))
+                .map_err(|error| error.caught_by(f))
         }
     }
 }
@@ -778,9 +786,19 @@ pub fn is_empty(v: &Value, ctx: Ctx) -> Result<bool> {
         // `SetEnumValue.isEmpty` counts the elements without normalizing.
         SetRepr::Raw(e) => e.is_empty(),
         SetRepr::Enum | SetRepr::Deferred(_) => s.elements(ctx)?.is_empty(),
-        SetRepr::FcnSet(d, r) => !is_empty(d, ctx)? && is_empty(r, ctx)?,
-        SetRepr::RcdSet(fs) => some_field_empty(fs.iter().map(|(_, f)| f), ctx)?,
-        SetRepr::Product(fs) => some_empty(fs.iter(), ctx)?,
+        SetRepr::FcnSet(..) | SetRepr::RcdSet(_) | SetRepr::Product(_) => {
+            let question = Question::Empty(ctx.int_mode == crate::ctx::IntMode::Tlc);
+            let empty = once(question, s, || {
+                let empty = match s.repr() {
+                    SetRepr::FcnSet(d, r) => !is_empty(d, ctx)? && is_empty(r, ctx)?,
+                    SetRepr::RcdSet(fs) => some_field_empty(fs.iter().map(|(_, f)| f), ctx)?,
+                    SetRepr::Product(fs) => some_empty(fs.iter(), ctx)?,
+                    _ => false,
+                };
+                Ok::<_, ValueError>(Some(empty.into()))
+            })?;
+            empty == Some(1)
+        }
         SetRepr::Subset(_) | SetRepr::Nat | SetRepr::Int | SetRepr::Strings | SetRepr::Seq(_) => {
             false
         }
@@ -827,7 +845,7 @@ pub(crate) fn some_field_empty<'a>(
 /// The error TLC raises, such as
 /// `Attempted to check if the value:\n"a"\nis in the integer interval 1..3`.
 pub fn member(elem: &Value, set: &Value, ctx: Ctx) -> Result<bool> {
-    member_controlled(elem, set, ctx, &mut || true).map_err(crate::value::uncontrolled)
+    member_controlled(elem, set, ctx, &mut crate::stop::counted).map_err(crate::value::uncontrolled)
 }
 
 /// How many elements a linear scan compares between two checkpoints.
@@ -857,7 +875,9 @@ pub(crate) fn member_controlled(
         }
         return Ok(false);
     }
-    Ok(member_settled(elem, set, ctx)?)
+    Ok(pair(Both::Member, ctx, (elem, set), true, || {
+        member_settled(elem, set, ctx)
+    })?)
 }
 
 /// [`member`] in a set that is not a raw enumeration.
@@ -947,7 +967,7 @@ fn member_settled(elem: &Value, set: &Value, ctx: Ctx) -> Result<bool> {
                 }
                 return Err(fail_member(format!(
                     "Attempted to check if non-record\n{}\nis in the set of records:\n{}",
-                    to_tlc_string_lenient(elem, ctx),
+                    brief(|| to_tlc_string_lenient(elem, ctx)),
                     p(set, ctx)
                 )));
             };
@@ -1054,7 +1074,7 @@ fn member_fcn_set(
         }
         return Err(fail_member(format!(
             "Attempted to check if \n{}\nwhich is not a TLC function value, is in the set of functions:\n{}",
-            to_tlc_string_lenient(elem, ctx),
+            brief(|| to_tlc_string_lenient(elem, ctx)),
             p(set, ctx)
         )));
     };

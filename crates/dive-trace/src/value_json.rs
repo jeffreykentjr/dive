@@ -43,8 +43,17 @@ pub const EXACT_JSON_INTEGER: u64 = 1 << 53;
 /// Writes `v` in dive's JSON form.
 ///
 /// # Errors
-/// For an infinite set, or a lazy set that cannot be enumerated.
+/// For an infinite set, a lazy set that cannot be enumerated, or a value whose
+/// JSON takes more memory than there is.
 pub fn to_json(v: &Value, ctx: Ctx) -> Result<J, String> {
+    // A node and its entry in the one that holds it.
+    const NODE: u64 = 128;
+    dive_value::written_room(v, NODE).map_err(|e| e.message().to_owned())?;
+    written(v, ctx)
+}
+
+fn written(v: &Value, ctx: Ctx) -> Result<J, String> {
+    dive_value::stop::tick();
     Ok(match v {
         Value::Bool(b) => J::Bool(*b),
         Value::Int(i) if i.unsigned_abs() <= EXACT_JSON_INTEGER => J::from(*i),
@@ -59,7 +68,7 @@ pub fn to_json(v: &Value, ctx: Ctx) -> Result<J, String> {
             let elems = s.elements(ctx).map_err(|e| e.message().to_owned())?;
             let items = elems
                 .iter()
-                .map(|e| to_json(e, ctx))
+                .map(|e| written(e, ctx))
                 .collect::<Result<Vec<_>, _>>()?;
             json!({ "set": items })
         }
@@ -67,19 +76,19 @@ pub fn to_json(v: &Value, ctx: Ctx) -> Result<J, String> {
             if let Some(t) = f.as_tuple() {
                 let items = t
                     .iter()
-                    .map(|e| to_json(e, ctx))
+                    .map(|e| written(e, ctx))
                     .collect::<Result<Vec<_>, _>>()?;
                 json!({ "seq": items })
             } else if let Some(r) = f.as_record() {
                 let mut m = Map::new();
                 for (k, x) in r {
-                    m.insert(k.as_str().to_owned(), to_json(x, ctx)?);
+                    m.insert(k.as_str().to_owned(), written(x, ctx)?);
                 }
                 json!({ "record": m })
             } else {
                 let items = f
                     .iter()
-                    .map(|(d, x)| Ok(J::Array(vec![to_json(&d, ctx)?, to_json(x, ctx)?])))
+                    .map(|(d, x)| Ok(J::Array(vec![written(&d, ctx)?, written(x, ctx)?])))
                     .collect::<Result<Vec<_>, String>>()?;
                 json!({ "fcn": items })
             }
@@ -211,6 +220,13 @@ pub(crate) fn parse_int(s: &str, ctx: Ctx) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 2^60 values, in 60 parts: refused before it is written.
+    #[test]
+    fn a_value_with_too_many_paths_is_refused() {
+        let value = (0..60).fold(Value::Int(1), |v, _| Value::tuple(vec![v.clone(), v]));
+        assert!(to_json(&value, Ctx::dive()).is_err());
+    }
 
     #[test]
     fn round_trips_every_kind() -> Result<(), String> {

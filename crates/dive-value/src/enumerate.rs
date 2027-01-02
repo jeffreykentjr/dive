@@ -7,19 +7,21 @@
 
 use crate::ctx::{Ctx, IntMode};
 use crate::error::{ErrorKind, Result, ValueError};
-use crate::print::{ppr, to_tlc_string_lenient};
+use crate::print::{describe, ppr};
 use crate::room::{
     MAX_SET_BYTES, SetRoom, element_bytes, memory_allows, memory_is_limited, out_of_room,
 };
 use crate::stream::{not_enumerable, stream};
 use crate::tlc::is_empty;
 use crate::value::{Set, SetRepr, Value};
+use crate::walk::{Question, once};
+use std::convert::Infallible;
 
 /// The most elements dive will materialize in one set.
 pub const MAX_ENUMERATION: u64 = i32::MAX as u64;
 
 fn p(v: &Value, ctx: Ctx) -> String {
-    ppr(&to_tlc_string_lenient(v, ctx))
+    describe(v, ctx)
 }
 
 fn too_large(what: &Value, n: Option<u128>, ctx: Ctx) -> ValueError {
@@ -40,6 +42,28 @@ fn too_large(what: &Value, n: Option<u128>, ctx: Ctx) -> ValueError {
 
 /// Whether a set is infinite. Conservative only for sets built from infinite parts.
 pub(crate) fn is_infinite(s: &Set) -> bool {
+    if !composite(s) {
+        return is_infinite_whole(s);
+    }
+    let infinite = once(Question::Infinite, s, || {
+        Ok::<_, Infallible>(Some(is_infinite_whole(s).into()))
+    });
+    infinite == Ok(Some(1))
+}
+
+/// Whether what a walk asks about `s` is asked about its parts.
+fn composite(s: &Set) -> bool {
+    matches!(
+        s.repr(),
+        SetRepr::Subset(_)
+            | SetRepr::FcnSet(..)
+            | SetRepr::RcdSet(_)
+            | SetRepr::Product(_)
+            | SetRepr::Seq(_)
+    )
+}
+
+fn is_infinite_whole(s: &Set) -> bool {
     let inf = |v: &Value| matches!(v, Value::Set(t) if is_infinite(t));
     match s.repr() {
         SetRepr::Nat | SetRepr::Int | SetRepr::Strings => true,
@@ -69,6 +93,16 @@ fn quiet_component_size(v: &Value) -> Option<u128> {
 /// The mathematical number of elements, or `None` when the set is infinite, cannot
 /// be enumerated, or has more than `u128::MAX` elements. Changes nothing observable.
 pub(crate) fn quiet_size(s: &Set) -> Option<u128> {
+    if !composite(s) {
+        return quiet_size_whole(s);
+    }
+    let size = once(Question::QuietSize, s, || {
+        Ok::<_, Infallible>(quiet_size_whole(s))
+    });
+    size.unwrap_or(None)
+}
+
+fn quiet_size_whole(s: &Set) -> Option<u128> {
     let quiet = Ctx {
         int_mode: IntMode::Big,
         order: s.order(),
@@ -149,11 +183,21 @@ fn value_size(v: &Value, ctx: Ctx) -> Result<u64> {
 }
 
 /// TLC's `size()` of `s`, with TLC's overflow errors in [`IntMode::Tlc`].
+pub(crate) fn size(s: &Set, ctx: Ctx) -> Result<u64> {
+    if !composite(s) {
+        return size_whole(s, ctx);
+    }
+    let question = Question::Size(ctx.int_mode == IntMode::Tlc);
+    let size = once(question, s, || size_whole(s, ctx).map(|n| Some(n.into())))?;
+    size.and_then(|n| u64::try_from(n).ok())
+        .ok_or_else(|| too_large(&Value::Set(s.clone()), None, ctx))
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "one arm per TLC size() method, kept together for comparison"
 )]
-pub(crate) fn size(s: &Set, ctx: Ctx) -> Result<u64> {
+fn size_whole(s: &Set, ctx: Ctx) -> Result<u64> {
     let me = Value::Set(s.clone());
     let tlc = ctx.int_mode == IntMode::Tlc;
     let int_max = u64::try_from(i32::MAX).unwrap_or(u64::MAX);

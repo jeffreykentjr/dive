@@ -12,6 +12,7 @@ use crate::ctx::{Ctx, IntMode, ValueOrder};
 use crate::error::{ErrorKind, Result, ValueError};
 use crate::int::Int;
 use crate::value::{Fcn, FcnRepr, Set, SetRepr, Value};
+use crate::walk::Seen;
 
 /// A stream of elements in normalized order.
 pub(crate) type Elems = Box<dyn Iterator<Item = Value> + Send>;
@@ -73,6 +74,8 @@ fn scalar_compound(set: &Set, order: ValueOrder) -> bool {
 enum Inspect<'a> {
     Set(&'a Set),
     Value(&'a Value),
+    /// All parts of the set were read.
+    Done(&'a Set),
 }
 
 fn inspect_push<'a>(pending: &mut Vec<Inspect<'a>>, value: Inspect<'a>) -> bool {
@@ -88,13 +91,20 @@ fn concrete_set(set: &Set, order: ValueOrder) -> bool {
         return true;
     }
     let mut pending = Vec::new();
+    let mut seen = Seen::new();
     if !inspect_push(&mut pending, Inspect::Set(set)) {
         return false;
     }
     while let Some(item) = pending.pop() {
         let valid = match item {
-            Inspect::Set(set) => inspect_set(set, order, &mut pending),
+            Inspect::Set(set) => {
+                seen.get(set).is_some() || {
+                    seen.keep(set, ());
+                    inspect_set(set, order, &mut pending)
+                }
+            }
             Inspect::Value(value) => inspect_value(value, order, &mut pending),
+            Inspect::Done(_) => true,
         };
         if !valid {
             return false;
@@ -112,27 +122,37 @@ pub(crate) fn bounded_concrete(set: &Set, ctx: Ctx, limit: u64) -> bool {
     }
     let mut pending = Vec::new();
     let mut sizes = Vec::new();
+    let mut seen = Seen::new();
     if !inspect_push(&mut pending, Inspect::Set(set)) {
         return false;
     }
     while let Some(item) = pending.pop() {
         let valid = match item {
             Inspect::Set(set) => {
-                inspect_push(&mut sizes, Inspect::Set(set))
-                    && inspect_set(set, ctx.order, &mut pending)
+                seen.get(set).is_some() || {
+                    seen.keep(set, ());
+                    inspect_push(&mut pending, Inspect::Done(set))
+                        && inspect_set(set, ctx.order, &mut pending)
+                }
             }
             Inspect::Value(value) => inspect_value(value, ctx.order, &mut pending),
+            Inspect::Done(set) => {
+                sizes.try_reserve(1).is_ok() && {
+                    sizes.push(set);
+                    true
+                }
+            }
         };
         if !valid {
             return false;
         }
     }
-    // A parent's size can normalize raw descendants. Reverse the structural
-    // walk so every descendant bound is established before that demand.
-    sizes.into_iter().rev().all(|item| match item {
-        Inspect::Set(set) => set.size(ctx).is_ok_and(|size| size <= limit),
-        Inspect::Value(_) => false,
-    })
+    // A parent's size can normalize raw descendants. The walk lists each set
+    // after its parts, so every descendant bound is established before that
+    // demand.
+    sizes
+        .into_iter()
+        .all(|set| set.size(ctx).is_ok_and(|size| size <= limit))
 }
 
 fn inspect_value<'a>(value: &'a Value, order: ValueOrder, pending: &mut Vec<Inspect<'a>>) -> bool {
@@ -212,6 +232,8 @@ fn concrete_empty(value: &Value, ctx: Ctx) -> Result<bool> {
 // accumulated product/function storage. Existing scalar cases stay above.
 enum EmptyTask<'a> {
     Set(&'a Set),
+    /// The last answer is the set's.
+    Keep(&'a Set),
     Range(&'a Value),
     Columns {
         set: &'a Set,
@@ -235,8 +257,22 @@ fn compound_empty(set: &Set, ctx: Ctx) -> Result<bool> {
     let mut tasks = Vec::new();
     empty_push(&mut tasks, EmptyTask::Set(set))?;
     let mut empty = false;
+    let mut seen = Seen::new();
     while let Some(task) = tasks.pop() {
+        if let EmptyTask::Set(set) = task
+            && matches!(
+                set.repr(),
+                SetRepr::FcnSet(..) | SetRepr::Product(_) | SetRepr::RcdSet(_)
+            )
+        {
+            if let Some(found) = seen.get(set) {
+                empty = found;
+                continue;
+            }
+            empty_push(&mut tasks, EmptyTask::Keep(set))?;
+        }
         match task {
+            EmptyTask::Keep(set) => seen.keep(set, empty),
             EmptyTask::Set(set) => match set.repr() {
                 SetRepr::Subset(_) => empty = false,
                 SetRepr::FcnSet(domain, range) => {
@@ -424,7 +460,7 @@ pub(crate) fn not_enumerable(what: &Value, ctx: Ctx) -> ValueError {
         ErrorKind::NotEnumerable,
         format!(
             "Attempted to enumerate the infinite or non-enumerable set\n{}",
-            crate::print::ppr(&crate::print::to_tlc_string_lenient(what, ctx))
+            crate::print::describe(what, ctx)
         ),
     )
 }
@@ -438,7 +474,7 @@ pub(crate) fn component(v: &Value, ctx: Ctx, mark: bool) -> Result<Arc<[Value]>>
             ErrorKind::NotEnumerable,
             format!(
                 "Attempted to enumerate the non-set value\n{}",
-                crate::print::ppr(&crate::print::to_tlc_string_lenient(v, ctx))
+                crate::print::describe(v, ctx)
             ),
         )),
     }

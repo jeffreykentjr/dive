@@ -81,6 +81,7 @@ pub mod store;
 pub mod strings;
 pub mod symmetry;
 pub mod unbounded;
+mod walk;
 
 pub use compile::{Handoff, Role, compile};
 pub use eval::PERMUTED_ORDER;

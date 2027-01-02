@@ -34,11 +34,13 @@
 use std::cmp::Ordering;
 
 use crate::atom::Atom;
+use crate::comparable::{Shapes, join_all};
 use crate::ctx::{Ctx, IntMode, ValueOrder};
 use crate::enumerate::{MAX_ENUMERATION, quiet_size};
 use crate::error::{ErrorKind, Result, ValueError};
 use crate::stream::{Elems, slice_stream, stream};
 use crate::value::{Fcn, FcnRepr, HASH_ELEMENT_LIMIT, K_SET, Set, SetRepr, Value, mix2, set_hash};
+use crate::walk::Passed;
 
 fn quiet_ctx(order: ValueOrder) -> Ctx {
     Ctx {
@@ -127,18 +129,27 @@ fn structural_hash(s: &Set) -> u64 {
 }
 
 /// Equality of the definitions of two structural sets.
-fn structural_eq(a: &Set, b: &Set) -> bool {
+/// The pairs of parts that decide are pushed on `work`.
+fn structural_eq<'a>(a: &'a Set, b: &'a Set, work: &mut Vec<(&'a Value, &'a Value)>) -> bool {
     match (a.repr(), b.repr()) {
         (SetRepr::Nat, SetRepr::Nat)
         | (SetRepr::Int, SetRepr::Int)
         | (SetRepr::Strings, SetRepr::Strings) => true,
-        (SetRepr::Seq(x), SetRepr::Seq(y)) | (SetRepr::Subset(x), SetRepr::Subset(y)) => x == y,
-        (SetRepr::FcnSet(d1, r1), SetRepr::FcnSet(d2, r2)) => d1 == d2 && r1 == r2,
+        (SetRepr::Seq(x), SetRepr::Seq(y)) | (SetRepr::Subset(x), SetRepr::Subset(y)) => {
+            work.push((x, y));
+            true
+        }
+        (SetRepr::FcnSet(d1, r1), SetRepr::FcnSet(d2, r2)) => {
+            work.extend([(r1, r2), (d1, d2)]);
+            true
+        }
         (SetRepr::RcdSet(f1), SetRepr::RcdSet(f2)) => {
-            f1.len() == f2.len() && f1.iter().zip(f2.iter()).all(|(p, q)| p == q)
+            work.extend(f1.iter().zip(f2.iter()).map(|((_, x), (_, y))| (x, y)));
+            f1.len() == f2.len() && f1.iter().zip(f2.iter()).all(|((p, _), (q, _))| p == q)
         }
         (SetRepr::Product(f1), SetRepr::Product(f2)) | (SetRepr::Raw(f1), SetRepr::Raw(f2)) => {
-            f1 == f2
+            work.extend(f1.iter().zip(f2.iter()));
+            f1.len() == f2.len()
         }
         (SetRepr::Interval(l1, h1), SetRepr::Interval(l2, h2)) => l1 == l2 && h1 == h2,
         (SetRepr::Deferred(p), SetRepr::Deferred(q)) => p.kind() == q.kind() && p.key() == q.key(),
@@ -176,17 +187,37 @@ fn seq_cmp(a: &[Value], b: &[Value], order: ValueOrder, tie: &mut Ordering) -> O
 }
 
 /// The order of two structural sets, by definition.
-fn structural_cmp(a: &Set, b: &Set, order: ValueOrder, tie: &mut Ordering) -> Ordering {
+/// The pairs of parts that decide a tie are pushed on `work`, the first last.
+fn structural_cmp<'a>(
+    a: &'a Set,
+    b: &'a Set,
+    order: ValueOrder,
+    work: &mut Vec<(&'a Value, &'a Value)>,
+    tie: &mut Ordering,
+) -> Ordering {
     let (ra, rb) = (structural_rank(a.repr()), structural_rank(b.repr()));
     if ra != rb {
         return ra.cmp(&rb);
     }
     match (a.repr(), b.repr()) {
         (SetRepr::Seq(x), SetRepr::Seq(y)) | (SetRepr::Subset(x), SetRepr::Subset(y)) => {
-            cmp_into(x, y, order, tie)
+            work.push((x, y));
+            Ordering::Equal
         }
         (SetRepr::FcnSet(d1, r1), SetRepr::FcnSet(d2, r2)) => {
-            cmp_into(d1, d2, order, tie).then_with(|| cmp_into(r1, r2, order, tie))
+            work.extend([(r1, r2), (d1, d2)]);
+            Ordering::Equal
+        }
+        (SetRepr::RcdSet(f1), SetRepr::RcdSet(f2))
+            if f1.len() == f2.len() && f1.iter().zip(f2.iter()).all(|((n, _), (m, _))| n == m) =>
+        {
+            work.extend(
+                f1.iter()
+                    .zip(f2.iter())
+                    .rev()
+                    .map(|((_, x), (_, y))| (x, y)),
+            );
+            Ordering::Equal
         }
         (SetRepr::RcdSet(f1), SetRepr::RcdSet(f2)) => f1.len().cmp(&f2.len()).then_with(|| {
             for ((n1, s1), (n2, s2)) in f1.iter().zip(f2.iter()) {
@@ -200,7 +231,11 @@ fn structural_cmp(a: &Set, b: &Set, order: ValueOrder, tie: &mut Ordering) -> Or
             Ordering::Equal
         }),
         (SetRepr::Product(f1), SetRepr::Product(f2)) | (SetRepr::Raw(f1), SetRepr::Raw(f2)) => {
-            seq_cmp(f1, f2, order, tie)
+            let c = f1.len().cmp(&f2.len());
+            if c == Ordering::Equal {
+                work.extend(f1.iter().zip(f2.iter()).rev());
+            }
+            c
         }
         (SetRepr::Interval(l1, h1), SetRepr::Interval(l2, h2)) => {
             l1.cmp(l2).then_with(|| h1.cmp(h2))
@@ -261,8 +296,12 @@ pub(crate) fn semantic_eq(a: &Value, b: &Value) -> bool {
         return r;
     }
     let mut work: Vec<(&Value, &Value)> = vec![(a, b)];
+    let mut passed = Passed::default();
     while let Some((x, y)) = work.pop() {
         crate::stop::tick();
+        if passed.again(x, y) {
+            continue;
+        }
         let equal = match scalar_eq(x, y) {
             Some(r) => r,
             None => match (x, y) {
@@ -330,7 +369,7 @@ fn set_eq_step<'a>(s: &'a Set, t: &'a Set, work: &mut Vec<(&'a Value, &'a Value)
     }
     let (cs, ct) = (class(s), class(t));
     match (cs == Class::Structural, ct == Class::Structural) {
-        (true, true) => return structural_eq(s, t),
+        (true, true) => return structural_eq(s, t, work),
         (true, false) | (false, true) => return false,
         (false, false) => {}
     }
@@ -590,8 +629,14 @@ fn cmp_into(a: &Value, b: &Value, order: ValueOrder, tie: &mut Ordering) -> Orde
         return c;
     }
     let mut work: Vec<(&Value, &Value)> = vec![(a, b)];
+    let mut passed = Passed::default();
     while let Some((x, y)) = work.pop() {
         crate::stop::tick();
+        // What is pushed for a pair is popped before what was there, so the
+        // pair was found equal.
+        if passed.again(x, y) {
+            continue;
+        }
         let c = cmp_step(x, y, order, &mut work, tie);
         if c != Ordering::Equal {
             return c;
@@ -729,7 +774,7 @@ fn set_cmp_step<'a>(
         return Ordering::Equal;
     }
     if rank == 6 {
-        return structural_cmp(s, t, order, tie);
+        return structural_cmp(s, t, order, work, tie);
     }
     let c = quiet_size(s).cmp(&quiet_size(t));
     if c != Ordering::Equal {
@@ -758,197 +803,13 @@ fn set_cmp_step<'a>(
             }
             Ordering::Equal
         }
-        _ => structural_cmp(s, t, order, tie),
+        _ => structural_cmp(s, t, order, work, tie),
     }
 }
 
 // ---------------------------------------------------------------------------------
-// Comparability shapes
+// Comparability
 // ---------------------------------------------------------------------------------
-
-/// A conservative description of which TLC comparisons can fail. If the join of two
-/// values' shapes is not `Conflict`, TLC compares them without error.
-#[derive(Clone, PartialEq, Eq, Debug)]
-enum Shape {
-    Bottom,
-    AnyMv,
-    TypedMv(u16),
-    Bool,
-    Int,
-    Str,
-    Set(Box<Shape>),
-    Fcn(Box<Shape>, Box<Shape>),
-    /// Functions with string domains (records, literal or not), by field-name
-    /// list: two of them with different names are told apart by their names
-    /// alone, and two with the same names compare field by field. The names
-    /// are in stored order (see [`join_fields`]).
-    Rcd(Vec<(Vec<Atom>, Vec<Shape>)>),
-    Conflict,
-}
-
-/// Joins record shapes: per name list, field by field.
-fn join_rcd(mut acc: Vec<(Vec<Atom>, Vec<Shape>)>, other: Vec<(Vec<Atom>, Vec<Shape>)>) -> Shape {
-    for (names, fields) in other {
-        if !join_fields(&mut acc, &names, |n| n, fields.into_iter()) {
-            return Shape::Conflict;
-        }
-    }
-    Shape::Rcd(acc)
-}
-
-/// Joins one record's field shapes into `acc`, keyed by its field names in
-/// stored order; `false` on a conflict. The same names stored in another
-/// order (records built under different name orders) are a conflict, so the
-/// key never pairs fields by position wrongly.
-fn join_fields<'a, N>(
-    acc: &mut Vec<(Vec<Atom>, Vec<Shape>)>,
-    names: &'a [N],
-    name: impl Fn(&'a N) -> &'a Atom,
-    fields: impl Iterator<Item = Shape>,
-) -> bool {
-    let same =
-        |n: &[Atom]| n.len() == names.len() && n.iter().zip(names).all(|(a, b)| a == name(b));
-    if let Some((_, mine)) = acc.iter_mut().find(|(n, _)| same(n)) {
-        for (field, theirs) in mine.iter_mut().zip(fields) {
-            let joined = join(std::mem::replace(field, Shape::Bottom), theirs);
-            if joined == Shape::Conflict {
-                return false;
-            }
-            *field = joined;
-        }
-        return true;
-    }
-    if acc
-        .iter()
-        .any(|(n, _)| n.len() == names.len() && names.iter().all(|other| n.contains(name(other))))
-    {
-        return false;
-    }
-    let fields: Vec<Shape> = fields.collect();
-    if fields.contains(&Shape::Conflict) {
-        return false;
-    }
-    acc.push((names.iter().map(|n| name(n).clone()).collect(), fields));
-    true
-}
-
-fn join(a: Shape, b: Shape) -> Shape {
-    use Shape::{AnyMv, Bottom, Conflict, Fcn, Set, TypedMv};
-    match (a, b) {
-        (Conflict, _) | (_, Conflict) => Conflict,
-        (Bottom | AnyMv, x) | (x, Bottom | AnyMv) => x,
-        (TypedMv(s), TypedMv(t)) => {
-            if s == t {
-                TypedMv(s)
-            } else {
-                Conflict
-            }
-        }
-        (Set(x), Set(y)) => match join(*x, *y) {
-            Conflict => Conflict,
-            j => Set(Box::new(j)),
-        },
-        (Fcn(d1, v1), Fcn(d2, v2)) => match (join(*d1, *d2), join(*v1, *v2)) {
-            (Conflict, _) | (_, Conflict) => Conflict,
-            (d, v) => Fcn(Box::new(d), Box::new(v)),
-        },
-        (Shape::Rcd(a), Shape::Rcd(b)) => join_rcd(a, b),
-        // Only the empty tuple compares with a record without error (TLC's
-        // `toRcd` of `<<>>`, and `FcnRcdValue.compareTo` by size); any other
-        // tuple or function fails in one of the two directions.
-        (Shape::Rcd(r), Fcn(d, v)) | (Fcn(d, v), Shape::Rcd(r)) if *d == Bottom && *v == Bottom => {
-            Shape::Rcd(r)
-        }
-        (x, y) => {
-            if x == y && matches!(x, Shape::Bool | Shape::Int | Shape::Str) {
-                x
-            } else {
-                Conflict
-            }
-        }
-    }
-}
-
-fn join_all<'a>(vals: impl Iterator<Item = &'a Value>) -> Shape {
-    let mut acc = Shape::Bottom;
-    for v in vals {
-        // Records join into the accumulated record shape in place, without
-        // building a shape of their own.
-        if let (Shape::Rcd(entries), Value::Fcn(f)) = (&mut acc, v)
-            && let FcnRepr::Record(fs) = &f.0.repr
-        {
-            let Ok(_guard) = crate::depth::Guard::enter() else {
-                return Shape::Conflict;
-            };
-            let joined = join_fields(entries, fs, |(n, _)| n, fs.iter().map(|(_, v)| shape(v)));
-            if !joined {
-                return Shape::Conflict;
-            }
-            continue;
-        }
-        acc = join(acc, shape(v));
-        if acc == Shape::Conflict {
-            break;
-        }
-    }
-    acc
-}
-
-fn shape(v: &Value) -> Shape {
-    // Very deep values simply take the exact (slow) path.
-    let Ok(_guard) = crate::depth::Guard::enter() else {
-        return Shape::Conflict;
-    };
-    match v {
-        Value::Bool(_) => Shape::Bool,
-        Value::Int(_) | Value::BigInt(_) => Shape::Int,
-        Value::Str(_) => Shape::Str,
-        Value::Model(a) => a.mv_type().map_or(Shape::AnyMv, Shape::TypedMv),
-        Value::Set(s) => match s.repr() {
-            SetRepr::Enum => match s.0.elems.get() {
-                Some(e) => match join_all(e.iter()) {
-                    Shape::Conflict => Shape::Conflict,
-                    j => Shape::Set(Box::new(j)),
-                },
-                None => Shape::Conflict,
-            },
-            SetRepr::Interval(..) => Shape::Set(Box::new(Shape::Int)),
-            _ => Shape::Conflict,
-        },
-        Value::Fcn(f) => match &f.0.repr {
-            FcnRepr::Tuple(e) => {
-                let d = if e.is_empty() {
-                    Shape::Bottom
-                } else {
-                    Shape::Int
-                };
-                match join_all(e.iter()) {
-                    Shape::Conflict => Shape::Conflict,
-                    j => Shape::Fcn(Box::new(d), Box::new(j)),
-                }
-            }
-            FcnRepr::Record(fs) => {
-                let mut acc = Vec::new();
-                if join_fields(&mut acc, fs, |(n, _)| n, fs.iter().map(|(_, v)| shape(v))) {
-                    Shape::Rcd(acc)
-                } else {
-                    Shape::Conflict
-                }
-            }
-            // An empty explicit domain would pass for the empty tuple.
-            FcnRepr::General(ps) if ps.is_empty() => Shape::Conflict,
-            FcnRepr::General(ps) => {
-                match (
-                    join_all(ps.iter().map(|(d, _)| d)),
-                    join_all(ps.iter().map(|(_, v)| v)),
-                ) {
-                    (Shape::Conflict, _) | (_, Shape::Conflict) => Shape::Conflict,
-                    (d, v) => Shape::Fcn(Box::new(d), Box::new(v)),
-                }
-            }
-        },
-    }
-}
 
 /// Whether every pair of `elems` is comparable in TLC without error.
 fn all_comparable(elems: &[Value]) -> bool {
@@ -964,237 +825,7 @@ fn all_comparable(elems: &[Value]) -> bool {
         Value::Bool(_) => elems.iter().all(|v| matches!(v, Value::Bool(_))),
         _ => false,
     };
-    scalar_same || join_all(elems.iter()) != Shape::Conflict
-}
-
-/// Joins record shapes: per name list, field by field.
-fn join_rcd_controlled(
-    mut acc: Vec<(Vec<Atom>, Vec<Shape>)>,
-    other: Vec<(Vec<Atom>, Vec<Shape>)>,
-    poll: &mut dyn FnMut() -> bool,
-) -> std::result::Result<Shape, crate::ConstructionError> {
-    for (names, fields) in other {
-        if !join_fields_controlled(&mut acc, &names, |n| n, fields.into_iter().map(Ok), poll)? {
-            return Ok(Shape::Conflict);
-        }
-    }
-    Ok(Shape::Rcd(acc))
-}
-
-fn join_fields_controlled<'a, N>(
-    acc: &mut Vec<(Vec<Atom>, Vec<Shape>)>,
-    names: &'a [N],
-    name: impl Fn(&'a N) -> &'a Atom,
-    fields: impl Iterator<Item = std::result::Result<Shape, crate::ConstructionError>>,
-    poll: &mut dyn FnMut() -> bool,
-) -> std::result::Result<bool, crate::ConstructionError> {
-    let mut found = None;
-    for (at, (stored, _)) in acc.iter().enumerate() {
-        crate::construction::checkpoint(poll)?;
-        if stored.len() != names.len() {
-            continue;
-        }
-        let mut same = true;
-        for (a, b) in stored.iter().zip(names) {
-            crate::construction::checkpoint(poll)?;
-            same &= a == name(b);
-        }
-        if same {
-            found = Some(at);
-            break;
-        }
-    }
-    if let Some(at) = found {
-        for (field, theirs) in acc[at].1.iter_mut().zip(fields) {
-            let joined = join_controlled(std::mem::replace(field, Shape::Bottom), theirs?, poll)?;
-            if joined == Shape::Conflict {
-                return Ok(false);
-            }
-            *field = joined;
-        }
-        return Ok(true);
-    }
-    for (stored, _) in acc.iter() {
-        if stored.len() == names.len() {
-            let mut same_names = true;
-            for other in names {
-                let mut contains = false;
-                for key in stored {
-                    crate::construction::checkpoint(poll)?;
-                    contains |= key == name(other);
-                }
-                same_names &= contains;
-            }
-            if same_names {
-                return Ok(false);
-            }
-        }
-    }
-    let mut collected = Vec::new();
-    for field in fields {
-        crate::construction::reserve(&mut collected, 1, poll)?;
-        collected.push(field?);
-    }
-    if collected.contains(&Shape::Conflict) {
-        return Ok(false);
-    }
-    let mut keys = Vec::new();
-    crate::construction::reserve(&mut keys, names.len(), poll)?;
-    for field in names {
-        crate::construction::checkpoint(poll)?;
-        keys.push(name(field).clone());
-    }
-    crate::construction::reserve(acc, 1, poll)?;
-    acc.push((keys, collected));
-    Ok(true)
-}
-
-fn join_controlled(
-    a: Shape,
-    b: Shape,
-    poll: &mut dyn FnMut() -> bool,
-) -> std::result::Result<Shape, crate::ConstructionError> {
-    use Shape::{AnyMv, Bottom, Conflict, Fcn, Set, TypedMv};
-    crate::construction::checkpoint(poll)?;
-    Ok(match (a, b) {
-        (Conflict, _) | (_, Conflict) => Conflict,
-        (Bottom | AnyMv, x) | (x, Bottom | AnyMv) => x,
-        (TypedMv(s), TypedMv(t)) => {
-            if s == t {
-                TypedMv(s)
-            } else {
-                Conflict
-            }
-        }
-        (Set(x), Set(y)) => match join_controlled(*x, *y, poll)? {
-            Conflict => Conflict,
-            j => Set(Box::new(j)),
-        },
-        (Fcn(d1, v1), Fcn(d2, v2)) => match (
-            join_controlled(*d1, *d2, poll)?,
-            join_controlled(*v1, *v2, poll)?,
-        ) {
-            (Conflict, _) | (_, Conflict) => Conflict,
-            (d, v) => Fcn(Box::new(d), Box::new(v)),
-        },
-        (Shape::Rcd(a), Shape::Rcd(b)) => join_rcd_controlled(a, b, poll)?,
-        (Shape::Rcd(r), Fcn(d, v)) | (Fcn(d, v), Shape::Rcd(r)) if *d == Bottom && *v == Bottom => {
-            Shape::Rcd(r)
-        }
-        (x, y) => {
-            if x == y && matches!(x, Shape::Bool | Shape::Int | Shape::Str) {
-                x
-            } else {
-                Conflict
-            }
-        }
-    })
-}
-
-fn join_all_controlled<'a>(
-    vals: impl Iterator<Item = &'a Value>,
-    poll: &mut dyn FnMut() -> bool,
-) -> std::result::Result<Shape, crate::ConstructionError> {
-    let mut acc = Shape::Bottom;
-    for value in vals {
-        crate::construction::checkpoint(poll)?;
-        // Build this one field list before borrowing poll for the join_controlled.
-        // It retains the existing record grouping and field order.
-        if let (Shape::Rcd(entries), Value::Fcn(f)) = (&mut acc, value)
-            && let FcnRepr::Record(fields) = &f.0.repr
-        {
-            let Ok(_guard) = crate::depth::Guard::enter() else {
-                return Ok(Shape::Conflict);
-            };
-            let mut shapes = Vec::new();
-            crate::construction::reserve(&mut shapes, fields.len(), poll)?;
-            for (_, value) in fields {
-                shapes.push(shape_controlled(value, poll)?);
-            }
-            if !join_fields_controlled(
-                entries,
-                fields,
-                |(name, _)| name,
-                shapes.into_iter().map(Ok),
-                poll,
-            )? {
-                return Ok(Shape::Conflict);
-            }
-            continue;
-        }
-        acc = join_controlled(acc, shape_controlled(value, poll)?, poll)?;
-        if acc == Shape::Conflict {
-            break;
-        }
-    }
-    Ok(acc)
-}
-
-fn shape_controlled(
-    value: &Value,
-    poll: &mut dyn FnMut() -> bool,
-) -> std::result::Result<Shape, crate::ConstructionError> {
-    crate::construction::checkpoint(poll)?;
-    let Ok(_guard) = crate::depth::Guard::enter() else {
-        return Ok(Shape::Conflict);
-    };
-    Ok(match value {
-        Value::Bool(_) => Shape::Bool,
-        Value::Int(_) | Value::BigInt(_) => Shape::Int,
-        Value::Str(_) => Shape::Str,
-        Value::Model(atom) => atom.mv_type().map_or(Shape::AnyMv, Shape::TypedMv),
-        Value::Set(set) => match set.repr() {
-            SetRepr::Enum => match set.0.elems.get() {
-                Some(elements) => match join_all_controlled(elements.iter(), poll)? {
-                    Shape::Conflict => Shape::Conflict,
-                    joined => Shape::Set(Box::new(joined)),
-                },
-                None => Shape::Conflict,
-            },
-            SetRepr::Interval(..) => Shape::Set(Box::new(Shape::Int)),
-            _ => Shape::Conflict,
-        },
-        Value::Fcn(f) => match &f.0.repr {
-            FcnRepr::Tuple(elements) => {
-                let domain = if elements.is_empty() {
-                    Shape::Bottom
-                } else {
-                    Shape::Int
-                };
-                match join_all_controlled(elements.iter(), poll)? {
-                    Shape::Conflict => Shape::Conflict,
-                    joined => Shape::Fcn(Box::new(domain), Box::new(joined)),
-                }
-            }
-            FcnRepr::Record(fields) => {
-                let mut shapes = Vec::new();
-                crate::construction::reserve(&mut shapes, fields.len(), poll)?;
-                for (_, value) in fields {
-                    shapes.push(shape_controlled(value, poll)?);
-                }
-                let mut acc = Vec::new();
-                if join_fields_controlled(
-                    &mut acc,
-                    fields,
-                    |(name, _)| name,
-                    shapes.into_iter().map(Ok),
-                    poll,
-                )? {
-                    Shape::Rcd(acc)
-                } else {
-                    Shape::Conflict
-                }
-            }
-            FcnRepr::General(pairs) if pairs.is_empty() => Shape::Conflict,
-            FcnRepr::General(pairs) => match (
-                join_all_controlled(pairs.iter().map(|(key, _)| key), poll)?,
-                join_all_controlled(pairs.iter().map(|(_, value)| value), poll)?,
-            ) {
-                (Shape::Conflict, _) | (_, Shape::Conflict) => Shape::Conflict,
-                (domain, value) => Shape::Fcn(Box::new(domain), Box::new(value)),
-            },
-        },
-    })
+    scalar_same || !join_all(elems.iter()).is_conflict()
 }
 
 /// The original comparability proof, with checkpoints in its structural walk.
@@ -1216,7 +847,7 @@ pub(crate) fn all_comparable_controlled(
             _ => false,
         };
     }
-    Ok(scalar_same || join_all_controlled(elems.iter(), poll)? != Shape::Conflict)
+    Ok(scalar_same || !Shapes::new(poll).join_all(elems.iter())?.is_conflict())
 }
 // ---------------------------------------------------------------------------------
 // Normalization
@@ -1247,15 +878,26 @@ pub(crate) fn normalize_set(elems: Vec<Value>, ctx: Ctx) -> Result<Vec<Value>> {
 /// [`normalize_set`] with a cooperative checkpoint: a large set is compared
 /// and sorted in parts, with the same result.
 pub(crate) fn normalize_set_controlled(
+    elems: Vec<Value>,
+    ctx: Ctx,
+    poll: &mut dyn FnMut() -> bool,
+) -> std::result::Result<Vec<Value>, crate::ConstructionError> {
+    if elems.len() <= PART {
+        return Ok(normalize_set(elems, ctx)?);
+    }
+    // TLC's sort takes a time that grows with the square of the size.
+    crate::stop::hosted(|| normalize_large_set(elems, ctx, poll))
+}
+
+/// The elements that are sorted without a checkpoint.
+const PART: usize = 1 << 12;
+
+fn normalize_large_set(
     mut elems: Vec<Value>,
     ctx: Ctx,
     poll: &mut dyn FnMut() -> bool,
 ) -> std::result::Result<Vec<Value>, crate::ConstructionError> {
     use crate::construction::checkpoint;
-    const PART: usize = 1 << 12;
-    if elems.len() <= PART {
-        return Ok(normalize_set(elems, ctx)?);
-    }
     let mut stopped = false;
     let shape = join_all(elems.iter().map_while(|v| {
         stopped = !poll();
@@ -1264,7 +906,7 @@ pub(crate) fn normalize_set_controlled(
     if stopped {
         return Err(crate::ConstructionError::Interrupted);
     }
-    if shape == Shape::Conflict {
+    if shape.is_conflict() {
         let tlc = Ctx {
             order: ValueOrder::Tlc,
             ..ctx
@@ -1284,7 +926,7 @@ pub(crate) fn normalize_set_controlled(
     crate::construction::merge_runs(&mut elems, PART, poll, &mut |a, b, _| {
         Ok(total_cmp(a, b, ctx.order))
     })?;
-    if shape != Shape::Conflict {
+    if !shape.is_conflict() {
         elems.dedup_by(|later, earlier| total_cmp(later, earlier, ctx.order) == Ordering::Equal);
     }
     Ok(elems)
@@ -1300,7 +942,8 @@ pub(crate) fn sort_canonical(mut elems: Vec<Value>, order: ValueOrder) -> Vec<Va
 /// `ValueVec.sort(true)`: binary insertion with `elem.compareTo(sorted[mid])`, keeping
 /// the first of equal elements.
 fn tlc_insertion_sort(elems: Vec<Value>, ctx: Ctx) -> Result<Vec<Value>> {
-    tlc_insertion_sort_controlled(elems, ctx, &mut || true).map_err(crate::value::uncontrolled)
+    tlc_insertion_sort_controlled(elems, ctx, &mut crate::stop::counted)
+        .map_err(crate::value::uncontrolled)
 }
 
 /// [`tlc_insertion_sort`] with cooperative checkpoints.
@@ -1344,7 +987,7 @@ fn dup_domain(v: &Value, ctx: Ctx) -> ValueError {
         ErrorKind::Duplicate,
         format!(
             "The value\n{}\noccurs multiple times in the function domain.",
-            crate::print::to_tlc_string_lenient(v, ctx)
+            crate::print::brief(|| crate::print::to_tlc_string_lenient(v, ctx))
         ),
     )
 }

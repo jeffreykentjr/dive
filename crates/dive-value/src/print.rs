@@ -25,6 +25,7 @@ use crate::error::Result;
 use crate::order::total_cmp;
 use crate::stream::elems_in;
 use crate::value::{FcnRepr, Set, SetRepr, Value};
+use crate::walk::{Listed as Rewritten, Question, once};
 
 pub use crate::pprint::{WIDTH, ppr, ppr_width};
 
@@ -49,20 +50,32 @@ pub use crate::pprint::{WIDTH, ppr, ppr_width};
 /// # Ok::<(), dive_value::ValueError>(())
 /// ```
 pub fn empty_string_as_sequence(v: &Value, ctx: Ctx) -> Result<Value> {
-    Ok(rewrite_empty_strings(v, ctx)?.unwrap_or_else(|| v.clone()))
+    let _text = Text::begin(FULL);
+    Ok(rewrite_empty_strings(v, ctx, &mut Rewritten::default())?.unwrap_or_else(|| v.clone()))
 }
 
 /// [`empty_string_as_sequence`], `None` for a value it does not change.
-fn rewrite_empty_strings(v: &Value, ctx: Ctx) -> Result<Option<Value>> {
+fn rewrite_empty_strings(v: &Value, ctx: Ctx, done: &mut Rewritten) -> Result<Option<Value>> {
+    if let Some(rewritten) = done.get(v) {
+        // What does not change is kept as itself.
+        return Ok((!crate::walk::one(&rewritten, v)).then_some(rewritten));
+    }
     let _guard = crate::depth::Guard::enter()?;
+    Text::value()?;
+    let rewritten = rewrite_parts(v, ctx, done)?;
+    done.keep(v, rewritten.as_ref().unwrap_or(v));
+    Ok(rewritten)
+}
+
+fn rewrite_parts(v: &Value, ctx: Ctx, done: &mut Rewritten) -> Result<Option<Value>> {
     Ok(match v {
         Value::Str(a) if a.as_str().is_empty() => Some(Value::tuple(Vec::new())),
         Value::Fcn(f) => {
             let mut changed = false;
             let mut pairs = Vec::with_capacity(f.len());
             for (k, x) in f.iter() {
-                let key = rewrite_empty_strings(&k, ctx)?;
-                let value = rewrite_empty_strings(x, ctx)?;
+                let key = rewrite_empty_strings(&k, ctx, done)?;
+                let value = rewrite_empty_strings(x, ctx, done)?;
                 changed |= key.is_some() || value.is_some();
                 pairs.push((key.unwrap_or(k), value.unwrap_or_else(|| x.clone())));
             }
@@ -89,10 +102,10 @@ fn rewrite_empty_strings(v: &Value, ctx: Ctx) -> Result<Option<Value>> {
             })
         }
         Value::Set(s) => {
-            let each = |items: &[Value]| -> Result<Option<Vec<Value>>> {
+            let mut each = |items: &[Value]| -> Result<Option<Vec<Value>>> {
                 let written = items
                     .iter()
-                    .map(|x| rewrite_empty_strings(x, ctx))
+                    .map(|x| rewrite_empty_strings(x, ctx, done))
                     .collect::<Result<Vec<_>>>()?;
                 Ok(written.iter().any(Option::is_some).then(|| {
                     written
@@ -113,8 +126,12 @@ fn rewrite_empty_strings(v: &Value, ctx: Ctx) -> Result<Option<Value>> {
                     }
                     None => None,
                 },
-                SetRepr::Subset(b) => rewrite_empty_strings(b, ctx)?.map(|b| Value::subset(b, ctx)),
-                SetRepr::Seq(r) => rewrite_empty_strings(r, ctx)?.map(|r| Value::seq_set(r, ctx)),
+                SetRepr::Subset(b) => {
+                    rewrite_empty_strings(b, ctx, done)?.map(|b| Value::subset(b, ctx))
+                }
+                SetRepr::Seq(r) => {
+                    rewrite_empty_strings(r, ctx, done)?.map(|r| Value::seq_set(r, ctx))
+                }
                 SetRepr::FcnSet(d, r) => each(&[d.clone(), r.clone()])?
                     .map(|p| Value::fcn_set(p[0].clone(), p[1].clone(), ctx)),
                 SetRepr::Product(fs) => each(fs)?.map(|fs| Value::product(fs, ctx)),
@@ -139,6 +156,125 @@ fn rewrite_empty_strings(v: &Value, ctx: Ctx) -> Result<Option<Value>> {
     })
 }
 
+thread_local! {
+    static LEFT: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// The most values one text shows.
+const FULL: u64 = 1 << 33;
+
+/// The most values the text in an error message shows.
+const BRIEF: u64 = 1 << 20;
+
+/// The bytes of a string that are written between two checks.
+const TEXT_PIECE: usize = 1 << 16;
+
+/// The text being written. A value whose parts share theirs, such as
+/// `v \X v` of such a set, has a text far longer than itself, so a text counts
+/// the values it shows. A text inside another counts for the outer one.
+struct Text(bool);
+
+impl Text {
+    fn begin(most: u64) -> Self {
+        let first = LEFT.with(|left| {
+            let first = left.get().is_none();
+            if first {
+                left.set(Some(most));
+            }
+            first
+        });
+        Self(first)
+    }
+
+    /// Counts one value more.
+    fn value() -> Result<()> {
+        crate::stop::tick();
+        LEFT.with(|left| match left.get() {
+            Some(0) => Err(crate::room::out_of_room()),
+            Some(n) => {
+                left.set(Some(n - 1));
+                Ok(())
+            }
+            None => Ok(()),
+        })
+    }
+
+    /// Counts the steps of `more` bytes of one string and makes room for them.
+    /// Storage that is large is asked for, at most twice what there is, with
+    /// what its reader may copy.
+    fn room(more: usize, out: &mut String) -> Result<()> {
+        const MOST: usize = crate::room::MAX_TEXT_BYTES;
+        crate::stop::ticks(u32::try_from(more / 64).unwrap_or(u32::MAX));
+        if out.len() + more > MOST {
+            Self::end();
+            return Err(crate::room::long_text());
+        }
+        let bytes = out.capacity();
+        // Every character of the string may be escaped.
+        let needed = 64 + 2 * more;
+        if bytes - out.len() >= needed || bytes < crate::room::LARGE_ALLOCATION {
+            return Ok(());
+        }
+        let wanted = (2 * bytes).min(MOST + needed).max(out.len() + needed);
+        let copied = 2 * wanted as u64;
+        if !crate::room::memory_allows(copied).unwrap_or(copied <= crate::room::MAX_SET_BYTES) {
+            Self::end();
+            return Err(crate::room::out_of_room());
+        }
+        out.reserve_exact(wanted - out.len());
+        Ok(())
+    }
+
+    /// Lets this text show no more values.
+    fn end() {
+        LEFT.with(|left| {
+            if left.get().is_some() {
+                left.set(Some(0));
+            }
+        });
+    }
+}
+
+impl Drop for Text {
+    fn drop(&mut self) {
+        if self.0 {
+            LEFT.with(|left| left.set(None));
+        }
+    }
+}
+
+/// Runs `write`, whose texts are for an error message: one that would show
+/// more than [`BRIEF`] values is not written.
+pub(crate) fn brief<T>(write: impl FnOnce() -> T) -> T {
+    let _text = Text::begin(BRIEF);
+    write()
+}
+
+/// The text of `v` in an error message: TLC's pretty-printed form, or a
+/// placeholder naming its kind for one of more than 2^20 values.
+///
+/// ```
+/// use dive_value::{Ctx, Value, print::describe};
+/// assert_eq!(describe(&Value::from(2), Ctx::tlc()), "2");
+/// ```
+#[must_use]
+pub fn describe(v: &Value, ctx: Ctx) -> String {
+    brief(|| ppr(&to_tlc_string_lenient(v, ctx)))
+}
+
+/// [`print_value`] for an error message: a value that raises an error while it
+/// is written has the text of [`describe`], and so has one of more than 2^20
+/// values.
+///
+/// ```
+/// use dive_value::{Ctx, Value, print::error_text};
+/// assert_eq!(error_text(&Value::from(2), Ctx::tlc()), "2");
+/// ```
+#[must_use]
+pub fn error_text(v: &Value, ctx: Ctx) -> String {
+    brief(|| print_value(v, ctx).unwrap_or_else(|_| to_tlc_string_lenient(v, ctx)))
+}
+
 /// `Value.toStringUnchecked()`: the single-line form, with errors raised while
 /// deciding how to print a lazy set propagated (as in `Print` and `ToString`).
 ///
@@ -157,6 +293,7 @@ fn rewrite_empty_strings(v: &Value, ctx: Ctx) -> Result<Option<Value>> {
 /// Normalization errors of unnormalized sets, and errors raised while sizing or
 /// enumerating a lazy set that TLC would expand.
 pub fn to_tlc_string(v: &Value, ctx: Ctx) -> Result<String> {
+    let _text = Text::begin(FULL);
     let mut out = String::new();
     write_value(
         v,
@@ -171,12 +308,28 @@ pub fn to_tlc_string(v: &Value, ctx: Ctx) -> Result<String> {
     Ok(out)
 }
 
+/// [`to_tlc_string`] for an error message, which does not show a value of more
+/// than 2^20 parts.
+///
+/// ```
+/// use dive_value::{Ctx, Value, print::message_text};
+/// assert_eq!(message_text(&Value::from(2), Ctx::tlc())?, "2");
+/// # Ok::<(), dive_value::ValueError>(())
+/// ```
+///
+/// # Errors
+/// As [`to_tlc_string`], and for a value of more parts.
+pub fn message_text(v: &Value, ctx: Ctx) -> Result<String> {
+    brief(|| to_tlc_string(v, ctx))
+}
+
 /// `Value.toString()`: like [`to_tlc_string`], but errors raised while deciding whether
 /// to expand a lazy set are swallowed (the set is printed in its lazy form), as TLC
 /// does when building error messages. Never fails; an unprintable value prints as a
 /// placeholder naming its kind.
 #[must_use]
 pub fn to_tlc_string_lenient(v: &Value, ctx: Ctx) -> String {
+    let _text = Text::begin(FULL);
     let mut out = String::new();
     match write_value(
         v,
@@ -223,6 +376,7 @@ pub fn print_value(v: &Value, ctx: Ctx) -> Result<String> {
 /// Normalization and nested rendering errors outside TLC's expansion-selection
 /// catch. An unprintable fallback is never replaced with a placeholder.
 pub fn print_error_value(v: &Value, ctx: Ctx) -> Result<String> {
+    let _text = Text::begin(FULL);
     let mut out = String::new();
     write_value(
         v,
@@ -260,6 +414,11 @@ pub fn format_state(vars: &[(&str, &Value)], ctx: Ctx) -> Result<String> {
 #[must_use]
 pub fn escape_string(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
+    escape_into(s, &mut out);
+    out
+}
+
+fn escape_into(s: &str, out: &mut String) {
     for c in s.chars() {
         match c {
             '"' => out.push_str("\\\""),
@@ -271,7 +430,6 @@ pub fn escape_string(s: &str) -> String {
             c => out.push(c),
         }
     }
-    out
 }
 
 /// `FcnRcdValue.isName`: whether a string field prints in record syntax.
@@ -329,6 +487,7 @@ struct Mode {
 /// The `Debug` form: TLC's printing, without normalizing anything and without
 /// failing on what TLC would expand.
 pub(crate) fn to_debug_string(v: &Value) -> Option<String> {
+    let _text = Text::begin(FULL);
     let mut out = String::new();
     let mode = Mode {
         swallow: true,
@@ -427,12 +586,16 @@ fn concrete_empty(value: &Value, depth: u8) -> Option<bool> {
             _ => None,
         };
     }
-    for axis in set.as_product()? {
-        if concrete_empty(axis, depth + 1)? {
-            return Some(true);
+    let axes = set.as_product()?;
+    let empty: std::result::Result<_, ()> = once(Question::Explicit, set, || {
+        for axis in axes {
+            if concrete_empty(axis, depth + 1).ok_or(())? {
+                return Ok(Some(1));
+            }
         }
-    }
-    Some(false)
+        Ok(Some(0))
+    });
+    empty.ok().map(|empty| empty == Some(1))
 }
 
 /// TLC's `TLCGlobals.enumBound`.
@@ -444,6 +607,8 @@ const ENUM_BOUND: u128 = 2000;
 )]
 fn write_value(v: &Value, ctx: Ctx, mode: Mode, out: &mut String) -> Result<()> {
     let _guard = crate::depth::Guard::enter()?;
+    Text::value()?;
+    Text::room(0, out)?;
     match v {
         Value::Bool(b) => out.push_str(if *b { "TRUE" } else { "FALSE" }),
         Value::Int(_) | Value::BigInt(_) => {
@@ -451,7 +616,14 @@ fn write_value(v: &Value, ctx: Ctx, mode: Mode, out: &mut String) -> Result<()> 
         }
         Value::Str(a) => {
             out.push('"');
-            out.push_str(&escape_string(a.as_str()));
+            let mut rest = a.as_str();
+            while !rest.is_empty() {
+                let piece = rest.floor_char_boundary(TEXT_PIECE);
+                let (now, later) = rest.split_at(piece);
+                Text::room(now.len(), out)?;
+                escape_into(now, out);
+                rest = later;
+            }
             out.push('"');
         }
         Value::Model(a) => out.push_str(a.as_str()),
@@ -554,7 +726,6 @@ impl Drop for Expansion {
     reason = "one arm per TLC toString method of a set, kept together for comparison"
 )]
 fn write_set(s: &crate::Set, ctx: Ctx, mode: Mode, out: &mut String) -> Result<()> {
-    crate::stop::tick();
     let expand = |decide: Result<bool>| -> Result<bool> {
         match decide {
             Ok(b) => Ok(b),
