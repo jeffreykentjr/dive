@@ -66,11 +66,11 @@ use std::rc::Rc;
 
 use dive_ir::{Arg, BuiltinOp, Expr, ExprId, JunctionKind, Level, OpRef, QuantKind};
 
-use crate::bdd::Bdd;
+use crate::bdd::{Bdd, Bit, Manager};
 use crate::dialect::{self, EmitBranch};
 use crate::error::{Error, require};
 use crate::eval::{self, comprehension, core};
-use crate::model::{Assigned, Cx, Env, Lazy};
+use crate::model::{Assigned, Cx, Env, Lazy, Legal};
 use crate::ops;
 use crate::value::Value;
 
@@ -616,6 +616,65 @@ fn selected(
 /// The states in which no field takes one of its padding codes: the only
 /// states a search can reach.
 pub(crate) fn legal_codes(cx: &mut Cx<'_>) -> Result<Bdd, Error> {
+    let fields = coded_fields(cx);
+    if let Some(known) = &cx.model.legal
+        && known.fields == fields
+    {
+        return Ok(known.states.clone());
+    }
+    let states = legal(cx, Manager::current)?;
+    cx.model.legal = Some(Legal {
+        fields,
+        states: states.clone(),
+        steps: None,
+    });
+    Ok(states)
+}
+
+/// The steps between two states of [`legal_codes`].
+pub(crate) fn legal_steps(cx: &mut Cx<'_>) -> Result<Bdd, Error> {
+    let before = legal_codes(cx)?;
+    if let Some(steps) = cx
+        .model
+        .legal
+        .as_ref()
+        .and_then(|known| known.steps.clone())
+    {
+        return Ok(steps);
+    }
+    let after = legal(cx, Manager::next)?;
+    let steps = cx.manager.and(&before, &after)?;
+    if let Some(known) = &mut cx.model.legal {
+        known.steps = Some(steps.clone());
+    }
+    Ok(steps)
+}
+
+/// What [`legal_codes`] depends on: the bits of each field of the layout that
+/// holds scalars, with the number of its codes that stand for one.
+fn coded_fields(cx: &Cx<'_>) -> Vec<(Vec<Bit>, usize)> {
+    let leaves = cx.model.layout.values();
+    leaves
+        .filter_map(|leaf| {
+            let choices = leaf.choices.as_ref()?;
+            let used = choices.iter().filter(|key| !key.is_padding()).count();
+            Some((leaf.bits.clone(), used))
+        })
+        .collect()
+}
+
+/// Whether one of `read` depends on a bit of the successor.
+pub(crate) fn reads_next(cx: &Cx<'_>, read: &[&Bdd]) -> Result<bool, Error> {
+    for function in read {
+        let bits = cx.manager.support(function)?;
+        if bits.into_iter().any(|var| Bit::of(var).1) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn legal(cx: &mut Cx<'_>, side: fn(&mut Manager, Bit) -> Result<Bdd, Error>) -> Result<Bdd, Error> {
     let mut terms = Vec::new();
     let leaves: Vec<_> = cx
         .model
@@ -624,15 +683,15 @@ pub(crate) fn legal_codes(cx: &mut Cx<'_>) -> Result<Bdd, Error> {
         .filter_map(|leaf| Some((leaf.bits.clone(), leaf.choices.clone()?)))
         .collect();
     for (bits, choices) in leaves {
-        let currents = bits
+        let literals = bits
             .iter()
-            .map(|&bit| cx.manager.current(bit))
+            .map(|&bit| side(cx.manager, bit))
             .collect::<Result<Vec<_>, _>>()?;
         for (code, key) in choices.iter().enumerate() {
             if key.is_padding() {
                 let code = u64::try_from(code)
                     .map_err(|_| Error::Bug("a layout code beyond 2^64".to_owned()))?;
-                let spare = cx.manager.encoding(&currents, code)?;
+                let spare = cx.manager.encoding(&literals, code)?;
                 terms.push(cx.manager.not(&spare)?);
             }
         }

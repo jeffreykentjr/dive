@@ -272,3 +272,206 @@ fn a_module_both_extended_and_instantiated_agrees_with_tlc() -> Checked {
     }
     Ok(())
 }
+
+/// Instances that bind a variable to a call of a recursive operator, read in
+/// both states of a step, over a layout inferred from `Init`. Two bits hold
+/// the three values of a cycle, so that one code stands for none.
+#[test]
+fn a_recursive_binding_agrees_with_tlc() -> Checked {
+    let folder = Folder::new("recursive")?;
+    let flip = "---- MODULE Flip ----\nEXTENDS Naturals\nVARIABLE t\n\
+                Flips == t = 0 /\\ [][t' = 1 - t]_t\nLow == [](t < 1)\n====\n";
+    let layer = "---- MODULE Layer ----\nEXTENDS Naturals\nVARIABLE m\n\
+                 F == INSTANCE Flip WITH t <- m\nPassed == F!Flips\n====\n";
+    std::fs::write(folder.0.join("Flip.tla"), flip)?;
+    std::fs::write(folder.0.join("Layer.tla"), layer)?;
+    let root = "---- MODULE Root ----\nEXTENDS Naturals, Sequences\nVARIABLES x, y\n\
+                RECURSIVE Sum(_)\nSum(s) == IF s = <<>> THEN 0 ELSE Head(s) + Sum(Tail(s))\n\
+                A == INSTANCE Flip WITH t <- Sum(BOUND)\nM == INSTANCE Layer WITH m <- Sum(BOUND)\n\
+                Init == x = 0 /\\ y = 0\nNext == x' = (x + 1) % VALUES /\\ y' = y\n\
+                Spec == Init /\\ [][Next]_<<x, y>>\nProp == PROPERTY\n====\n";
+    for (values, bound, property, expected) in [
+        ("3", "<<x \\div 2, y, y>>", "A!Flips", 0),
+        ("3", "<<x, y, y>>", "A!Flips", 13),
+        ("3", "<<x \\div 2, y>>", "M!Passed", 0),
+        ("3", "<<y, x>>", "M!Passed", 13),
+        ("3", "<<x \\div 2, y>>", "A!Low", 12),
+        ("3", "<<y, x \\div 3>>", "A!Low", 0),
+        ("2", "<<x, y>>", "A!Flips", 0),
+        ("2", "<<x, x>>", "A!Flips", 13),
+        ("2", "<<x, y>>", "A!Low", 12),
+        ("2", "<<y, y>>", "A!Low", 0),
+        ("2", "<<x, y>>", "M!F!Flips", 0),
+        ("2", "<<x, x>>", "M!F!Flips", 13),
+        ("2", "<<x, y>>", "M!Passed", 0),
+        ("2", "<<x, x>>", "M!Passed", 13),
+    ] {
+        let root = root
+            .replace("VALUES", values)
+            .replace("BOUND", bound)
+            .replace("PROPERTY", property);
+        for strategy in strategies() {
+            for compat in [false, true] {
+                let (code, row) = folder.check(&root, strategy.clone(), compat)?;
+                assert!(
+                    code == expected && row.get("witness_strategy") != Some(&Json::from("core")),
+                    "{bound}: {property} tlc: {compat} {strategy:?}: {code} {row:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Recursions whose bodies do not show the kind of their value by form: it is an
+/// argument, a call, a `LET` name, a record, an interval or a set with members.
+/// The layout inferred from `Init` has codes that stand for no value, and a step
+/// to one reads the recursion where TLC does not.
+#[test]
+fn a_recursion_of_any_kind_agrees_with_tlc() -> Checked {
+    let folder = Folder::new("kinds")?;
+    let root = "---- MODULE Root ----\nEXTENDS Integers, Sequences, FiniteSets\n\
+                VARIABLES x, y, s\nYes(a) == a >= 0\n\
+                RECURSIVE Base(_)\nBase(n) == IF n = 0 THEN {2} ELSE {n - 1} \\cup Base(n - 1)\n\
+                RECURSIVE Rep(_, _)\nRep(n, A) == IF n = 0 THEN A ELSE Rep(n - 1, A)\n\
+                RECURSIVE Call(_)\nCall(n) == IF n = 0 THEN Yes(x) ELSE Call(n - 1)\n\
+                RECURSIVE LetB(_)\nLetB(n) == LET v == n = 0 IN IF n = 0 THEN v ELSE LetB(n - 1)\n\
+                RECURSIVE Iv(_)\nIv(n) == IF n = 0 THEN 0..1 ELSE Iv(n - 1)\n\
+                RECURSIVE Rec(_, _)\nRec(n, a) == IF n = 0 THEN [p |-> a, q |-> {a}] ELSE Rec(n - 1, a)\n\
+                RECURSIVE Less(_, _)\n\
+                Less(T, acc) == IF T = {} THEN acc ELSE LET e == CHOOSE e \\in T : \\A f \\in T : e <= f \
+                IN Less(T \\ {e}, Append(acc, e))\n\
+                Init == x = 1 /\\ y = 1 /\\ s = <<>>\n\
+                Next == (x' \\in {x, 1} /\\ y' = y /\\ s' = s) \\/ (x' = (x + 1) % 3 /\\ y' = y /\\ s' = <<x>>)\n\
+                Spec == Init /\\ [][Next]_<<x, y, s>>\nProp == [][(PROPERTY)']_<<x, y, s>>\n====\n";
+    let mut wrong = Vec::new();
+    for property in [
+        "Cardinality(Base(2)) > 2",
+        "Rep(2, x < 3)",
+        "Call(2)",
+        "LetB(2)",
+        "1 \\in Iv(x)",
+        "1 \\in Rec(2, y).q",
+        "Less({x, y}, <<>>)[1] < 2",
+    ] {
+        for (claim, expected) in [(format!("({property})"), 0), (format!("~({property})"), 13)] {
+            let root = root.replace("PROPERTY", &claim);
+            for strategy in strategies() {
+                for compat in [false, true] {
+                    let (code, row) = folder.check(&root, strategy.clone(), compat)?;
+                    if code != expected || row.get("witness_strategy") == Some(&Json::from("core"))
+                    {
+                        wrong.push(format!(
+                            "{claim} tlc: {compat} {strategy:?}: {code} {row:?}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+/// Lookups that return a marker of another kind than what they find, read under
+/// a condition that no state of the layout meets, as well as under one that a
+/// state does. The sequence `s` makes the layout grow.
+#[test]
+fn a_recursion_of_two_kinds_agrees_with_tlc() -> Checked {
+    let folder = Folder::new("markers")?;
+    let root = "---- MODULE Root ----\nEXTENDS Integers, Sequences, FiniteSets\nVARIABLES x, y, s\n\
+                Q == <<[k |-> 1, v |-> 5], [k |-> 2, v |-> 6]>>\n\
+                RECURSIVE Got(_, _)\nGot(i, e) == IF i > Len(Q) THEN FALSE \
+                ELSE IF Q[i].k = e THEN <<e, Q[i].v>> ELSE Got(i + 1, e)\n\
+                RECURSIVE Find(_, _)\nFind(q, e) == IF q = <<>> THEN \"none\" \
+                ELSE IF Head(q).k = e THEN Head(q) ELSE Find(Tail(q), e)\n\
+                RECURSIVE Par(_, _)\nPar(n, e) == IF n = 0 THEN \"root\" \
+                ELSE IF n = e THEN {n, 7} ELSE Par(n - 1, e)\n\
+                RECURSIVE Fm(_, _)\nFm(n, e) == IF n = 0 THEN {} \
+                ELSE IF n = e THEN [i \\in {1, 2} |-> i + n] ELSE Fm(n - 1, e)\n\
+                Init == x = 1 /\\ y = 1 /\\ s = <<>>\n\
+                Next == (GUARD) /\\ x' = (x + 1) % 3 /\\ y' = x \
+                /\\ (s' = s \\/ (Len(s) < 2 /\\ s' = Append(s, y)))\n\
+                Spec == Init /\\ [][Next]_<<x, y, s>>\nProp == [](x # 2)\n====\n";
+    let mut wrong = Vec::new();
+    for (holds, fails) in [
+        ("Got(1, 2)[2] = 6", "Got(1, 2)[2] = 5"),
+        ("Find(Q, 2).v = 6", "Find(Q, 2).v = 5"),
+        ("7 \\in Par(2, 1)", "8 \\in Par(2, 1)"),
+        ("Cardinality(Par(2, 2)) = 2", "Cardinality(Par(2, 2)) = 1"),
+        ("Fm(2, 1)[1] = 2", "Fm(2, 1)[1] = 3"),
+    ] {
+        // The step to `x = 2` is taken exactly where the guard holds.
+        for (guard, expected) in [
+            (format!("x > 2 => {holds}"), 12),
+            (format!("~(x > 2 => {holds})"), 0),
+            (format!("x > 2 => {fails}"), 12),
+            (format!("x = 1 => {holds}"), 12),
+            (format!("x = 1 => {fails}"), 0),
+            (format!("~(x = 1 => {fails})"), 12),
+        ] {
+            let root = root.replace("GUARD", &guard);
+            for strategy in strategies() {
+                for compat in [false, true] {
+                    let (code, row) = folder.check(&root, strategy.clone(), compat)?;
+                    if code != expected || row.get("witness_strategy") == Some(&Json::from("core"))
+                    {
+                        wrong.push(format!(
+                            "{guard} tlc: {compat} {strategy:?}: {code} {row:?}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+/// As glowingRaccoon's `product`, which refines its `stages` by the sums of its
+/// counters. The sums are read in the next state of steps that no state takes
+/// while the layout is inferred, where a counter has no value.
+#[test]
+fn a_recursive_binding_over_a_growing_layout_agrees_with_tlc() -> Checked {
+    let folder = Folder::new("growing")?;
+    std::fs::write(
+        folder.0.join("Stages.tla"),
+        "---- MODULE Stages ----\nEXTENDS Naturals\nVARIABLES free, bound\n\
+         Bind == \\E k \\in 1..free : free' = free - k /\\ bound' = bound + k\n\
+         Melt == bound > 0 /\\ free' = free + 2 * bound /\\ bound' = 0\n\
+         Spec == free = 1 /\\ bound = 0 /\\ [][Bind \\/ Melt]_<<free, bound>>\n\
+         Loss == free = 1 /\\ bound = 0 /\\ [][Bind]_<<free, bound>>\n\
+         Few == [](free + bound < 2)\n====\n",
+    )?;
+    let root = "---- MODULE Root ----\nEXTENDS Naturals, Sequences\n\
+                VARIABLES a, b, c, d\n\
+                free == <<a, b>>\nbound == <<c, d>>\n\
+                RECURSIVE Sum(_)\nSum(s) == IF s = <<>> THEN 0 ELSE Head(s) + Sum(Tail(s))\n\
+                S == INSTANCE Stages WITH free <- Sum(free), bound <- Sum(bound)\n\
+                Bind == \\E k \\in 1..Sum(free) : \\E t \\in (0..a) \\X (0..b) : Sum(t) = k /\\ a' = a - t[1] /\\ c' = c + t[1] \
+                /\\ b' = b - t[2] /\\ d' = d + t[2]\n\
+                Melt == Sum(bound) > 0 /\\ a' = a + c /\\ b' = b + c + 2 * d \
+                /\\ c' = 0 /\\ d' = 0\n\
+                Init == a = 1 /\\ b = 0 /\\ c = 0 /\\ d = 0\n\
+                Next == Bind \\/ (a + b + c + d < 3 /\\ Melt)\n\
+                Spec == Init /\\ [][Next]_<<a, b, c, d>>\nProp == PROPERTY\n====\n";
+    for (property, expected) in [
+        ("S!Spec", 0),
+        ("S!Loss", 13),
+        ("S!Few", 12),
+        ("[][Sum(free)' >= 0]_<<a, b, c, d>>", 0),
+        ("[][Sum(free)' < 2]_<<a, b, c, d>>", 13),
+    ] {
+        let root = root.replace("PROPERTY", property);
+        for strategy in strategies() {
+            for compat in [false, true] {
+                let (code, row) = folder.check(&root, strategy.clone(), compat)?;
+                assert!(
+                    code == expected && row.get("witness_strategy") != Some(&Json::from("core")),
+                    "{property} tlc: {compat} {strategy:?}: {code} {row:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}

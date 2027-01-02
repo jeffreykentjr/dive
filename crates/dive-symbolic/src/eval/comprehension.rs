@@ -74,10 +74,15 @@ impl Checkpoint {
         {
             return false;
         }
+        self.rewind(cx);
+        true
+    }
+
+    /// Undoes what the reading since recorded.
+    pub(crate) fn rewind(self, cx: &mut Cx<'_>) {
         (cx.model.invariant_partials, cx.model.action_partials) = self.recorded;
         cx.model.partial_logs = self.logs;
         cx.dialect.cache_rewind(self.cached);
-        true
     }
 }
 
