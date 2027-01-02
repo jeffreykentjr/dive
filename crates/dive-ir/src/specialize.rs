@@ -306,7 +306,8 @@ enum Open {
 /// in every definition they use.
 #[derive(Debug, Default)]
 struct Met {
-    /// An `ENABLED`.
+    /// An `ENABLED` that is written. That of a `WF` or `SF` is asked by the
+    /// temporal planner, which reads the formula in the source.
     enables: bool,
     /// A parameter read in the next state, as `p'`.
     primes_names: bool,
@@ -316,7 +317,9 @@ struct Met {
     /// The declarations and the variables read in the next state.
     decls: BTreeSet<DeclId>,
     vars: BTreeSet<VarId>,
-    /// The declarations among them that are read through a `LET` value.
+    /// The declarations among them that no caller's argument alone reads.
+    written: BTreeSet<DeclId>,
+    /// The declarations among those that are read through a `LET` value.
     named: BTreeSet<DeclId>,
 }
 
@@ -330,6 +333,78 @@ struct Visit {
     primed: bool,
     /// Whether it is read through a `LET` value.
     named: bool,
+    /// Who passes it, for what a parameter around the trees can hold.
+    caller: Caller,
+    /// Whether an `ENABLED` in it is left out: it has its own unknowns.
+    closed: bool,
+}
+
+/// Where a tree of a [`Visit`] is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Caller {
+    /// In the definition being written out, or one it uses.
+    Here,
+    /// In an argument that this definition passes, or a tree of none.
+    Passed(Option<DefId>),
+}
+
+/// One application of a definition: what it passes, and the definition whose
+/// names that reads.
+type Call<'a> = (&'a [Arg], Option<DefId>);
+
+/// One argument, and the definition whose names it reads.
+type Held<'a> = (&'a Arg, Option<DefId>);
+
+/// Every application of each definition. A definition that is also passed to
+/// an operator or bound by an instance has `None`: what it is applied to there
+/// is not followed. Nor is one that the configuration gives an operator
+/// constant, so an application of such a constant makes them all unknown.
+fn calls(ir: &Ir) -> HashMap<DefId, Option<Vec<Call<'_>>>> {
+    let mut out: HashMap<DefId, Option<Vec<Call<'_>>>> = HashMap::new();
+    let mut note = |e: ExprId, within: Option<DefId>| {
+        let node = &ir.exprs[e.index()].expr;
+        let applied = match node {
+            Expr::Apply {
+                callee: OpRef::Def(def),
+                args,
+            } => {
+                if let Some(calls) = out.entry(*def).or_insert_with(|| Some(Vec::new())) {
+                    calls.push((args, within));
+                }
+                1
+            }
+            _ => 0,
+        };
+        for op in node.op_refs().into_iter().skip(applied) {
+            if let OpRef::Def(def) = op {
+                out.insert(*def, None);
+            }
+        }
+    };
+    let mut owned = vec![false; ir.exprs.len()];
+    for (i, def) in ir.defs.iter().enumerate() {
+        let mut seen = BTreeSet::new();
+        let mut stack = vec![def.body];
+        while let Some(e) = stack.pop() {
+            if seen.insert(e) {
+                owned[e.index()] = true;
+                note(e, Some(DefId::from_index(i)));
+                ir.exprs[e.index()].expr.for_each_child(|c| stack.push(c));
+            }
+        }
+    }
+    for (i, _) in owned.iter().enumerate().filter(|(_, owned)| !**owned) {
+        note(ExprId::from_index(i), None);
+    }
+    let constant = |op: &&OpRef| matches!(op, OpRef::Const(_));
+    if ir
+        .exprs
+        .iter()
+        .any(|node| node.expr.op_refs().iter().any(constant))
+    {
+        out.extend((0..ir.defs.len()).map(|i| (DefId::from_index(i), None)));
+    }
+    out
 }
 
 /// The trees [`Specializer::met`] reads again in the next state once it finds
@@ -391,6 +466,8 @@ struct Specializer<'a> {
     unknowns: Unknowns,
     /// Whether the specification has an `ENABLED` at all.
     asks: bool,
+    /// What each definition is applied to.
+    calls: HashMap<DefId, Option<Vec<Call<'a>>>>,
     /// The definitions whose bodies are being written out, the innermost
     /// last.
     within: Vec<DefId>,
@@ -966,44 +1043,198 @@ impl Specializer<'_> {
         false
     }
 
-    /// The definition being written out and those it is written in.
-    fn enclosing(&self) -> BTreeSet<DefId> {
-        let first = self.within.last().map(|def| self.original.framed(*def));
+    /// The frames around `def`, its own first.
+    fn chain(&self, def: Option<DefId>) -> BTreeSet<DefId> {
+        let first = def.map(|def| self.original.framed(def));
         std::iter::successors(first, |def| self.original.around(*def)).collect()
     }
 
-    /// `tree` of the definition being written out, still to be read.
+    /// `tree`, read where the definition being written out is.
     fn visit(&self, tree: ExprId, primed: bool) -> Visit {
         Visit {
             tree,
             within: self.within.last().copied(),
             primed,
             named: false,
+            caller: Caller::Here,
+            closed: false,
         }
     }
 
-    /// The `LET` value that `local` names where `at` is read, if it is one.
-    /// Notes a parameter in `met`: as open when it is one of the definitions
-    /// `outside`, around the trees. One of a definition that the trees use has
-    /// its argument in them.
-    fn value_named(
+    /// What a parameter of a definition around the trees can hold: what every
+    /// application of that definition passes for it. `None` when that is not
+    /// known, and nothing for a name with its meaning in the trees.
+    fn held(&self, local: LocalRef, at: Visit) -> Option<Vec<Held<'_>>> {
+        let (frame, kind) = self.original.slot(local, at.within)?;
+        let home = match at.caller {
+            Caller::Here => self.within.last().copied(),
+            Caller::Passed(by) => by,
+        };
+        if !matches!(kind, SlotKind::Param) || !self.chain(home).contains(&frame) {
+            return Some(Vec::new());
+        }
+        let Some(calls) = self.calls.get(&frame) else {
+            return Some(Vec::new());
+        };
+        calls
+            .as_ref()?
+            .iter()
+            .map(|(args, within)| Some((args.get(local.slot.index())?, *within)))
+            .collect()
+    }
+
+    /// Reads on in what the name `local` stands for.
+    fn follow(&self, local: LocalRef, at: Visit, met: &mut Met, stack: &mut Vec<Visit>) {
+        match self.original.slot(local, at.within) {
+            Some((_, SlotKind::LetValue(value))) => {
+                stack.push(Visit {
+                    tree: self.original.defs[value.index()].body,
+                    within: Some(*value),
+                    named: true,
+                    ..at
+                });
+                return;
+            }
+            Some((_, SlotKind::Bound | SlotKind::FcnName)) => return,
+            _ => met.primes_names |= at.primed,
+        }
+        let Some(held) = self.held(local, at) else {
+            met.open = met.open.max(Open::Read);
+            return;
+        };
+        for (arg, within) in held {
+            match arg {
+                Arg::Expr { expr, .. } => stack.push(Visit {
+                    tree: *expr,
+                    within,
+                    caller: Caller::Passed(within),
+                    named: false,
+                    ..at
+                }),
+                Arg::Op { .. } => met.open = met.open.max(Open::Read),
+            }
+        }
+    }
+
+    /// Reads on in every operator the parameter `local` can be.
+    fn follow_operator(
         &self,
         local: LocalRef,
         at: Visit,
-        outside: &BTreeSet<DefId>,
+        env: &Env,
         met: &mut Met,
-    ) -> Option<DefId> {
-        match self.original.slot(local, at.within) {
-            Some((_, SlotKind::LetValue(value))) => return Some(*value),
-            Some((_, SlotKind::Bound | SlotKind::FcnName)) => {}
-            slot => {
-                met.primes_names |= at.primed;
-                if slot.is_none_or(|(frame, _)| outside.contains(&frame)) {
-                    met.open = met.open.max(Open::Read);
+        stack: &mut Vec<Visit>,
+    ) {
+        let mut names = vec![(local, at)];
+        let mut seen = BTreeSet::new();
+        while let Some((local, at)) = names.pop() {
+            if !seen.insert((at.within, local.up, local.slot)) {
+                continue;
+            }
+            let Some(held) = self.held(local, at) else {
+                met.open = Open::Applied;
+                return;
+            };
+            for (arg, within) in held {
+                let at = Visit {
+                    within,
+                    caller: Caller::Passed(within),
+                    ..at
+                };
+                match arg {
+                    Arg::Op {
+                        op: OpRef::Param(local),
+                        ..
+                    } => names.push((*local, at)),
+                    Arg::Op {
+                        op: OpRef::Def(def),
+                        ..
+                    } => {
+                        let body = &self.original.defs[def.index()];
+                        if body.std.is_none() {
+                            stack.push(Visit {
+                                tree: body.body,
+                                within: Some(*def),
+                                ..at
+                            });
+                        }
+                    }
+                    Arg::Op {
+                        op: OpRef::Subst(decl),
+                        ..
+                    } if !self.quiet(*decl, env) => met.open = Open::Applied,
+                    Arg::Op { .. } => {}
+                    Arg::Expr { .. } => met.open = Open::Applied,
                 }
             }
         }
-        None
+    }
+
+    /// Whether `def` reads its parameter at `slot` in an `ENABLED` only, so
+    /// that the variables an argument primes are unknowns of that one.
+    fn encloses(&self, def: DefId, slot: usize) -> bool {
+        let mut asked = BTreeSet::new();
+        let mut params = vec![(def, slot)];
+        while let Some((def, slot)) = params.pop() {
+            if !asked.insert((def, slot)) {
+                continue;
+            }
+            if self.original.defs[def.index()].std.is_some() {
+                return false;
+            }
+            let ours = |local: LocalRef, within| {
+                self.original
+                    .slot(local, Some(within))
+                    .is_none_or(|(frame, _)| frame == def && local.slot.index() == slot)
+            };
+            let mut seen = BTreeSet::new();
+            let mut stack = vec![(self.original.defs[def.index()].body, def)];
+            while let Some((e, within)) = stack.pop() {
+                if !seen.insert((e, within)) {
+                    continue;
+                }
+                let node = &self.original.exprs[e.index()].expr;
+                match node {
+                    Expr::Enabled(_) => continue,
+                    Expr::Local(local) if ours(*local, within) => return false,
+                    _ => {}
+                }
+                if node
+                    .op_refs()
+                    .iter()
+                    .any(|op| matches!(op, OpRef::Param(local) if ours(*local, within)))
+                {
+                    return false;
+                }
+                let mut used = Vec::new();
+                referenced(node, &mut used);
+                stack.extend(used.into_iter().filter_map(|used| {
+                    let body = &self.original.defs[used.index()];
+                    (body.std.is_none() && !matches!(body.scope, DefScope::TopLevel))
+                        .then_some((body.body, used))
+                }));
+                if let Expr::Apply {
+                    callee: OpRef::Def(callee),
+                    args,
+                } = node
+                {
+                    for (i, arg) in args.iter().enumerate() {
+                        let Arg::Expr { expr, .. } = arg else {
+                            continue;
+                        };
+                        match &self.original.exprs[expr.index()].expr {
+                            Expr::Local(local) if ours(*local, within) => {
+                                params.push((*callee, i));
+                            }
+                            _ => stack.push((*expr, within)),
+                        }
+                    }
+                } else {
+                    node.for_each_child(|child| stack.push((child, within)));
+                }
+            }
+        }
+        true
     }
 
     /// Whether `env` binds `decl` to an operator that reaches no `ENABLED`.
@@ -1073,14 +1304,7 @@ impl Specializer<'_> {
 
     /// Notes what `args`, read at `at`, are given to. What is read in the next
     /// state already is not noted.
-    fn given(
-        &self,
-        (callee, args): (&OpRef, &[Arg]),
-        at: Visit,
-        env: &Env,
-        outside: &BTreeSet<DefId>,
-        given: &mut Given,
-    ) {
+    fn given(&self, (callee, args): (&OpRef, &[Arg]), at: Visit, env: &Env, given: &mut Given) {
         if at.primed {
             return;
         }
@@ -1105,13 +1329,8 @@ impl Specializer<'_> {
                     }
                 }
             }
-            OpRef::Param(local) => {
-                given.untraced.extend(values.map(|(_, value)| value));
-                given.primes_unseen |= self
-                    .original
-                    .slot(*local, at.within)
-                    .is_none_or(|(frame, _)| outside.contains(&frame));
-            }
+            // `applied` tells whether the operator is in the trees.
+            OpRef::Param(_) => given.untraced.extend(values.map(|(_, value)| value)),
             OpRef::Subst(decl) if self.primes_arguments(*decl, env) => {
                 // The operator is read in the output, and not here.
                 given.untraced.extend(values.map(|(_, value)| value));
@@ -1124,17 +1343,24 @@ impl Specializer<'_> {
         }
     }
 
-    /// Notes in `met` the operators `node`, read at `at`, applies that are not
-    /// in the trees.
-    fn applied(&self, node: &Expr, at: Visit, env: &Env, outside: &BTreeSet<DefId>, met: &mut Met) {
+    /// Reads on in the operators that `node`, read at `at`, applies by a name.
+    /// Notes in `met` one that is not known, and in `given` that it can read
+    /// its arguments in the next state.
+    fn applied(
+        &self,
+        node: &Expr,
+        at: Visit,
+        env: &Env,
+        met: &mut Met,
+        stack: &mut Vec<Visit>,
+        given: &mut Given,
+    ) {
         for op in node.op_refs() {
             match op {
                 OpRef::Param(local) => {
                     let open = std::mem::take(&mut met.open);
-                    self.value_named(*local, at, outside, met);
-                    if met.open == Open::Read {
-                        met.open = Open::Applied;
-                    }
+                    self.follow_operator(*local, at, env, met, stack);
+                    given.primes_unseen |= met.open == Open::Applied;
                     met.open = met.open.max(open);
                 }
                 OpRef::Subst(decl) if !self.quiet(*decl, env) => {
@@ -1145,9 +1371,45 @@ impl Specializer<'_> {
         }
     }
 
+    /// Reads on in the parts of `node`, read at `at`.
+    fn parts(&self, node: &Expr, at: Visit, stack: &mut Vec<Visit>) {
+        let mut read = |tree: ExprId, primed: bool| stack.push(Visit { tree, primed, ..at });
+        match node {
+            Expr::Prime(a) | Expr::Unchanged(a) => read(*a, true),
+            Expr::StepBox { action, sub }
+            | Expr::StepAngle { action, sub }
+            | Expr::Wf { action, sub }
+            | Expr::Sf { action, sub } => {
+                read(*action, at.primed);
+                read(*sub, true);
+            }
+            Expr::Subst { bindings, body } => {
+                // The instance can prime what it binds.
+                for binding in bindings {
+                    if let Arg::Expr { expr, .. } = &binding.value {
+                        read(*expr, true);
+                    }
+                }
+                read(*body, at.primed);
+            }
+            Expr::Apply {
+                callee: OpRef::Def(callee),
+                args,
+            } if at.closed && !at.primed => {
+                for (i, arg) in args.iter().enumerate() {
+                    if let Arg::Expr { expr, .. } = arg
+                        && !self.encloses(*callee, i)
+                    {
+                        read(*expr, at.primed);
+                    }
+                }
+            }
+            _ => node.for_each_child(|child| read(child, at.primed)),
+        }
+    }
+
     /// What evaluating `trees`, under the bindings `env`, can read.
     fn met(&self, trees: Vec<Visit>, env: &Env) -> Met {
-        let outside = self.enclosing();
         let mut met = Met::default();
         let mut seen = BTreeSet::new();
         let mut stack = trees;
@@ -1169,14 +1431,8 @@ impl Specializer<'_> {
             let node = &node.expr;
             match node {
                 Expr::Local(local) => {
-                    if let Some(value) = self.value_named(*local, at, &outside, &mut met) {
-                        stack.push(Visit {
-                            tree: self.original.defs[value.index()].body,
-                            within: Some(value),
-                            named: true,
-                            ..at
-                        });
-                    } else if at.primed
+                    self.follow(*local, at, &mut met, &mut stack);
+                    if at.primed
                         && let Some((frame, SlotKind::Param)) =
                             self.original.slot(*local, at.within)
                     {
@@ -1184,23 +1440,35 @@ impl Specializer<'_> {
                     }
                 }
                 Expr::Apply { callee, args } => {
-                    self.given((callee, args), at, env, &outside, &mut given);
+                    self.given((callee, args), at, env, &mut given);
                 }
                 Expr::Except { base, .. } => given.updated.push(Visit { tree: *base, ..at }),
                 Expr::ExceptAt => given.primes_at |= at.primed,
                 Expr::Var { var, primed } if *primed || at.primed => {
                     met.vars.insert(*var);
                 }
+                // An instance around an application binds its own names.
+                Expr::Subst { .. } if at.caller != Caller::Here => met.open = Open::Applied,
                 Expr::SubstRef { decl, primed } if *primed || at.primed => {
                     met.decls.insert(*decl);
-                    if at.named {
-                        met.named.insert(*decl);
+                    if at.caller == Caller::Here {
+                        met.written.insert(*decl);
+                        if at.named {
+                            met.named.insert(*decl);
+                        }
+                    } else if !env.contains_key(decl) {
+                        met.open = Open::Applied;
                     }
                 }
-                Expr::Enabled(_) => met.enables = true,
+                Expr::Enabled(_) => {
+                    met.enables = true;
+                    if at.closed && !at.primed {
+                        continue;
+                    }
+                }
                 _ => {}
             }
-            self.applied(node, at, env, &outside, &mut met);
+            self.applied(node, at, env, &mut met, &mut stack, &mut given);
             let mut used = Vec::new();
             referenced(node, &mut used);
             for def in used {
@@ -1214,27 +1482,7 @@ impl Specializer<'_> {
                     });
                 }
             }
-            let mut read = |tree: ExprId, primed: bool| stack.push(Visit { tree, primed, ..at });
-            match node {
-                Expr::Prime(a) | Expr::Unchanged(a) => read(*a, true),
-                Expr::StepBox { action, sub }
-                | Expr::StepAngle { action, sub }
-                | Expr::Wf { action, sub }
-                | Expr::Sf { action, sub } => {
-                    read(*action, at.primed);
-                    read(*sub, true);
-                }
-                Expr::Subst { bindings, body } => {
-                    // The instance can prime what it binds.
-                    for binding in bindings {
-                        if let Arg::Expr { expr, .. } = &binding.value {
-                            read(*expr, true);
-                        }
-                    }
-                    read(*body, at.primed);
-                }
-                _ => node.for_each_child(|child| read(child, at.primed)),
-            }
+            self.parts(node, at, &mut stack);
         }
         met
     }
@@ -1318,13 +1566,19 @@ impl Specializer<'_> {
                             within: Some(*def),
                             primed: false,
                             named: false,
+                            caller: Caller::Here,
+                            closed: false,
                         });
                     }
                 }
                 OpRef::Subst(decl) if self.quiet(*decl, env) => {}
-                OpRef::Param(_) | OpRef::Subst(_) => {
-                    open = Open::Applied;
+                OpRef::Param(local) => {
+                    let mut found = Met::default();
+                    let at = self.visit(ExprId::from_index(0), false);
+                    self.follow_operator(*local, at, env, &mut found, &mut applied);
+                    open = open.max(found.open);
                 }
+                OpRef::Subst(_) => open = Open::Applied,
                 _ => {}
             }
         }
@@ -1337,7 +1591,10 @@ impl Specializer<'_> {
         let mut given: Vec<Visit> = args
             .iter()
             .filter_map(|arg| match arg {
-                Arg::Expr { expr, .. } => Some(self.visit(*expr, primed)),
+                Arg::Expr { expr, .. } => Some(Visit {
+                    closed: self.unknowns == Unknowns::Apart,
+                    ..self.visit(*expr, primed)
+                }),
                 Arg::Op { .. } => None,
             })
             .collect();
@@ -1346,7 +1603,7 @@ impl Specializer<'_> {
         let given = self.met(given, env);
         // TLC writes an argument out itself, but not a `LET` value in it.
         let read = match self.unknowns {
-            Unknowns::Apart => &given.decls,
+            Unknowns::Apart => &given.written,
             Unknowns::Written => &given.named,
         };
         if !read.iter().any(|decl| env.contains_key(decl)) {
@@ -1741,13 +1998,15 @@ impl Ir {
         fixed: &BTreeSet<DefId>,
         unknowns: Unknowns,
     ) -> Result<(Ir, Vec<ExprId>), Unspecialized> {
+        let asks = self
+            .exprs
+            .iter()
+            .any(|node| matches!(node.expr, Expr::Enabled(_)));
         let mut s = Specializer {
             original: self,
             unknowns,
-            asks: self
-                .exprs
-                .iter()
-                .any(|node| matches!(node.expr, Expr::Enabled(_))),
+            asks,
+            calls: if asks { calls(self) } else { HashMap::new() },
             within: Vec::new(),
             out: self.clone(),
             reads: reads(self),

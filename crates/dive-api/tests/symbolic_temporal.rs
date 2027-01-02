@@ -1434,7 +1434,7 @@ fn a_captured_primed_name_is_refused_under_compat_tlc() {
 /// can take a primed name in it for another variable.
 type PrimedName = (&'static str, &'static str, bool, bool);
 
-const PRIMED_NAMES: [PrimedName; 17] = [
+const PRIMED_NAMES: [PrimedName; 18] = [
     (
         "Both(p) == ENABLED (p' = 0 /\\ v' = 1)",
         "Both(v)",
@@ -1500,6 +1500,12 @@ const PRIMED_NAMES: [PrimedName; 17] = [
         false,
     ),
     ("Set(p) == p' = p", "WF_v(Set(v))", true, false),
+    (
+        "Ap(F(_)) == F(v)",
+        "ENABLED (Ap(LAMBDA h : h' = 0) /\\ v' = 1)",
+        false,
+        false,
+    ),
     (
         "Both(p) == LET A == p' = 0 /\\ v' = 1 IN ENABLED A",
         "Both(v)",
