@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"Inferred fields past 256 values draw on a work budget","slice":"R3","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"add functions whose keys change","slice":"R3","entries":[
 {"answers":[{"deadlock":"disabled","implied_invariants":[],"layout":"inferred","proof":"inductive-safety","property":"OneGrant","reused_obligations":0,"unchecked_invariants":[]}],"exit":0,"id":"grant-table","tlc":[{"depth":2,"distinct":3,"generated":5,"verdict":"success"}]},
 {"answers":[{"depth":3,"ending":{"kind":"invariant","name":"OneGrant"},"layout":"inferred","length":3,"property":"OneGrant","verdict":"invariant-violation"}],"exit":12,"id":"grant-table-unguarded","tlc":[{"depth":3,"distinct":4,"generated":6,"length":3,"property":"OneGrant","verdict":"safety-violation"}]},
 {"answers":[{"depth":3,"ending":{"kind":"invariant","name":"Mutex"},"layout":"inferred","length":3,"property":"Mutex","verdict":"invariant-violation"}],"exit":12,"id":"toy-mutex-unprotected","tlc":[{"depth":3,"distinct":5,"generated":7,"length":3,"property":"Mutex","verdict":"safety-violation"}]},
@@ -7,7 +7,7 @@
 {"answers":[{"reason":"no initial values for inferred layout","verdict":"unsupported"}],"exit":3,"id":"infer-refuse-empty"},
 {"answers":[{"reason":"unsupported value in inferred Init layout","verdict":"unsupported"}],"exit":3,"id":"infer-refuse-value"},
 {"answers":[{"reason":"inconsistent shapes in inferred layout","verdict":"unsupported"}],"exit":3,"id":"infer-refuse-shape"},
-{"answers":[{"reason":"changing function domain in inferred layout","verdict":"unsupported"}],"exit":3,"id":"infer-refuse-domain"},
+{"answers":[{"deadlock":"proved","implied_invariants":[],"layout":"inferred","proof":"inductive-safety","property":"Safe","reused_obligations":0,"unchecked_invariants":[]}],"exit":0,"id":"infer-refuse-domain","tlc":[{"depth":1,"distinct":2,"generated":4,"verdict":"success"}]},
 {"answers":[{"deadlock":"proved","implied_invariants":[],"layout":"inferred","proof":"inductive-safety","property":"Safe","reused_obligations":0,"unchecked_invariants":[]}],"exit":0,"id":"infer-wide","tlc":[{"depth":2,"distinct":301,"generated":90602,"verdict":"success"}]},
 {"answers":[{"reason":"cannot certify inferred finite layout: enabled assignment leaves bounds for x, y","verdict":"unsupported"}],"exit":3,"id":"infer-refuse-trials"}
 ]}

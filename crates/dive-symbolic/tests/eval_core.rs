@@ -734,7 +734,7 @@ NoArm == CASE FALSE -> TRUE
         &[
             ("Application", "function application"),
             ("Index", "index outside finite function domain"),
-            ("Symbolic", "expected a ground model value"),
+            ("Symbolic", "index outside finite function domain"),
             ("Nonscalars", "set of nonscalars"),
             ("Through", "EXCEPT through a nonfunction"),
             ("Unary", "UNION of a value that is not a set of finite sets"),
@@ -894,11 +894,20 @@ fn only_initial_intervals_of_positions_are_sequences() -> Outcome<()> {
         assert_eq!(fixed.0.len(), 1);
         assert_eq!(fixed.0.get(&Key::Int(1)), Some(&atom(cx, &[Key::Int(1)])));
         // Without a layout excluding this code it cannot be discarded.
-        for key in [Key::Bool(true), Key::Padding(3)] {
-            let other = Members::new([(key, bit.clone())], Enumeration::Unproved);
-            cx.model.state.insert(VarId(0), other.into());
-            assert_eq!(refusal(value(cx, "Table"))?, "symbolic function domain");
-        }
+        let other = Members::new([(Key::Padding(3), bit.clone())], Enumeration::Unproved);
+        cx.model.state.insert(VarId(0), other.into());
+        assert_eq!(refusal(value(cx, "Table"))?, "symbolic function domain");
+        // Another kind of key is absent in the other states too.
+        let other = Members::new([(Key::Bool(true), bit.clone())], Enumeration::Unproved);
+        cx.model.state.insert(VarId(0), other.into());
+        let Value::Sparse(map) = value(cx, "Table").map_err(text)? else {
+            return Err("expected an optional entry".to_owned());
+        };
+        assert_eq!(map.0.len(), 1);
+        assert_eq!(
+            map.0.get(&Key::Bool(true)),
+            Some(&(bit, atom(cx, &[Key::Int(1)])))
+        );
         Ok(())
     })
 }

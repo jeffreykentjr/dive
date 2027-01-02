@@ -480,7 +480,7 @@ state, `DOMAIN r` of a record is its field names, and `DOMAIN f` of a
 function is its set of keys. A function such as `[i \in 1..n |-> e]` can
 vary in length with the state when each entry is a scalar. The checker
 evaluates `e` under the condition that position `i` exists. A changing
-integer domain can also have gaps. For example,
+domain can have keys of any kind, and gaps. For example,
 `[k \in DOMAIN f \ {id} |-> f[k]]` removes key `id` without renumbering
 the remaining entries. You can repeat the operation in one step, even
 when the counter selecting a key sometimes names an absent entry.
@@ -510,10 +510,10 @@ Membership in `Seq(S)` is decided element by element.
 The set can be named, also by a `LET` inside a definition.
 Other uses of `Seq(S)` are refused by name.
 
-The `TLC` operators `:>` and `@@` support integer keys that change
-between states. In `f @@ (i :> v)`, `f` keeps its result at `i` if the key
-already exists. In `(i :> v) @@ f`, the result at `i` is always `v`.
-You can test `DOMAIN` and read results even when some integer keys are
+The `TLC` operators `:>` and `@@` support keys that change
+between states, such as integers, strings, model values, records or sets.
+In `f @@ (i :> v)`, `f` keeps its result at `i` if the key already exists. In `(i :> v) @@ f`, the result at `i` is always `v`.
+You can test `DOMAIN` and read results even when some keys are
 absent. Equality checks both the keys and their results. To require
 a natural number at every present index, use
 `f \in [DOMAIN f -> Nat]`. To require specific keys as well, write
@@ -526,9 +526,11 @@ does not extend the scalar storage layout for maps.
 
 For a stored log, an update such as
 `f' = f @@ ((Len(f)+1) :> v)` keeps the positions contiguous.
-For a top-level variable with an inferred layout, the checker can also
-store a map with gaps. The domain can first change several steps
-after initialization, for example when a counter enables a write.
+With an inferred layout, the checker can also store a map with gaps or with
+other keys, in a variable or in an entry of a function or a record field, as
+in `inbox' = [inbox EXCEPT ![p] = (m :> 1) @@ @]`. The domain can first
+change several steps after initialization, for example when a counter
+enables a write.
 Starting with `f = <<>>`, for example, a step
 `f' = f @@ (4 :> <<>>)` leaves only key 4 present, and its result is the
 empty tuple. A later assignment `f' = (2 :> 7)` removes key 4. A
@@ -538,9 +540,12 @@ An `EXCEPT` clause such as `![i] = @ + 1` only updates an existing key.
 If `i` is absent, the result keeps the same domain and the checker skips
 that clause's replacement expression.
 To save the current sequence `q`, use `f' = (i :> q) @@ f`. Later
-changes to `q` leave the saved tuple unchanged. The layout holds at most 256 integer keys with up to 255 scalar results
-per key, subject to the usual inference limits. Noninteger keys in a
-changing domain still give a named refusal.
+changes to `q` leave the saved tuple unchanged. The layout holds at most 256
+keys with up to 255 results per key, subject to the usual inference limits. A
+result is a scalar, a set, a record or a tuple; a result that is itself a map
+with changing keys is refused by name. Under `--compat=tlc`, so is an
+equality between an empty function and one with entries whose keys are not
+integers, because TLC stops on `<<>> = [a |-> 1]`.
 
 `Print` and `PrintT` evaluate their arguments
 silently ([D-066](../tlc-differences.md#d-066-symbolic-checks-print-nothing)).

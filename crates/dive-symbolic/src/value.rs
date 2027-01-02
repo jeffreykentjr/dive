@@ -123,12 +123,12 @@ impl Eq for Members {}
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Function(pub OrderedMap<Key, Value>);
 
-/// A finite function with an integer domain that depends on the state.
+/// A finite function with a domain that depends on the state.
 /// Each key maps to its presence condition and the result when present.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SparseFunction(pub OrderedMap<Key, (Bdd, Value)>);
 
-/// An inferred map layout. Each integer key has its own finite
+/// An inferred map layout. Each key has its own finite
 /// alphabet, with absence implicit in addition to those results.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SparseSpace(pub OrderedMap<Key, Vec<Key>>);
@@ -212,7 +212,7 @@ pub enum Value {
     Members(Rc<Members>),
     /// A function.
     Function(Rc<Function>),
-    /// A function whose integer keys can be absent.
+    /// A function whose keys can be absent.
     Sparse(Rc<SparseFunction>),
     /// The layout of a map with optional entries.
     SparseSpace(Rc<SparseSpace>),

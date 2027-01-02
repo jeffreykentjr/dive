@@ -175,7 +175,7 @@ Flag == TRUE \in DOMAIN [i \in IF x=0 THEN {TRUE} ELSE BOOLEAN |-> 1]
         ("Bad", Status::Violation),
         ("Live", Status::Violation),
         ("Hole", Status::Violation),
-        ("Flag", Status::Unsupported),
+        ("Flag", Status::Success),
     ] {
         let cfg =
             format!("INIT Init\nNEXT Next\nINVARIANT TypeOK {invariant}\nCHECK_DEADLOCK FALSE\n");
@@ -183,7 +183,7 @@ Flag == TRUE \in DOMAIN [i \in IF x=0 THEN {TRUE} ELSE BOOLEAN |-> 1]
         let (status, row) = symbolic(&dir.0)?;
         assert_eq!(status, expected, "{invariant} {row:?}");
         match invariant {
-            "Safe" => {
+            "Safe" | "Flag" => {
                 for key in ["generated", "distinct", "depth"] {
                     assert_eq!(field(&row, key)?, &Json::from(4_u64), "{row:?}");
                 }
@@ -201,10 +201,7 @@ Flag == TRUE \in DOMAIN [i \in IF x=0 THEN {TRUE} ELSE BOOLEAN |-> 1]
                 assert_eq!(field(&row, "reason")?, &Json::from("division by zero"));
                 assert_eq!(field(&row, "depth")?, &Json::from(2_u64));
             }
-            _ => assert_eq!(
-                field(&row, "reason")?,
-                &Json::from("symbolic function domain")
-            ),
+            _ => return Err("an invariant without an expectation".into()),
         }
     }
     Ok(())

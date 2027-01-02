@@ -123,9 +123,10 @@ fn make(
     if let Value::Bool(truth) = &key {
         key = ops::boolean_atom(cx, truth)?;
     }
+    let key = eval::records::index(cx, key)?;
     if let Some(keys) = ops::live_alternatives(cx, &key, eval::core::SPARE_INDEX)? {
         let value = eval::eval(cx, value, env, assigned)?;
-        return sparse::singleton(keys, &value);
+        return Ok(sparse::singleton(keys, &value));
     }
     let key = ops::key(cx, &key)?;
     let value = eval::eval(cx, value, env, assigned)?;

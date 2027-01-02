@@ -10,4 +10,5 @@ pub mod closure;
 pub mod counters;
 pub mod infer;
 pub mod model;
+pub(crate) mod rebuild;
 pub mod session;

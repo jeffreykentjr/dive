@@ -35,16 +35,33 @@ fn searches_match_tlc() -> Checked {
     Ok(())
 }
 
-/// Core grades the model that uses every kind of key: the symbolic search
-/// has no typed model value in this position, and refuses it by name.
+/// The same with a key of every kind, among them untyped and typed model
+/// values, which `--compat=tlc` refuses here.
 #[test]
-fn a_key_of_every_kind_is_never_success_where_tlc_finds_a_violation() -> Checked {
-    let golden = symbolic_golden::golden(CORPUS, "EmptyFunctionKeyKinds")?;
-    assert_eq!(golden["verdict"], "safety-violation");
-    for strategy in [Strategy::Symbolic, symbolic_golden::paths()] {
-        let (status, row) =
-            symbolic_golden::check(CORPUS, "EmptyFunctionKeyKinds", strategy, false)?;
-        assert_eq!(status, Status::Unsupported, "{row:?}");
+fn a_key_of_every_kind_matches_tlc() -> Checked {
+    for name in ["EmptyFunctionKeyKinds", "EmptyFunctionKeyKindsHolds"] {
+        let golden = symbolic_golden::golden(CORPUS, name)?;
+        for strategy in [Strategy::Symbolic, symbolic_golden::paths()] {
+            let search = strategy == Strategy::Symbolic;
+            let (status, row) = symbolic_golden::check(CORPUS, name, strategy, false)?;
+            if golden["verdict"] == "success" {
+                assert_eq!(status, Status::Success, "{name}: {row:?}");
+                if search {
+                    for (key, counted) in [
+                        ("distinct", "distinct_states"),
+                        ("generated", "states_generated"),
+                    ] {
+                        let counted = golden["counts"][counted].as_u64();
+                        assert!(counted.is_some(), "{golden}");
+                        assert_eq!(symbolic_golden::number(&row, key), counted, "{row:?}");
+                    }
+                }
+            } else {
+                assert_eq!(golden["verdict"], "safety-violation");
+                assert_eq!(status, Status::Violation, "{name}: {row:?}");
+                assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+            }
+        }
     }
     Ok(())
 }

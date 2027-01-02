@@ -372,29 +372,21 @@ TypeOK == /\ f \in {bound} /\ tick \in 0..2
                             assert_eq!(field(&row, key)?, &Json::from(3_u64), "{row:?}");
                         }
                     }
-                } else if !nested && update.starts_with("IF tick") {
+                } else if update.starts_with("IF tick") {
                     check_assignment_violation(status, &row, "TypeOK", 3, bounded)?;
-                } else if initial == "<<1>>" || (!nested && update == "<<1>>") {
-                    // Inference can now read the tuple's domain. TLC
+                } else if initial == "<<1>>" || initial == "Nil" {
+                    // The inferred layout holds another domain too. TLC
                     // rejects it in the initial state or on the first step.
                     let depth = if initial == "<<1>>" { 1_u64 } else { 2 };
                     check_assignment_violation(status, &row, "TypeOK", depth, bounded)?;
                 } else {
                     assert_eq!(status, Status::Unsupported, "{module} {row:?}");
-                    // A step that leaves the layout counts once it is reached.
-                    let reason = if initial != "Nil" {
-                        "function domain mismatch"
-                    } else if bounded {
-                        "cannot certify inferred finite layout: enabled assignment leaves bounds for f"
-                    } else {
-                        "reachable source emits an assignment outside finite layout"
-                    };
                     // The reason for the inferred layout can follow.
                     let found = field(&row, "reason")?.as_str().ok_or("a reason")?;
                     let declared = found
                         .split_once(" (the layout inferred from Init was refused too: ")
                         .map_or(found, |(declared, _)| declared);
-                    assert_eq!(declared, reason, "{module} {row:?}");
+                    assert_eq!(declared, "function domain mismatch", "{module} {row:?}");
                 }
             }
         }
@@ -624,15 +616,7 @@ Next == x' = {update} \/ UNCHANGED x
             } else if initial == "<<1>>" {
                 check_assignment_violation(status, &row, "TypeOK", 1, false)?;
             } else {
-                assert_eq!(status, Status::Unsupported, "{row:?}");
-                assert_eq!(
-                    field(&row, "reason")?,
-                    &Json::from(
-                        "reachable source emits an assignment outside finite layout (the layout \
-                         inferred from Init was refused too: cannot certify inferred finite \
-                         layout: enabled assignment leaves bounds for x)"
-                    )
-                );
+                check_assignment_violation(status, &row, "TypeOK", 2, false)?;
             }
         }
     }

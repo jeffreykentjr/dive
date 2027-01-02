@@ -1449,13 +1449,7 @@ pub(crate) fn select_branch(
     other: &Value,
 ) -> Result<Value, Error> {
     match (then, other) {
-        (Value::Function(a), Value::Function(b))
-            if !same_keys(&a.0, &b.0)
-                && a.0
-                    .keys()
-                    .chain(b.0.keys())
-                    .all(|key| key.as_integer().is_some()) =>
-        {
+        (Value::Function(a), Value::Function(b)) if !same_keys(&a.0, &b.0) => {
             return sparse::select(cx, cond, then, other);
         }
         (Value::Function(map), Value::Sequence(_) | Value::Atom(_))
@@ -1463,6 +1457,16 @@ pub(crate) fn select_branch(
             if map.0.keys().all(|key| key.as_integer().is_some()) =>
         {
             return sparse::select(cx, cond, then, other);
+        }
+        // A record with a set or function in a field beside one of scalars.
+        (Value::Function(_), Value::Atom(records)) | (Value::Atom(records), Value::Function(_))
+            if records.0.keys().any(|key| matches!(key, Key::Record(_)))
+                && records.0.keys().all(|key| {
+                    key.is_padding() || matches!(key, Key::Record(_) | Key::Tuple(_))
+                }) =>
+        {
+            let joined = sparse::select(cx, cond, then, other)?;
+            return Ok(sparse::fixed(cx, joined));
         }
         _ => {}
     }

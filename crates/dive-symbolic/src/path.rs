@@ -196,8 +196,9 @@ pub struct InferredPathDialect {
     /// Functions that a step assigns a tuple. Shared across bind attempts
     /// so only the variable that failed changes representation on retry.
     sequences: Rc<RefCell<BTreeSet<String>>>,
-    /// Top-level variables whose assignments require optional entries.
-    sparse: Rc<RefCell<BTreeSet<String>>>,
+    /// The functions whose assignments require another form, in the order in
+    /// which the trials asked for it.
+    reshaped: Rc<RefCell<Vec<(infer::Place, infer::Form)>>>,
     /// The alternatives enabled assignments leave the layout for.
     escapes: RefCell<infer::Escapes>,
     /// The encoded states, once an escape needs them.
@@ -245,7 +246,7 @@ impl InferredPathDialect {
         inferred: Option<Rc<Types>>,
         reached_only: bool,
         sequences: Rc<RefCell<BTreeSet<String>>>,
-        sparse: Rc<RefCell<BTreeSet<String>>>,
+        reshaped: Rc<RefCell<Vec<(infer::Place, infer::Form)>>>,
         refused: Rc<RefCell<Option<Refused>>>,
         symmetric: bool,
     ) -> Self {
@@ -255,7 +256,7 @@ impl InferredPathDialect {
             inferred,
             sequences,
             growth: reached_only.then(RefCell::default),
-            sparse,
+            reshaped,
             ..Self::default()
         }
     }
@@ -263,7 +264,7 @@ impl InferredPathDialect {
     /// Whether [`Self::tuple_assignment`] can get the function at `path`
     /// another representation.
     pub(crate) fn can_retry(cx: &Cx<'_>, path: &Path) -> bool {
-        matches!(path.as_slice(), [Key::Model(_)]) && cx.dialect.as_any().is::<Self>()
+        !path.is_empty() && cx.dialect.as_any().is::<Self>()
     }
 
     /// A top-level function failed to hold a tuple assignment. Only
@@ -278,17 +279,27 @@ impl InferredPathDialect {
                 // An earlier trial can first expose this assignment by
                 // growing a different field. Preserve all the bounds it
                 // has learned while making this map's keys optional.
-                dialect.sparse.borrow_mut().insert(name.clone());
+                Self::sparse_assignment(cx, path);
             }
+        } else {
+            Self::reshape(cx, path, infer::Form::Sequence);
         }
     }
 
-    /// Retry an inferred integer function with one optional slot per key.
+    /// Retry an inferred function with one optional slot per key.
     pub(crate) fn sparse_assignment(cx: &Cx<'_>, path: &Path) {
-        if let [Key::Model(name)] = path.as_slice()
-            && let Some(dialect) = cx.dialect.as_any().downcast_ref::<Self>()
+        Self::reshape(cx, path, infer::Form::Optional);
+    }
+
+    fn reshape(cx: &Cx<'_>, path: &Path, form: infer::Form) {
+        if let Some(dialect) = cx.dialect.as_any().downcast_ref::<Self>()
+            && let Some(place) = infer::place(cx, path)
         {
-            dialect.sparse.borrow_mut().insert(name.clone());
+            let mut places = dialect.reshaped.borrow_mut();
+            let entry = (place, form);
+            if !places.contains(&entry) {
+                places.push(entry);
+            }
         }
     }
 
@@ -390,19 +401,13 @@ impl Dialect for InferredPathDialect {
         };
         let mut layout = Types::new();
         for (var, bound) in source {
-            let selected = cx
-                .model
-                .names
-                .get(var.index())
-                .is_some_and(|name| self.sparse.borrow().contains(name));
-            layout.insert(
-                var,
-                if selected {
-                    crate::eval::sparse::layout(cx, &bound)?
-                } else {
-                    bound
-                },
-            );
+            let mut bound = bound;
+            for (place, form) in self.reshaped.borrow().iter() {
+                if place.var == var {
+                    bound = infer::reshaped(cx, &bound, &place.steps, *form)?;
+                }
+            }
+            layout.insert(var, bound);
         }
         Ok(Some(layout))
     }
@@ -1840,7 +1845,7 @@ pub(crate) fn bind_inferred(
     let plan = (state_bits, conjuncts);
     let sequences = Rc::new(RefCell::new(BTreeSet::new()));
     let layout = layout.map(Rc::new);
-    let sparse = Rc::new(RefCell::new(BTreeSet::new()));
+    let reshaped = Rc::new(RefCell::new(Vec::new()));
     // The model is bound as if no symmetry were configured. Its orbits
     // count only once each generator is proved to preserve it.
     let unlabeled = renamings.map(|_| SymbolicInput {
@@ -1848,13 +1853,13 @@ pub(crate) fn bind_inferred(
         ..input.clone()
     });
     let document = unlabeled.as_ref().unwrap_or(input);
-    let count = || sequences.borrow().len() + sparse.borrow().len();
+    let count = || sequences.borrow().len() + reshaped.borrow().len();
     loop {
         let trial = InferredPathDialect::over(
             layout.clone(),
             reached_only,
             Rc::clone(&sequences),
-            Rc::clone(&sparse),
+            Rc::clone(&reshaped),
             Rc::clone(refused),
             renamings.is_some(),
         );

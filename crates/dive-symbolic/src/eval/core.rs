@@ -64,8 +64,8 @@ use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
 use crate::value::{Atom, Enumeration, Function, Members, Value};
 
-/// The refusal of a table of values for a function whose domain depends on
-/// the state and is not of integers.
+/// The refusal of a table of values for a function whose domain may hold a
+/// spare layout code.
 pub(crate) const VARYING_KEYS: &str = "symbolic function domain";
 
 /// The bindings one binder may enumerate at no cost. More draw on
@@ -1231,8 +1231,8 @@ pub(super) fn always_bound(cx: &mut Cx<'_>, key: &Key, guard: &Bdd) -> Result<bo
 ///
 /// # Errors
 ///
-/// A refusal of a state-dependent domain with noninteger keys, a
-/// nonscalar element of a sequence with changing length, and the
+/// A refusal of a spare layout code as a key, a nonscalar element of a
+/// sequence with changing length, and the
 /// binder's and the body's refusals.
 pub fn fcn_cons(
     cx: &mut Cx<'_>,
@@ -1257,7 +1257,7 @@ pub fn fcn_cons(
         };
         // A spare code is not a key. Only discard it after proving
         // that the binding cannot hold on a legal state.
-        if key.is_padding() {
+        if key.holds_padding() {
             let legal = legal_codes(cx)?;
             let reached = cx.manager.and(&guard, &legal)?;
             require(cx.manager.is_false(&reached), VARYING_KEYS)?;
@@ -1272,7 +1272,6 @@ pub fn fcn_cons(
             if cx.manager.is_false(&guard) {
                 return Ok(());
             }
-            require(matches!(key, Key::Int(_)), VARYING_KEYS)?;
             let value = ops::narrowed(cx, &guard, |cx| eval::eval(cx, body, scope, assigned))?;
             conditional.insert(key.clone(), guard);
             value
@@ -1280,17 +1279,27 @@ pub fn fcn_cons(
         out.insert(key, value);
         Ok(())
     })?;
+    with_domain(cx, out, &conditional)
+}
+
+/// The function with the entries `out`, each there where `conditional` says,
+/// and always when it says nothing.
+fn with_domain(
+    cx: &mut Cx<'_>,
+    out: OrderedMap<Key, Value>,
+    conditional: &OrderedMap<Key, Bdd>,
+) -> Result<Value, Error> {
     if conditional.is_empty() {
         return Ok(Function(out).into());
     }
-    if let Some(sequence) = super::structural::from_positions(cx, &out, &conditional)? {
+    if let Some(sequence) = super::structural::from_positions(cx, &out, conditional)? {
         return Ok(sequence.into());
     }
     // Deleting a key can leave holes. Preserve each position's guard
     // so the remaining results stay at their original indices.
     let mut sparse = crate::value::SparseFunction::default();
+    ops::comparable([out.keys()])?;
     for (key, value) in out {
-        require(key.as_integer().is_some(), VARYING_KEYS)?;
         let present = conditional
             .get(&key)
             .cloned()
@@ -1498,6 +1507,13 @@ pub fn fcn_apply(
 ///
 /// Those of [`fcn_apply`].
 pub fn apply_value(cx: &mut Cx<'_>, function: Value, argument: &Value) -> Result<Value, Error> {
+    let truth;
+    let argument = if let Value::Bool(holds) = argument {
+        truth = ops::boolean_atom(cx, holds)?;
+        &truth
+    } else {
+        argument
+    };
     if let Value::Atom(atom) = argument
         && atom.0.values().all(|when| cx.manager.is_false(when))
     {
@@ -1505,8 +1521,21 @@ pub fn apply_value(cx: &mut Cx<'_>, function: Value, argument: &Value) -> Result
         // everywhere, which was refused or recorded where it is reached.
         let truth = cx.manager.constant(true);
         ops::partial(cx, &truth, "symbolic function index or binder element")?;
-        return Ok(Atom::default().into());
+        return Ok(any_of(match &function {
+            Value::Function(function) => function.0.values().next(),
+            Value::Sparse(map) => map.0.values().next().map(|(_, result)| result),
+            _ => None,
+        }));
     }
+    // A message with set fields is stored as a function on field names, and
+    // a function on messages uses the keys of a set of them.
+    let written;
+    let argument = if matches!(argument, Value::Function(_)) {
+        written = super::records::index(cx, argument.clone())?;
+        &written
+    } else {
+        argument
+    };
     let function = match function {
         Value::Function(function) => function,
         Value::Sparse(map) => {
@@ -1524,16 +1553,6 @@ pub fn apply_value(cx: &mut Cx<'_>, function: Value, argument: &Value) -> Result
         }
         _ => return Err(Error::refusal("function application")),
     };
-    // A message with set fields is stored as a function on field names.
-    // A function on messages uses the same record keys as a set of them.
-    let record_index = if let Value::Function(fields) = argument
-        && function.0.keys().all(|key| matches!(key, Key::Record(_)))
-    {
-        super::records::record_element(cx, fields)?
-    } else {
-        None
-    };
-    let argument = record_index.as_ref().unwrap_or(argument);
     if let Some(value) = state_index(cx, &function, argument)? {
         return Ok(value);
     }
@@ -1543,8 +1562,13 @@ pub fn apply_value(cx: &mut Cx<'_>, function: Value, argument: &Value) -> Result
     }
     let truth = cx.manager.constant(true);
     ops::partial(cx, &truth, "index outside finite function domain")?;
-    // TLC never applies the function here: any value will do.
-    Ok(Atom(OrderedMap::new()).into())
+    Ok(any_of(function.0.values().next()))
+}
+
+/// A value for an application that TLC never makes. Any value will do, and
+/// `result`, one of the function's, has the kind its reader expects.
+pub(super) fn any_of(result: Option<&Value>) -> Value {
+    result.cloned().unwrap_or_else(|| Atom::default().into())
 }
 
 /// The refusal of a function index live on a spare layout code.
@@ -1613,12 +1637,8 @@ fn state_index(
     }
     let Some((_, mut value)) = members.pop() else {
         // Every alternative was recorded, or only spare codes no legal
-        // state holds are live: any value will do, and a member of `f` has
-        // the kind its reader expects.
-        return Ok(Some(match function.0.values().next() {
-            Some(member) => member.clone(),
-            None => Atom(OrderedMap::new()).into(),
-        }));
+        // state holds are live.
+        return Ok(Some(any_of(function.0.values().next())));
     };
     let among = index_size(&live);
     for (when, chosen) in members.iter().rev() {
@@ -1901,14 +1921,13 @@ fn replace(
     if let Value::Sparse(map) = &value {
         // An EXCEPT clause updates an existing result only. The guard
         // also applies to a nested path and every use of @ in its body.
-        if key.as_integer().is_none() {
+        let Some((present, member)) = map.0.get(key) else {
+            // TLA+ leaves open whether a key of another kind is there.
             require(
-                cx.model.doc.profile == Profile::Default && untyped_model(key),
+                ops::comparable([map.0.keys().chain([key])]).is_ok()
+                    || cx.model.doc.profile == Profile::Default && untyped_model(key),
                 "EXCEPT index outside finite function domain",
             )?;
-            return Ok(value);
-        }
-        let Some((present, member)) = map.0.get(key) else {
             return Ok(value);
         };
         let replaced = ops::narrowed(cx, present, |cx| {
@@ -2295,13 +2314,12 @@ pub fn except(
     for update in updates {
         let mut steps = Vec::with_capacity(update.path.len());
         for &step in &update.path {
-            let mut index = eval::eval(cx, step, env, assigned)?;
-            // Record literals with set fields must address the same
-            // member as a read through the corresponding message key.
-            if let Value::Function(fields) = &index
-                && let Some(record) = super::records::record_element(cx, fields)?
-            {
-                index = record;
+            // A record must address the same member as a read through the
+            // corresponding message key.
+            let index = eval::eval(cx, step, env, assigned)?;
+            let mut index = super::records::index(cx, index)?;
+            if let Value::Bool(holds) = &index {
+                index = ops::boolean_atom(cx, holds)?;
             }
             if matches!(&index, Value::Atom(atom) if atom.0.is_empty()) {
                 // A partial read such as CHOOSE can produce no value in any

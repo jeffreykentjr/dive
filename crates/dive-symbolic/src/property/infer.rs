@@ -445,12 +445,12 @@ fn layout_within(cx: &mut Cx<'_>, value: &Value, within: Option<&Bdd>) -> Result
                 codomain.unwrap_or_else(|| Members::default().into()),
             ))
         }
+        Value::Sparse(map) => crate::eval::sparse::value_layout(cx, map, within),
         Value::FunctionSpace(_)
         | Value::Functions(_)
         | Value::PowerSet(_)
         | Value::RecordSpace(_)
         | Value::SparseSpace(_)
-        | Value::Sparse(_)
         | Value::IntegerUpdate(_)
         | Value::Sequence(_)
         | Value::SeqSpace(_) => Err(Error::refusal("unsupported value in inferred Init layout")),
@@ -588,15 +588,32 @@ fn extend_layout(cx: &mut Cx<'_>, left: Value, right: &Value) -> Result<Value, E
     .into())
 }
 
+/// Whether `left` and `right` are the layouts of functions on different
+/// domains, so that only one optional entry for each key holds both.
+fn changes_domain(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::FunctionSpace(left), Value::FunctionSpace(right)) => left.domain != right.domain,
+        (Value::SeqSpace(_), Value::SeqSpace(_)) => false,
+        (
+            Value::FunctionSpace(_) | Value::SparseSpace(_) | Value::SeqSpace(_),
+            Value::FunctionSpace(_) | Value::SparseSpace(_) | Value::SeqSpace(_),
+        ) => true,
+        _ => false,
+    }
+}
+
 /// The layout of two layouts of one shape: the union of their alternatives,
 /// member by member through function codomains, record fields and
 /// powersets.
 ///
 /// # Errors
 ///
-/// The refusals `inconsistent shapes in inferred layout` and `changing
-/// function domain in inferred layout`, or a stop.
+/// The refusal `inconsistent shapes in inferred layout`, those of
+/// `sparse::join` for functions on different domains, or a stop.
 pub fn join_layout(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Value, Error> {
+    if changes_domain(left, right) {
+        return cx.nested(|cx| crate::eval::sparse::join(cx, left, right));
+    }
     if matches!(left, Value::SeqSpace(_)) || matches!(right, Value::SeqSpace(_)) {
         let (Some((capacity, known)), Some((longest, more))) = (as_space(left)?, as_space(right)?)
         else {
@@ -634,10 +651,7 @@ pub fn join_layout(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Value
             Ok(Value::RecordSpace(std::rc::Rc::new(RecordSpace(fields))))
         }
         (Value::FunctionSpace(left), Value::FunctionSpace(right)) => {
-            require(
-                left.domain == right.domain,
-                "changing function domain in inferred layout",
-            )?;
+            // The domains are equal: `changes_domain` took the others.
             let codomain = join_layout(cx, &left.codomain, &right.codomain)?;
             Ok(Value::function_space(left.domain.clone(), codomain))
         }
@@ -888,6 +902,100 @@ fn grow(cx: &mut Cx<'_>, bound: &Value, keys: &[Key], capacity: usize) -> Result
         cx.limits.field(size)?;
         Ok(learned)
     })
+}
+
+/// Where a function is in the layout of a variable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Place {
+    pub(crate) var: VarId,
+    /// The record fields on the way; `None` for a function's entry, as all
+    /// entries share one layout.
+    pub(crate) steps: Vec<Option<Key>>,
+}
+
+/// How a layout holds a function whose domain changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Form {
+    /// As a sequence, for a function on `1..n`.
+    Sequence,
+    /// With one optional entry for each key.
+    Optional,
+}
+
+/// The place of the field at `path`. `None` where the layout has no function
+/// or record on the way.
+pub(crate) fn place(cx: &Cx<'_>, path: &Path) -> Option<Place> {
+    let (Key::Model(name), inner) = path.split_first()? else {
+        return None;
+    };
+    let var = cx.model.names.iter().position(|known| known == name)?;
+    let var = VarId(u32::try_from(var).ok()?);
+    let mut bound = cx.model.types.get(&var)?;
+    let mut steps = Vec::with_capacity(inner.len());
+    for step in inner {
+        bound = match bound {
+            Value::FunctionSpace(space) => {
+                steps.push(None);
+                &space.codomain
+            }
+            Value::RecordSpace(space) => {
+                steps.push(Some(step.clone()));
+                &space.0.iter().find(|(field, _)| field == step)?.1
+            }
+            _ => return None,
+        };
+    }
+    Some(Place { var, steps })
+}
+
+/// `bound` with the function at `steps` in the given form.
+pub(crate) fn reshaped(
+    cx: &mut Cx<'_>,
+    bound: &Value,
+    steps: &[Option<Key>],
+    form: Form,
+) -> Result<Value, Error> {
+    let Some((step, rest)) = steps.split_first() else {
+        if form == Form::Sequence
+            && let Some(sequences) = of_positions(cx, bound)?
+        {
+            return Ok(sequences);
+        }
+        return crate::eval::sparse::layout(cx, bound);
+    };
+    cx.nested(|cx| match (bound, step) {
+        (Value::FunctionSpace(space), None) => {
+            let codomain = reshaped(cx, &space.codomain, rest, form)?;
+            Ok(Value::function_space(space.domain.clone(), codomain))
+        }
+        (Value::RecordSpace(space), Some(step)) => {
+            let mut fields = Vec::with_capacity(space.0.len());
+            for (name, field) in &space.0 {
+                let field = if name == step {
+                    reshaped(cx, field, rest, form)?
+                } else {
+                    field.clone()
+                };
+                fields.push((name.clone(), field));
+            }
+            Ok(Value::RecordSpace(std::rc::Rc::new(RecordSpace(fields))))
+        }
+        _ => Ok(bound.clone()),
+    })
+}
+
+/// The layout of the sequences that a layout of functions on `1..n` with
+/// scalar results holds. `None` for another layout.
+fn of_positions(cx: &mut Cx<'_>, bound: &Value) -> Result<Option<Value>, Error> {
+    match bound {
+        Value::SeqSpace(_) => Ok(Some(bound.clone())),
+        Value::FunctionSpace(space) if matches!(space.codomain, Value::Members(_)) => {
+            let domain = crate::dialect::static_set(cx, &space.domain)?;
+            Ok(crate::eval::records::indices(domain.iter())
+                .map(|_| Value::seq_space(domain.len(), space.codomain.clone())))
+        }
+        _ => Ok(None),
+    }
 }
 
 /// `key`, tagged with the record fields `path` passes through: a

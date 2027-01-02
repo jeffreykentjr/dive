@@ -120,6 +120,11 @@ fn visit(
                     }
                     _ => false,
                 };
+                let record = matches!(value, Value::Atom(choices)
+                    if choices.0.keys().all(|key| matches!(key, Key::Tuple(_) | Key::Record(_))));
+                if guard.is_some() && !tuple && record {
+                    crate::path::InferredPathDialect::sparse_assignment(cx, path);
+                }
                 if guard.is_some() && tuple {
                     if crate::eval::records::indices(fields.0.keys()).is_some() {
                         crate::path::InferredPathDialect::tuple_assignment(cx, path);
