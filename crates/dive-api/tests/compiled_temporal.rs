@@ -598,14 +598,14 @@ Fails == <>[](10 \div y = 9)
     std::fs::remove_dir_all(directory).unwrap();
 }
 
-/// The limit leaves room for 2.6 million decision nodes. Over the 12 reached
-/// states the steps of `Same` need 1.7 million in all, and over every state
-/// with `a = b` more than 3 million at once.
+/// The limit leaves room for fewer than a million decision nodes. The steps
+/// of `Same` need a few hundred over the 12 reached states, and more than 3
+/// million over every state with `a = b`, which are not built.
 #[test]
 fn a_property_is_read_over_the_states_with_smaller_steps() {
     for (model, exit) in [("Same/SameHolds", 0), ("Same/SameFails", 13)] {
         let mut limited = request("compiled-temporal", model, 1);
-        limited.budget.max_memory = Some(120 << 20);
+        limited.budget.max_memory = Some(40 << 20);
         // Only the nodes count, and not the size of the process.
         limited.budget.memory_base = Some(u64::MAX);
         let (row, _, code) = run(&limited);
