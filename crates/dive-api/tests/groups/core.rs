@@ -5,6 +5,8 @@
 
 #[path = "../support/agreed.rs"]
 mod agreed;
+#[path = "../configured_next_state.rs"]
+mod configured_next_state;
 
 #[path = "../support/core_final.rs"]
 mod core_final;

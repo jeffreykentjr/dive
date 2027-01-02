@@ -1901,6 +1901,14 @@ impl Machine {
             } => self.composition_holds(code, *first, *then, reset),
             Node::Memo { site, body } => self.memo_eval(code, *site, *body),
             Node::Spec(b) => self.eval(code, *b).map_err(speculative),
+            Node::StateOnly(b) => {
+                let unassigned = vec![Handle::EMPTY; self.s1.len()];
+                let successor = std::mem::replace(&mut self.s1, unassigned);
+                // A lazy value would read the successor after it is back.
+                let value = self.eval_norm(code, *b);
+                self.s1 = successor;
+                value
+            }
             Node::Beta {
                 chain,
                 fc,

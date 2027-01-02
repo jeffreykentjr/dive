@@ -263,6 +263,7 @@ pub(crate) fn reachable(plan: &crate::plan::Plan) -> Vec<Instruction> {
                         | Node::BigUnion(a)
                         | Node::Domain(a)
                         | Node::Spec(a)
+                        | Node::StateOnly(a)
                         | Node::Select(a, _) => values.push(*a),
                         Node::Lazy { body, .. }
                         | Node::Scope { body, .. }

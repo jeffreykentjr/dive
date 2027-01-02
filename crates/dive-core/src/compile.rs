@@ -537,6 +537,7 @@ fn push_operands(n: &Node, out: &mut Vec<P>) {
         | Node::Memo { body, .. }
         | Node::SameVars { eq: body, .. }
         | Node::Spec(body)
+        | Node::StateOnly(body)
         | Node::Not(body)
         | Node::Neg(body)
         | Node::Powerset(body)
@@ -1844,7 +1845,8 @@ impl Compiler<'_> {
             | Node::Scope { body, .. }
             | Node::Memo { body, .. }
             | Node::SameVars { eq: body, .. }
-            | Node::Spec(body) => {
+            | Node::Spec(body)
+            | Node::StateOnly(body) => {
                 add(*body, &mut i);
             }
             Node::InLazy { elem, set, .. } => {
@@ -4763,11 +4765,21 @@ impl Compiler<'_> {
         if let Some(bound) = &mut self.bound_preset {
             bound.extend(preset);
         }
+        let state_only = !self.step && self.names_successor(r.expr);
         let mut parts = Vec::new();
         self.conjuncts(r.expr, env, &mut parts)?;
         let mut conjuncts = Vec::new();
         for (k, (e, env)) in parts.into_iter().enumerate() {
             let p = self.p(e, env, Mode::Plain)?;
+            if state_only {
+                conjuncts.push(Conjunct {
+                    p: self.push(Node::StateOnly(p))?,
+                    reads: u64::MAX,
+                    skippable: false,
+                    site: None,
+                });
+                continue;
+            }
             let info = self.info[p as usize].clone();
             let skippable = info.free.is_empty() && info.primed == 0 && !info.effect;
             let reads = info.vars;
@@ -5010,8 +5022,11 @@ impl Compiler<'_> {
         if !preset.is_empty() {
             return Err(Error::unsupported("a VIEW with bound parameters (core)"));
         }
-        let p = self.p(r.expr, env, Mode::Plain)?;
+        let mut p = self.p(r.expr, env, Mode::Plain)?;
         let reads = self.info[p as usize].vars;
+        if self.names_successor(r.expr) {
+            p = self.push(Node::StateOnly(p))?;
+        }
         Ok(Check {
             name: r.name.clone(),
             conjuncts: vec![Conjunct {
@@ -5022,6 +5037,60 @@ impl Compiler<'_> {
             }],
             frame: self.next_slot,
         })
+    }
+
+    /// Whether evaluating the expression at `root`, outside of an `ENABLED`,
+    /// can get to a primed variable. The level of a state predicate says it
+    /// cannot, but the configuration can put an action in place of a
+    /// constant or a definition, which no level check sees.
+    fn names_successor(&self, root: ExprId) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut entered = std::collections::HashSet::new();
+        let mut stack = vec![root];
+        while let Some(e) = stack.pop() {
+            if !seen.insert(e) {
+                continue;
+            }
+            let node = self.ir.expr(e);
+            let mut used = Vec::new();
+            match node {
+                Expr::Var { primed: true, .. }
+                | Expr::SubstRef { primed: true, .. }
+                | Expr::Prime(_)
+                | Expr::Unchanged(_)
+                | Expr::StepBox { .. }
+                | Expr::StepAngle { .. } => return true,
+                Expr::Enabled(_) => continue,
+                Expr::Def(d) => used.push(*d),
+                Expr::Let { defs, .. } => used.extend(defs.iter().copied()),
+                Expr::Const(c) => used.extend(self.constant_definition(*c)),
+                _ => {}
+            }
+            for op in node.op_refs() {
+                match op {
+                    OpRef::Def(d) => used.push(*d),
+                    OpRef::Const(c) => used.extend(self.constant_definition(*c)),
+                    OpRef::Std(s) => used.extend(self.h.std_redirects.get(s).copied()),
+                    _ => {}
+                }
+            }
+            for d in used {
+                let d = self.redirect(d);
+                if entered.insert(d) && self.ir.def(d).std.is_none() {
+                    stack.push(self.ir.def(d).body);
+                }
+            }
+            node.for_each_child(|child| stack.push(child));
+        }
+        false
+    }
+
+    /// The definition the configuration puts in place of a constant.
+    fn constant_definition(&self, c: dive_ir::ConstId) -> Option<DefId> {
+        match self.h.constants.get(c.index())?.as_ref()? {
+            ConstBinding::Def(d) => Some(*d),
+            ConstBinding::Value(_) => None,
+        }
     }
 
     /// Flattens a conjunction, through zero-arity definitions, into its

@@ -28,7 +28,13 @@ use dive_ir::{
 
 use crate::tables::{Look, Tables};
 
-/// A substitution in the level context: `decl` is bound to `expr`,
+/// What an instance binds a declaration to.
+enum Bound {
+    Expr(ExprId),
+    Op(OpRef),
+}
+
+/// A substitution in the level context: `decl` is bound to `value`,
 /// evaluated in `scope` with the substitutions `outer`; `next` is the
 /// substitution bound before it.
 ///
@@ -38,7 +44,8 @@ use crate::tables::{Look, Tables};
 /// exponentially with `INSTANCE` nesting (#1734).
 struct SubstLevel {
     decl: DeclId,
-    expr: Option<(ExprId, Scope)>,
+    value: Bound,
+    scope: Scope,
     outer: Substs,
     next: Substs,
 }
@@ -198,14 +205,15 @@ impl<'a> LevelCx<'a> {
             Expr::Subst { bindings, body } => {
                 let outer = self.substs.clone();
                 for b in bindings {
-                    let expr = match &b.value {
-                        Arg::Expr { expr, .. } => Some((*expr, scope.clone())),
-                        Arg::Op { .. } => None,
+                    let value = match &b.value {
+                        Arg::Expr { expr, .. } => Bound::Expr(*expr),
+                        Arg::Op { op, .. } => Bound::Op(op.clone()),
                     };
                     let next = self.substs.take();
                     self.substs = Some(Rc::new(SubstLevel {
                         decl: b.decl,
-                        expr,
+                        value,
+                        scope: scope.clone(),
                         outer: outer.clone(),
                         next,
                     }));
@@ -247,15 +255,18 @@ impl<'a> LevelCx<'a> {
         while let Some(s) = at {
             if s.decl == decl {
                 let s = Rc::clone(s);
-                return match &s.expr {
-                    Some((expr, sc)) => {
-                        let saved = std::mem::replace(&mut self.substs, s.outer.clone());
-                        let l = self.level(*expr, sc);
-                        self.substs = saved;
-                        l
-                    }
-                    None => 0,
+                let saved = std::mem::replace(&mut self.substs, s.outer.clone());
+                let l = match &s.value {
+                    Bound::Expr(expr) => self.level(*expr, &s.scope),
+                    // An action the configuration puts in place of the
+                    // operator makes what applies it an action (#3116).
+                    Bound::Op(op) => match self.callee_level(op, &s.scope) {
+                        l if l >= 2 => l,
+                        _ => 0,
+                    },
                 };
+                self.substs = saved;
+                return l;
             }
             at = s.next.as_ref();
         }

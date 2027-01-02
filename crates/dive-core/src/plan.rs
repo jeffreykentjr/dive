@@ -373,6 +373,11 @@ pub enum Node {
     /// lazily: an evaluation error inside it
     /// is reported as `unsupported`, because TLC might never raise it.
     Spec(P),
+    /// A part of a state predicate or `VIEW` that names a primed variable,
+    /// through an action the configuration puts in place of a constant or a
+    /// definition. There is no successor to read: TLC reports an error when
+    /// the evaluation gets to that variable.
+    StateOnly(P),
     /// `a \in S` (or `a \notin S` with `neg`) with `S` a set TLC keeps
     /// lazy: a filter or a binary set operation, possibly behind thunks.
     /// Membership is decided on the structure, as TLC's `SetPredValue`,
